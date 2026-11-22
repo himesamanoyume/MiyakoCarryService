@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 using MiyakoCarryService.Fika.Packets;
 using MiyakoCarryService.Client.Mgrs;
 using Fika.Core.Modding.Events;
@@ -10,6 +12,7 @@ using Fika.Core.Modding;
 using EFT;
 using Fika.Core.Networking.LiteNetLib;
 using MiyakoCarryService.Client.Events;
+using MiyakoCarryService.Client.Extensibility;
 using MiyakoCarryService.Client;
 using MiyakoCarryService.Fika.Patches;
 using MiyakoCarryService.Client.Patches.Events;
@@ -52,11 +55,69 @@ namespace MiyakoCarryService.Fika
                 patch.Enable();
             }
 
+            McsSubsystemBootstrap.PrepareMultiplayerHostForBenchmarkRaid = PrepareHostForBenchmarkRaid;
+            McsSubsystemBootstrap.IsMultiplayerHostReadyForBenchmarkRaid = IsFikaHostReady;
+
             FikaEventDispatcher.SubscribeEvent<FikaNetworkManagerCreatedEvent>(OnFikaNetworkCreated);
             McsEventApi.Subscribe<SubtitlesMgrHandleFikaEvent>(SendTalkMsgPacket, this);
             McsEventApi.Subscribe<QuestProxyCommandCallbackHandleFikaEvent>(SendQuestProxyCommandCallbackPacket, this);
             McsEventApi.Subscribe<CommandMgrHandleFikaEvent>(SendCommandPacket, this);
             McsEventApi.Subscribe<ConfigEntrySettingChangedEvent>(SendMcsBotPlayerConfigPacket, this);
+        }
+
+        /// <summary>
+        /// 基准测试进图前的准备：走 Fika 自己的开房流程，把 GroupId / ClientType = Host / RaidCode 等备好。
+        ///
+        /// 不做这一步的话，基准测试直接调 TarkovApplication.LocalGameMatching 会绕过 Fika 的开房流程，
+        /// FikaBackendUtils.IsServer 仍为 false（ClientType == None），Fika 的
+        /// TarkovApplication_LocalGamePreparer_Patch 就会走客户端分支去建 FikaClient，
+        /// 而 FikaClient.Init() 会解引用从未赋值的 FikaBackendUtils.RemoteEndPoint 抛 NRE，
+        /// 于是加载界面永远不消失。
+        ///
+        /// 备好之后 Fika 会走 Host 分支建 FikaServer，整个战局以 CoopGame 进入，
+        /// 与用户平时单人玩 Fika 完全同路。
+        /// </summary>
+        private async Task<bool> PrepareHostForBenchmarkRaid(RaidSettings raidSettings)
+        {
+            try
+            {
+                var profile = FikaBackendUtils.Profile;
+                if (profile == null)
+                {
+                    Logger.LogError("[McsBenchmark] 取不到 Fika 的本地档案，无法把 Fika 切成 Host");
+                    return false;
+                }
+
+                Logger.LogInfo($"[McsBenchmark] Fika 准备前：ClientType={FikaBackendUtils.ClientType}, GroupId={FikaBackendUtils.GroupId}, IsServer={FikaBackendUtils.IsServer}");
+
+                await FikaBackendUtils.CreateMatch(profile.ProfileId, FikaBackendUtils.PMCName, raidSettings);
+
+                // CreateMatch 成功返回后立刻回读，确认状态真的写进去了
+                Logger.LogInfo($"[McsBenchmark] Fika 准备后：ClientType={FikaBackendUtils.ClientType}, GroupId={FikaBackendUtils.GroupId}, IsServer={FikaBackendUtils.IsServer}");
+
+                if (!IsFikaHostReady())
+                {
+                    Logger.LogError("[McsBenchmark] CreateMatch 之后 Fika 仍未处于 Host 状态，放弃本次进图");
+                    return false;
+                }
+
+                Logger.LogInfo("[McsBenchmark] 已把 Fika 切到 Host 状态，基准战局将以 CoopGame 进入");
+                return true;
+            }
+            catch (Exception exception)
+            {
+                Logger.LogError($"[McsBenchmark] 准备 Fika Host 状态失败：{exception}");
+                return false;
+            }
+        }
+
+        /// <summary>
+        /// Fika 是否真的已经处于"我在开房"的状态 —— 也就是够不够进一场 CoopGame。
+        /// 基准测试在进图前会问一次，不满足就中止，免得 Fika 又走客户端分支把加载界面卡死。
+        /// </summary>
+        private static bool IsFikaHostReady()
+        {
+            return FikaBackendUtils.IsServer && !string.IsNullOrEmpty(FikaBackendUtils.GroupId);
         }
 
         public void OnDestroy()

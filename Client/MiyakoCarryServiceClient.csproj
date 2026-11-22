@@ -18,6 +18,12 @@
     <Trademark>https://sp-mod.com/mod/2709/miyako-carry-service</Trademark>
     <RootNamespace>MiyakoCarryService.Client</RootNamespace>
   </PropertyGroup>
+  <!-- 基准测试代码只存在于 Debug 构建；Release 整目录剔除，生产版本不含任何基准测试代码。
+       生产侧唯一的中性接缝是 Client\Extensibility\McsSubsystemBootstrap.cs（Release 下无订阅者）。 -->
+  <ItemGroup Condition="'$(Configuration)' == 'Release'">
+    <Compile Remove="Test\**\*.cs" />
+    <None Remove="Test\**" />
+  </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets\miyakocarryservice" />
   </ItemGroup>
@@ -54,7 +60,11 @@
   <Target Name="PostBuild" AfterTargets="PostBuildEvent">  
     <!-- Debug 构建 -->
     <Exec Command="if exist &quot;$(DevGamePluginsMcsPath)\$(TargetFileName)&quot; del /f /q &quot;$(DevGamePluginsMcsPath)\$(TargetFileName)&quot;" Condition="'$(Configuration)' == 'Debug'" />
-    <Exec Command="if exist &quot;$(DevGamePluginsMcsPath)\$(TargetName).pdb&quot; del /f /q &quot;$(DevGamePluginsMcsPath)\$(TargetName).pdb&quot;" Condition="'$(Configuration)' == 'Debug'" />
+    <!-- pdb 直接放进 plugins 目录。Debug 下 dll 先落在 scripts（热重载），联机调试时再由工作区的
+         `all: debug se move` 任务把 dll 移到 plugins —— 两种用法下 plugins 里的 dll 旁边都要有 pdb
+         才能拿到带行号的异常堆栈。pdb 单独存在不会被加载，不构成重复加载。 -->
+    <Exec Command="mkdir &quot;$(DevGamePluginsMcsPath)&quot;" Condition="!Exists('$(DevGamePluginsMcsPath)')" />
+    <Exec Command="copy &quot;$(TargetDir)$(TargetName).pdb&quot; &quot;$(DevGamePluginsMcsPath)\$(TargetName).pdb&quot;" Condition="'$(Configuration)' == 'Debug' and Exists('$(TargetDir)$(TargetName).pdb')" />
     
     <Exec Command="mkdir &quot;$(DevGameScriptsMcsPath)&quot;" Condition="!Exists('$(DevGameScriptsMcsPath)')" />
     <Exec Command="copy &quot;$(TargetPath)&quot; &quot;$(DevGameScriptsMcsPath)\$(TargetFileName)&quot;" Condition="'$(Configuration)' == 'Debug'" />

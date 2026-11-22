@@ -124,6 +124,24 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             });
         }
 
+        /// <summary>
+        /// 清掉某个位置附近的翻越黑名单条目。
+        ///
+        /// 用途：黑名单是 **60 秒**、半径 1.5m，而 `TickVault` 失败走的是
+        /// <see cref="BlacklistVault"/> 的 `immediate = true` ⇒ **一次失败就封禁 60 秒**。
+        /// 对正常战局这是必要的（别在一个翻不过去的地方反复撞），但对"专门测这一扇窗"的
+        /// 基准测试来说等于把该项永久判死 —— 测前清一次，才能让它有机会重试。
+        /// </summary>
+        public static void ClearVaultBlacklist(Vector3 pos, float radius)
+        {
+            if (_vaultBlacklist.Count == 0)
+            {
+                return;
+            }
+
+            _vaultBlacklist.RemoveAll(entry => entry.Pos.McsSqrDistance(pos) <= radius * radius);
+        }
+
         public static void OnMoverTick(BotOwner botOwner)
         {
             if (botOwner == null || !botOwner.IsMcsBotPlayer)

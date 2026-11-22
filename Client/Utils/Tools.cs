@@ -308,6 +308,11 @@ namespace MiyakoCarryService.Client.Utils
                     return;
                 }
 
+                if (mcsLeadPlayer.QuestController == null)
+                {
+                    return;
+                }
+
                 var settings = killedPlayer.Profile.Info.Settings;
                 var playerSide = killedPlayer.Side;
 

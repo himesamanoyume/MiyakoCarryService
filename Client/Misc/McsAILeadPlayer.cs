@@ -112,19 +112,30 @@ namespace MiyakoCarryService.Client.Misc
 
         public void CleanupDeadEnemies()
         {
-            if (LastLeadAttackerPlayer != null && !LastLeadAttackerPlayer.HealthController.IsAlive)
+            // `HealthController` 可能是 **null**（对象已销毁 / 尚未初始化）—— 直接 `.IsAlive` 会 NRE。
+            if (LastLeadAttackerPlayer != null
+                && (LastLeadAttackerPlayer.HealthController == null || !LastLeadAttackerPlayer.HealthController.IsAlive))
             {
                 LastLeadAttackerPlayer = null;
             }
 
-            if (LastLeadAimingEnemyPlayer != null && !LastLeadAimingEnemyPlayer.HealthController.IsAlive)
+            if (LastLeadAimingEnemyPlayer != null
+                && (LastLeadAimingEnemyPlayer.HealthController == null || !LastLeadAimingEnemyPlayer.HealthController.IsAlive))
             {
                 LastLeadAimingEnemyPlayer = null;
             }
 
             LeadVisibleEnemies.RemoveAll(enemy => enemy == null || enemy.HealthController == null || !enemy.HealthController.IsAlive);
 
-            var mcsBotPlayers = McsMgr.GetAllMcsSquadMembersByMcsLeadId(McsLeadPlayer.ProfileId);
+            // 老板本身可能已经不存在了：基准测试会注册一个 **bot 假老板**，战局收尾 / 换局时它会被销毁，
+            // 而登记可能还没被清掉。下面要用 `McsLeadPlayer.ProfileId` 去查护航，销毁后取不到就 NRE。
+            var leadPlayer = McsLeadPlayer;
+            if (leadPlayer == null)
+            {
+                return;
+            }
+
+            var mcsBotPlayers = McsMgr.GetAllMcsSquadMembersByMcsLeadId(leadPlayer.ProfileId);
             foreach (var mcsBotPlayer in mcsBotPlayers)
             {
                 var botOwner = mcsBotPlayer?.BotOwner;

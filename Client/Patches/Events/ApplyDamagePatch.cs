@@ -5,6 +5,7 @@ using EFT;
 using EFT.Ballistics;
 using EFT.HealthSystem;
 using HarmonyLib;
+using MiyakoCarryService.Client.Extensibility;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Models;
@@ -33,6 +34,14 @@ namespace MiyakoCarryService.Client.Patches.Events
             }
 
             if (!McsMgr.IsMcsBotPlayer(___Player.ProfileId))
+            {
+                return;
+            }
+
+            // 基准测试要"真的打死一名护航"（验转移的死亡过滤）时，会临时把这个中性接缝置真 ——
+            // 否则下面两道闸门会把伤害改成 0 / 留 1 滴血，测试永远杀不掉人。产线不设 ⇒ 行为不变。
+            var suppressGuard = McsSubsystemBootstrap.SuppressMcsBotPlayerDamageGuard;
+            if (suppressGuard != null && suppressGuard())
             {
                 return;
             }

@@ -191,7 +191,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                 if (needHeal)
                                 {
                                     RefreshStuckTimer();
-                                    return new Action(typeof(HealLogic), "Mcs:HealWhileEscort");
+                                    return new Action(typeof(HealLogic), "Mcs:HealWhileEscort1");
                                 }
                                 return new Action(typeof(EscortToPointByWayLogic), "Mcs:EscortToBtr");
                             }
@@ -207,7 +207,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                             if (needHeal)
                             {
                                 RefreshStuckTimer();
-                                return new Action(typeof(HealLogic), "Mcs:HealWhileEscort");
+                                return new Action(typeof(HealLogic), "Mcs:HealWhileEscort2");
                             }
                             return new Action(typeof(EscortToPointByWayLogic), "Mcs:EscortToPoint");
                         }
@@ -284,11 +284,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                 {
                                     stationary.SetTargetStationary(stationaryWeaponLink);
                                 }
-                                return new Action(typeof(GoToPointLogic), "Mcs:GoToStationaryPos");
+                                return new Action(typeof(GoToPointLogic), "Mcs:GoToStationaryPos1");
                             }
 
                             ApplyMovePoint();
-                            return new Action(typeof(GoToPointLogic), "Mcs:GoToStationaryPos");
+                            return new Action(typeof(GoToPointLogic), "Mcs:GoToStationaryPos2");
                         }
                         else
                         {
@@ -507,7 +507,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                 if (ShallRushEnemy(enemyToLeadSqrDist, goalEnemy, hasTravelTask))
                                 {
                                     TryRushJump(goalEnemy, time);
-                                    return new Action(typeof(RunToEnemyLogic), "Mcs:RushEnemy");
+                                    return new Action(typeof(RunToEnemyLogic), "Mcs:RushEnemy1");
                                 }
 
                                 if (McsBotPlayerData.HasIntent(Intents.ShouldGoToPoint))
@@ -515,11 +515,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                     if (TryRefreshCommonTarget(McsBotPlayerData.TargetPos, time))
                                     {
                                         ApplyMovePoint();
-                                        return new Action(typeof(GoToPointLogic), "Mcs:GoToPointCommand");
+                                        return new Action(typeof(GoToPointLogic), "Mcs:GoToPointCommand1");
                                     }
                                     else
                                     {
-                                        return new Action(typeof(HoldPositionLogic), "Mcs:GoToLootTargetPosNotFound");
+                                        return new Action(typeof(HoldPositionLogic), "Mcs:GoToLootTargetPosNotFound1");
                                     }
                                 }
 
@@ -528,9 +528,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                     if (needHeal && isEnemyPosLost)
                                     {
                                         RefreshStuckTimer();
-                                        return new Action(typeof(HealLogic), "Mcs:FightHealing4");
+                                        return new Action(typeof(HealLogic), "Mcs:FightHealing1");
                                     }
-                                    return new Action(typeof(HoldPositionLogic), "Mcs:HoldPositionCommand");
+                                    return new Action(typeof(HoldPositionLogic), "Mcs:HoldPositionCommand1");
                                 }
 
                                 TryRefreshLeadTarget(mcsLeadPlayerPos, time);
@@ -539,7 +539,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                 {
                                     RefreshStuckTimer();
                                     ApplyMovePoint();
-                                    return new Action(typeof(HealLogic), "Mcs:FightHealing5");
+                                    return new Action(typeof(HealLogic), "Mcs:FightHealing2");
                                 }
 
                                 if (sqrDistance >= TOO_FAR_FROM_LEAD_DISTANCE * 1 || tooClose)
@@ -547,7 +547,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                     if (_currentMoveTarget.HasValue)
                                     {
                                         ApplyMovePoint();
-                                        return new Action(typeof(GoToPointLogic), tooClose ? "Mcs:TooClose" : "Mcs:TooFar");
+                                        return new Action(typeof(GoToPointLogic), tooClose ? "Mcs:TooClose1" : "Mcs:TooFar1");
                                     }
                                 }
                                 else
@@ -558,7 +558,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                         if (_currentMoveTarget.HasValue)
                                         {
                                             ApplyMovePoint();
-                                            return new Action(typeof(GoToPointLogic), "Mcs:Partoling");
+                                            return new Action(typeof(GoToPointLogic), "Mcs:Partoling1");
                                         }
                                     }
                                     else
@@ -566,7 +566,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                         if (needHeal && isEnemyPosLost)
                                         {
                                             RefreshStuckTimer();
-                                            return new Action(typeof(HealLogic), "Mcs:FightHealing6");
+                                            return new Action(typeof(HealLogic), "Mcs:FightHealing3");
                                         }
                                     }
                                 }
@@ -606,7 +606,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                             if (ShallRushEnemy(enemyToLeadSqrDist, goalEnemy, hasTravelTask, botToEnemySqrDist))
                             {
                                 TryRushJump(goalEnemy, time);
-                                return new Action(typeof(RunToEnemyLogic), "Mcs:RushEnemy");
+                                return new Action(typeof(RunToEnemyLogic), "Mcs:RushEnemy2");
                             }
 
                             if (McsBotPlayerData.HasIntent(Intents.ShouldGoToPoint))
@@ -614,11 +614,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                 if (TryRefreshCommonTarget(McsBotPlayerData.TargetPos, time))
                                 {
                                     ApplyMovePoint();
-                                    return new Action(typeof(GoToPointLogic), "Mcs:GoToPointCommand");
+                                    return new Action(typeof(GoToPointLogic), "Mcs:GoToPointCommand2");
                                 }
                                 else
                                 {
-                                    return new Action(typeof(HoldPositionLogic), "Mcs:GoToLootTargetPosNotFound");
+                                    return new Action(typeof(HoldPositionLogic), "Mcs:GoToLootTargetPosNotFound2");
                                 }
                             }
 
@@ -629,7 +629,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                     RefreshStuckTimer();
                                     return new Action(typeof(HealLogic), "Mcs:FightHealing4");
                                 }
-                                return new Action(typeof(HoldPositionLogic), "Mcs:HoldPositionCommand");
+                                return new Action(typeof(HoldPositionLogic), "Mcs:HoldPositionCommand2");
                             }
 
                             TryRefreshLeadTarget(mcsLeadPlayerPos, time);
@@ -646,7 +646,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                 if (_currentMoveTarget.HasValue)
                                 {
                                     ApplyMovePoint();
-                                    return new Action(typeof(GoToPointLogic), tooClose ? "Mcs:TooClose" : "Mcs:TooFar");
+                                    return new Action(typeof(GoToPointLogic), tooClose ? "Mcs:TooClose2" : "Mcs:TooFar2");
                                 }
                             }
                             else
@@ -657,7 +657,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                     if (_currentMoveTarget.HasValue)
                                     {
                                         ApplyMovePoint();
-                                        return new Action(typeof(GoToPointLogic), "Mcs:Partoling");
+                                        return new Action(typeof(GoToPointLogic), "Mcs:Partoling2");
                                     }
                                 }
                                 else
@@ -700,7 +700,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     if (McsBotPlayerData.ClearAreaIndex >= McsBotPlayerData.ClearAreaPoints.Count)
                     {
                         FinishClearArea();
-                        return new Action(typeof(HoldPositionLogic), "Mcs:ClearAreaDone");
+                        return new Action(typeof(HoldPositionLogic), "Mcs:ClearAreaDone1");
                     }
 
                     var targetPos = McsBotPlayerData.ClearAreaPoints[McsBotPlayerData.ClearAreaIndex];
@@ -736,7 +736,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         if (McsBotPlayerData.ClearAreaIndex >= McsBotPlayerData.ClearAreaPoints.Count)
                         {
                             FinishClearArea();
-                            return new Action(typeof(HoldPositionLogic), "Mcs:ClearAreaDone");
+                            return new Action(typeof(HoldPositionLogic), "Mcs:ClearAreaDone2");
                         }
 
                         targetPos = McsBotPlayerData.ClearAreaPoints[McsBotPlayerData.ClearAreaIndex];
@@ -767,7 +767,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     if (TryRefreshCommonTarget(McsBotPlayerData.TargetPos, time))
                     {
                         ApplyMovePoint();
-                        return new Action(typeof(GoToPointLogic), "Mcs:GoToPointCommand");
+                        return new Action(typeof(GoToPointLogic), "Mcs:GoToPointCommand3");
                     }
                 }
 
@@ -779,7 +779,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         return new Action(typeof(HealLogic), "Mcs:CommonHealing1");
                     }
 
-                    return new Action(typeof(HoldPositionLogic), "Mcs:HoldPositionCommand");
+                    return new Action(typeof(HoldPositionLogic), "Mcs:HoldPositionCommand3");
                 }
 
                 if (BotOwner.Medecine.Stimulators.HaveSmt && Time.time > _nextStimCheckTime)
@@ -841,7 +841,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     if (_currentMoveTarget.HasValue)
                     {
                         ApplyMovePoint();
-                        return new Action(typeof(GoToPointLogic), tooClose ? "Mcs:TooClose" : "Mcs:TooFar");
+                        return new Action(typeof(GoToPointLogic), tooClose ? "Mcs:TooClose3" : "Mcs:TooFar3");
                     }
                 }
                 else
@@ -852,7 +852,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         if (_currentMoveTarget.HasValue)
                         {
                             ApplyMovePoint();
-                            return new Action(typeof(GoToPointLogic), "Mcs:Partoling");
+                            return new Action(typeof(GoToPointLogic), "Mcs:Partoling3");
                         }
                     }
                 }

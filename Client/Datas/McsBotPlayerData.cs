@@ -892,6 +892,14 @@ namespace MiyakoCarryService.Client.Datas
 
         public ELootNeedType GetEmergencyLootNeed()
         {
+            // 外部子系统（基准测试）可以整体压掉应急补给：护航缺弹匣 / 缺药就自己跑出去捡东西，
+            // 会把跑动类测试搅乱（实测：一名护航在开测前等待期就跑出去 26m，再没回来）。
+            // 产线无订阅者时这一句恒为 false，行为完全不变。
+            if (Extensibility.McsSubsystemBootstrap.SuppressEmergencyLootNeed?.Invoke(this) == true)
+            {
+                return ELootNeedType.None;
+            }
+
             if (Time.time < _nextEmergencyNeedCheckTime)
             {
                 return _cachedEmergencyLootNeed;
