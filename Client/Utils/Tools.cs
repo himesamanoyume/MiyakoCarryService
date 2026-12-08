@@ -755,7 +755,12 @@ namespace MiyakoCarryService.Client.Utils
             }
 
             var currentTargetPoint = mover._currentTargetPoint;
-            return currentTargetPoint == Vector3.zero ? null : currentTargetPoint;
+            if (currentTargetPoint == Vector3.zero)
+            {
+                return null;
+            }
+
+            return currentTargetPoint;
         }
 
         public static bool HasCrossPoint(Vector3 a1, Vector3 b1, Vector3 a2, Vector3 b2)

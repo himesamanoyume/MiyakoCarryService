@@ -689,7 +689,7 @@ namespace MiyakoCarryService.Client
                         var notScav = leadPlayer.Side != EPlayerSide.Savage;
                         if (notScav)
                         {
-                            botsGroup.add_OnReportEnemy(new Action<IPlayer, Vector3, Vector3, EEnemyPartVisibleType, BotOwner>((IPlayer enemy, Vector3 enemyPos, Vector3 weaponRootLast, EEnemyPartVisibleType isVisibleOnlyBySense, BotOwner reporter) =>
+                            botsGroup.add_OnReportEnemy(new Action<IPlayer, Vector3, EEnemyPartVisibleType, BotOwner>((IPlayer enemy, Vector3 enemyPos, EEnemyPartVisibleType isVisibleOnlyBySense, BotOwner reporter) =>
                             {
                                 if (enemy.Profile.Info.GroupId is "Mcs" || mcsMgr.IsMcsLeadPlayer(enemy.ProfileId) || mcsMgr.IsMcsBotPlayer(enemy.ProfileId))
                                 {

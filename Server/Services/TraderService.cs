@@ -265,7 +265,7 @@ namespace MiyakoCarryService.Server.Services
                     continue;
                 }
 
-                if (templateItem.Id == ItemTpl.FACECOVER_BALACLAVA_TEST || templateItem.Id == ItemTpl.FACECOVER_BALACLAVA_DEV)
+                if (templateItem.Id == ItemTpl.MASK_BALACLAVA_TEST || templateItem.Id == ItemTpl.MASK_BALACLAVA_DEV)
                 {
                     continue;
                 }
