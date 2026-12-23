@@ -65,6 +65,8 @@ namespace MiyakoCarryService.Server.Patches.Friend
                             Nickname = displayName + $" [{_configController.GetSpawnTypeDisplayName(mcsPmcData.Info.Settings.Role)}]",
                             Side = mcsPmcData.Info.Side,
                             Level = mcsPmcData.Info.Level,
+                            PrestigeLevel = mcsPmcData.Info.PrestigeLevel,
+                            PrestigeGameMode = mcsPmcData.Info.PrestigeGameMode,
                             MemberCategory = mcsPmcData.Info.MemberCategory,
                             SelectedMemberCategory = mcsPmcData.Info.SelectedMemberCategory,
                         },

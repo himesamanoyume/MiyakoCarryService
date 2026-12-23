@@ -30,7 +30,6 @@ using SPTarkov.Server.Core.Models.Enums.RaidSettings;
 using SPTarkov.Server.Core.Models.Spt.Bots;
 using SPTarkov.Server.Core.Models.Spt.Config;
 using SPTarkov.Server.Core.Models.Spt.Tables;
-using SPTarkov.Server.Core.Servers.Ws;
 using SPTarkov.Server.Core.Services.Bot;
 using SPTarkov.Server.Core.Services.Commerce;
 using SPTarkov.Server.Core.Services.Locales;
@@ -64,7 +63,6 @@ namespace MiyakoCarryService.Server.Services
         McsBotGenerator mcsBotGenerator,
         BotGenerator botGenerator,
         PlayerScavGenerator playerScavGenerator,
-        SptWebSocketConnectionHandler sptWebSocketConnectionHandler,
         BotNameService botNameService,
         MailSendService mailSendService,
         InfoService infoService,
@@ -118,15 +116,12 @@ namespace MiyakoCarryService.Server.Services
                     await Task.Delay(1000);
                     try
                     {
-                        if (sptWebSocketConnectionHandler.IsWebSocketConnected(mcsLeadPlayerId))
-                        {
-                            var notification = notificationHelper.GenerateWsFriendsListAccept(mcsBotPlayerProfile, NotificationEventType.youAreRemovedFromFriendList);
-                            await notificationSendHelper.SendMessageAsync(mcsLeadPlayerId, notification);
-                        }
+                        var notification = notificationHelper.GenerateWsFriendsListAccept(mcsBotPlayerProfile, NotificationEventType.youAreRemovedFromFriendList);
+                        await notificationSendHelper.SendMessageAsync(mcsLeadPlayerId, notification);
                     }
-                    finally
+                    catch (Exception ex)
                     {
-
+                        logger.Error($"[ProcessExpiredMcsBotPlayerProfile] 发送移除护航好友通知失败: {ex}");
                     }
                 });
             }
@@ -159,15 +154,12 @@ namespace MiyakoCarryService.Server.Services
                 await Task.Delay(1000);
                 try
                 {
-                    if (sptWebSocketConnectionHandler.IsWebSocketConnected(mcsLeadPlayerId))
-                    {
-                        var notification = notificationHelper.GenerateWsFriendsListAccept(mcsBotPlayerProfile, NotificationEventType.friendListRequestAccept, true);
-                        await notificationSendHelper.SendMessageAsync(mcsLeadPlayerId, notification);
-                    }
+                    var notification = notificationHelper.GenerateWsFriendsListAccept(mcsBotPlayerProfile, NotificationEventType.friendListRequestAccept, true);
+                    await notificationSendHelper.SendMessageAsync(mcsLeadPlayerId, notification);
                 }
-                finally
+                catch (Exception ex)
                 {
-
+                    logger.Error($"[ProcessExpiredMcsBotPlayerNotify] 发送过期护航好友通知失败: {ex}");
                 }
             });
         }

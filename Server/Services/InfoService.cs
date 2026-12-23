@@ -14,7 +14,6 @@ using SPTarkov.Server.Core.Helpers.Server;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Profile;
 using SPTarkov.Server.Core.Models.Eft.Ws;
-using SPTarkov.Server.Core.Servers.Ws;
 using SPTarkov.Server.Core.Services.Locales;
 using SPTarkov.Server.Core.Utils;
 
@@ -26,7 +25,6 @@ namespace MiyakoCarryService.Server.Services
         NotificationSendHelper notificationSendHelper,
         ISptLogger<InfoService> logger,
         NotificationHelper notificationHelper,
-        SptWebSocketConnectionHandler sptWebSocketConnectionHandler,
         ServerLocalisationService serverLocalisationService,
         TimeUtil timeUtil,
         JsonUtil jsonUtil,
@@ -335,15 +333,14 @@ namespace MiyakoCarryService.Server.Services
                 await Task.Delay(1000);
                 try
                 {
-                    if (sptWebSocketConnectionHandler.IsWebSocketConnected(mcsLeadPlayerId))
-                    {
-                        var notification = notificationHelper.GenerateWsFriendsListAccept(mcsBotPlayerProfile, NotificationEventType.friendListRequestAccept);
-                        await notificationSendHelper.SendMessageAsync(mcsLeadPlayerId, notification);
-                    }
+                    // SPT 5.0 的通知通过 LobbySocketChannel 推送，SendMessageAsync 自身会按通道回退并排队，
+                    // 不能再依赖旧的 SptWebSocketConnectionHandler.IsWebSocketConnected 提前拦截。
+                    var notification = notificationHelper.GenerateWsFriendsListAccept(mcsBotPlayerProfile, NotificationEventType.friendListRequestAccept);
+                    await notificationSendHelper.SendMessageAsync(mcsLeadPlayerId, notification);
                 }
-                finally
+                catch (Exception ex)
                 {
-
+                    logger.Error($"[CompleteOrderQuestSendFriendRequest] 发送护航好友接受通知失败: {ex}");
                 }
             });
         }

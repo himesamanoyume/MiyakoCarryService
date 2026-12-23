@@ -59,6 +59,7 @@ namespace MiyakoCarryService.Server.Helper
             return new WsFriendsListAccept
             {
                 EventType = eventType,
+                EventIdentifier = new(),
                 Profile = new SearchFriendResponse()
                 {
                     Id = mcsBotPlayerProfile.ProfileInfo.ProfileId.Value,
@@ -68,6 +69,8 @@ namespace MiyakoCarryService.Server.Helper
                         Nickname = isExpired ? $"({serverLocalisationService.GetText(Locales.MCSBOTPLAYEREXPIRED)}) {data.Info.Nickname}" : data.Info.Nickname + $" [{configController.GetSpawnTypeDisplayName(data.Info.Settings.Role)}]",
                         Side = data.Info.Side,
                         Level = data.Info.Level,
+                        PrestigeLevel = data.Info.PrestigeLevel,
+                        PrestigeGameMode = data.Info.PrestigeGameMode,
                         MemberCategory = data.Info.MemberCategory,
                         SelectedMemberCategory = data.Info.SelectedMemberCategory
                     }

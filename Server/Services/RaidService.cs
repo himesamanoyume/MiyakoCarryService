@@ -14,7 +14,6 @@ using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common;
 using SPTarkov.Server.Core.Models.Eft.Profile;
 using SPTarkov.Server.Core.Models.Enums;
-using SPTarkov.Server.Core.Servers.Ws;
 using SPTarkov.Server.Core.Utils.Cloners;
 
 namespace MiyakoCarryService.Server.Services
@@ -23,7 +22,6 @@ namespace MiyakoCarryService.Server.Services
     public class RaidService(
         NotificationHelper notificationHelper,
         NotificationSendHelper notificationSendHelper,
-        SptWebSocketConnectionHandler sptWebSocketConnectionHandler,
         CompatibilityService compatibilityService,
         IServiceProvider serviceProvider,
         ProfileHelper profileHelper,
@@ -206,11 +204,8 @@ namespace MiyakoCarryService.Server.Services
             {
                 try
                 {
-                    if (sptWebSocketConnectionHandler.IsWebSocketConnected(mcsLeadPlayerId))
-                    {
-                        var notification = notificationHelper.GenerateWsGroupMatchInviteDecline(mcsBotPlayerFullProfile);
-                        await notificationSendHelper.SendMessageAsync(mcsLeadPlayerId, notification);
-                    }
+                    var notification = notificationHelper.GenerateWsGroupMatchInviteDecline(mcsBotPlayerFullProfile);
+                    await notificationSendHelper.SendMessageAsync(mcsLeadPlayerId, notification);
                 }
                 finally
                 {
@@ -221,11 +216,8 @@ namespace MiyakoCarryService.Server.Services
             {
                 try
                 {
-                    if (sptWebSocketConnectionHandler.IsWebSocketConnected(mcsLeadPlayerId))
-                    {
-                        var notification = notificationHelper.GenerateWsGroupMatchInviteAccept(mcsBotPlayerFullProfile);
-                        await notificationSendHelper.SendMessageAsync(mcsLeadPlayerId, notification);
-                    }
+                    var notification = notificationHelper.GenerateWsGroupMatchInviteAccept(mcsBotPlayerFullProfile);
+                    await notificationSendHelper.SendMessageAsync(mcsLeadPlayerId, notification);
                 }
                 finally
                 {

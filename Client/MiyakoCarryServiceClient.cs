@@ -319,7 +319,12 @@ namespace MiyakoCarryService.Client
                 }
             }
 
+            // 配置管理器在 BeginHorizontal 中调用 CustomDrawer；
+            // 直接嵌套多行 BeginHorizontal 会让各行并排挤在同一行，必须先包一层垂直组。
+            xCount = Math.Clamp(xCount <= 0 ? 2 : xCount, 1, 2);
+            GUILayout.BeginVertical(GUILayout.ExpandWidth(true));
             var newIndex = Tools.DrawSelectionGrid(selectedIndex, options, xCount);
+            GUILayout.EndVertical();
             if (newIndex != selectedIndex)
             {
                 entry.BoxedValue = values.GetValue(newIndex);
