@@ -690,7 +690,7 @@ namespace MiyakoCarryService.Client.Utils
                 return false;
             }
 
-            if (person.Profile.Info.GroupId is "Mcs")
+            if (person.Profile.Info.GroupId is "Mcs" or "Fika")
             {
                 return true;
             }

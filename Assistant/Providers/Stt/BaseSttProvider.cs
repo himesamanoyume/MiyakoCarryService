@@ -7,7 +7,7 @@ using MiyakoCarryService.Assistant.Interfaces;
 using MiyakoCarryService.Assistant.Models;
 using MiyakoCarryService.Assistant.Utils;
 using MiyakoCarryService.Client.Extensions;
-using Newtonsoft.Json;
+using System.Text.Json;
 
 namespace MiyakoCarryService.Assistant.Providers.Stt
 {
@@ -20,7 +20,7 @@ namespace MiyakoCarryService.Assistant.Providers.Stt
         {
             try
             {
-                return JsonConvert.DeserializeObject<TResponse>(result.ResponseText);
+                return DeserializeJson<TResponse>(result.ResponseText);
             }
             catch
             {

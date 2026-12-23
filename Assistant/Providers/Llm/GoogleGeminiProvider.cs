@@ -6,7 +6,7 @@ using MiyakoCarryService.Assistant.Models;
 using MiyakoCarryService.Assistant.Models.Providers;
 using MiyakoCarryService.Assistant.Utils;
 using MiyakoCarryService.Client.Extensions;
-using Newtonsoft.Json;
+using System.Text.Json;
 
 namespace MiyakoCarryService.Assistant.Providers.Llm
 {
@@ -128,7 +128,7 @@ namespace MiyakoCarryService.Assistant.Providers.Llm
         {
             try
             {
-                var response = JsonConvert.DeserializeObject<GeminiGenerateContentResponse>(responseString);
+                var response = DeserializeJson<GeminiGenerateContentResponse>(responseString);
                 var sb = new StringBuilder();
                 if (response?.Candidates is { Count: > 0 })
                 {

@@ -13,6 +13,7 @@ using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Models;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
+using MiyakoCarryService.Client.Events;
 
 namespace MiyakoCarryService.Client.Bots.Brain.Logics
 {
@@ -212,16 +213,29 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
 
+            var isMySquadMember = McsMgr.IsMcsMemberPlayer(mcsBotPlayerData.Player.ProfileId, out var mcsLeadPlayer);
             var mcsBotPlayer = mcsBotPlayerData.Player;
             if (mcsBotPlayer == null)
             {
                 return;
             }
 
-            var questData = QuestDataMgr.FindQuestData(mcsBotPlayerData.ProxyTargetId);
-            if (questData != null)
+            if (MiyakoCarryServicePlugin.FikaInstalled && !isMySquadMember)
             {
-                await questData.ForceCompleteQuest(mcsBotPlayer);
+                EventMgr.Notify(new QuestProxyCommandCallbackHandleFikaEvent
+                {
+                    McsLeadPlayerId = mcsBotPlayerData.LeadPlayer.ProfileId,
+                    McsBotPlayerId = mcsBotPlayer.ProfileId,
+                    TargetId = mcsBotPlayerData.ProxyTargetId
+                });
+            }
+            else
+            {
+                var questData = QuestDataMgr.FindQuestData(mcsBotPlayerData.ProxyTargetId);
+                if (questData != null)
+                {
+                    await questData.ForceCompleteQuest(mcsBotPlayer);
+                }
             }
         }
 

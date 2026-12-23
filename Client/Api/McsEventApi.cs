@@ -19,7 +19,7 @@ namespace MiyakoCarryService.Client.Api
         /// </summary>
         public static void Unsubscribe<T>(Action<T> callback) where T : IMcsEvent
         {
-            EventMgr.Subscribe(callback);
+            EventMgr.Unsubscribe(callback);
         }
 
         /// <summary>

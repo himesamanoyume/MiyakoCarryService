@@ -1,6 +1,9 @@
 
 using System;
 using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Encodings.Web;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Threading;
@@ -8,7 +11,6 @@ using System.Threading.Tasks;
 using MiyakoCarryService.Assistant.Models;
 using MiyakoCarryService.Assistant.Utils;
 using MiyakoCarryService.Client.Extensions;
-using Newtonsoft.Json;
 
 namespace MiyakoCarryService.Assistant.Providers
 {
@@ -57,11 +59,17 @@ namespace MiyakoCarryService.Assistant.Providers
         /// <summary>
         /// DTO 序列化设置：忽略未赋值的可空字段。
         /// </summary>
-        protected static readonly JsonSerializerSettings JsonSettings = new()
+        protected static readonly JsonSerializerOptions JsonSettings = new()
         {
-            NullValueHandling = NullValueHandling.Ignore,
-            Formatting = Formatting.None,
+            DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
+            PropertyNameCaseInsensitive = true,
+            Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
         };
+
+        protected static T DeserializeJson<T>(string json) where T : class
+        {
+            return JsonSerializer.Deserialize<T>(json, JsonSettings);
+        }
 
         protected async Task<PostResponse> SendJsonAsync<TBody>(
             string endpoint,
@@ -73,7 +81,7 @@ namespace MiyakoCarryService.Assistant.Providers
         {
             var request = new HttpRequestMessage(HttpMethod.Post, endpoint)
             {
-                Content = new StringContent(JsonConvert.SerializeObject(body, JsonSettings), Encoding.UTF8, "application/json"),
+                Content = new StringContent(JsonSerializer.Serialize(body, JsonSettings), Encoding.UTF8, "application/json"),
             };
             return await SendAsync(request, settings, cancellationToken, configureRequest, truncateLen).ConfigureAwait(false);
         }

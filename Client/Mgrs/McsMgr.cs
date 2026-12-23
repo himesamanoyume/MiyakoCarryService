@@ -198,11 +198,11 @@ namespace MiyakoCarryService.Client.Mgrs
         private Player FetchMcsBotPlayer(string mcsBotPlayerId)
         {
             var mcsBotPlayer = Singleton<GameWorld>.Instance.GetEverExistedPlayerByProfileId(mcsBotPlayerId);
-            // if (MiyakoCarryServicePlugin.FikaInstalled && !Tools.IsHost && mcsBotPlayer != null)
-            // {
-            //     mcsBotPlayer.Profile.Info.GroupId = "Fika";
-            //     mcsBotPlayer.Profile.Info.TeamId = "Fika";
-            // }
+            if (MiyakoCarryServicePlugin.FikaInstalled && !Tools.IsHost && mcsBotPlayer != null)
+            {
+                mcsBotPlayer.Profile.Info.GroupId = "Fika";
+                mcsBotPlayer.Profile.Info.TeamId = "Fika";
+            }
 
             if (mcsBotPlayer != null)
             {
@@ -560,19 +560,19 @@ namespace MiyakoCarryService.Client.Mgrs
 
         public HashSet<string> GetAllMcsBotPlayerIdInRaid()
         {
-            // if (MiyakoCarryServicePlugin.FikaInstalled && !IsHost)
-            // {
-            //     foreach (var mcsBotPlayerId in _allMcsBotPlayerIdInRaid)
-            //     {
-            //         var mcsBotPlayer = FetchMcsBotPlayer(mcsBotPlayerId);
-            //         if (mcsBotPlayer == null)
-            //         {
-            //             continue;
-            //         }
-            //         mcsBotPlayer.Profile.Info.GroupId = "Fika";
-            //         mcsBotPlayer.Profile.Info.TeamId = "Fika";
-            //     }
-            // }
+            if (MiyakoCarryServicePlugin.FikaInstalled && !IsHost)
+            {
+                foreach (var mcsBotPlayerId in _allMcsBotPlayerIdInRaid)
+                {
+                    var mcsBotPlayer = FetchMcsBotPlayer(mcsBotPlayerId);
+                    if (mcsBotPlayer == null)
+                    {
+                        continue;
+                    }
+                    mcsBotPlayer.Profile.Info.GroupId = "Fika";
+                    mcsBotPlayer.Profile.Info.TeamId = "Fika";
+                }
+            }
             return _allMcsBotPlayerIdInRaid;
         }
 

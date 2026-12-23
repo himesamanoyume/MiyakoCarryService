@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Text;
 using System.Text.Json;
+using Comfort.Common;
 using EFT;
 using EFT.UI;
 using MiyakoCarryService.Client.Extensions;
@@ -11,6 +12,8 @@ using MiyakoCarryService.Client.Models;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
 using Il2CppInterop.Runtime.Injection;
+using MiyakoCarryService.Client.Events;
+using MiyakoCarryService.Client.Mgrs;
 
 namespace MiyakoCarryService.Client.Mgrs
 {
@@ -274,11 +277,40 @@ namespace MiyakoCarryService.Client.Mgrs
 
         public void TalkMsg(Player mcsLeadPlayer, Player mcsBotPlayer, McsMsg msg)
         {
-            if (!ShouldSilencePhrases(mcsLeadPlayer))
+            if (MiyakoCarryServicePlugin.FikaInstalled && Tools.IsHost)
             {
-                mcsBotPlayer.AIData.BotOwner.BotTalk.TrySay(msg.PhraseTrigger);
+                var myPlayer = Singleton<GameWorld>.Instance.MainPlayer;
+                if (myPlayer != null && McsMgr.IsMyMcsBotPlayer(myPlayer.ProfileId, mcsBotPlayer.ProfileId))
+                {
+                    if (!ShouldSilencePhrases(mcsLeadPlayer))
+                    {
+                        mcsBotPlayer.AIData.BotOwner.BotTalk.TrySay(msg.PhraseTrigger);
+                    }
+                    ShowMsg(mcsLeadPlayer, mcsBotPlayer, msg);
+                }
+                else
+                {
+                    if (!ShouldShowSubtitles(mcsLeadPlayer.ProfileId))
+                    {
+                        return;
+                    }
+
+                    EventMgr.Notify(new SubtitlesMgrHandleFikaEvent
+                    {
+                        McsLeadPlayerId = mcsLeadPlayer.ProfileId,
+                        McsBotPlayerId = mcsBotPlayer.ProfileId,
+                        Msg = msg
+                    });
+                }
             }
-            ShowMsg(mcsLeadPlayer, mcsBotPlayer, msg);
+            else
+            {
+                if (!ShouldSilencePhrases(mcsLeadPlayer))
+                {
+                    mcsBotPlayer.AIData.BotOwner.BotTalk.TrySay(msg.PhraseTrigger);
+                }
+                ShowMsg(mcsLeadPlayer, mcsBotPlayer, msg);
+            }
         }
 
         private bool ShouldSilencePhrases(Player mcsLeadPlayer)

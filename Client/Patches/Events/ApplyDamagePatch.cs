@@ -167,8 +167,7 @@ namespace MiyakoCarryService.Client.Patches.Events
                 }
             }
 
-            // var notMcsLeaderButIsFikaPlayer = attacker.Profile.Info.GroupId == "Fika";
-            var notMcsLeaderButIsFikaPlayer = false;
+            var notMcsLeaderButIsFikaPlayer = attacker?.Profile?.Info?.GroupId == "Fika";
             if (isMcsBotAttacker && isMcsLeadInjuredPlayer)
             {
                 if (!isDead)

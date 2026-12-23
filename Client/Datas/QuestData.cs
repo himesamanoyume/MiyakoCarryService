@@ -8,6 +8,8 @@ using MiyakoCarryService.Client.Interfaces;
 using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
+using MiyakoCarryService.Client.Enums;
+using MiyakoCarryService.Client.Events;
 
 namespace MiyakoCarryService.Client.Datas
 {
@@ -90,31 +92,23 @@ namespace MiyakoCarryService.Client.Datas
         {
             await QuestDataMgr.ForceCompleteCondition(mcsBotPlayer, this);
 
-            // if (MiyakoCarryServicePlugin.FikaInstalled && !Tools.IsHost)
-            // {
-            //     EventMgr.Notify(new CommandMgrHandleFikaEvent
-            //     {
-            //         McsBotPlayer = mcsBotPlayer,
-            //         CommandPacketType = ECommandType.EndProxyAction.ToString()
-            //     });
-            // }
-            // else
-            // {
-            //     var mcsBotPlayerData = mcsBotPlayer.AIData.BotOwner.GetMcsBotPlayerData();
-            //     if (mcsBotPlayerData != null)
-            //     {
-            //         mcsBotPlayerData.RemoveIntent([Intents.ShouldInteractionProxyAction, Intents.ShouldQuestProxyAction, Intents.ShouldLootProxyAction, Intents.ShouldHoldPosition]);
-            //         mcsBotPlayerData.TargetPos = null;
-            //         mcsBotPlayerData.ProxyTargetId = null;
-            //     }
-            // }
-
-            var mcsBotPlayerData = mcsBotPlayer.AIData.BotOwner.GetMcsBotPlayerData();
-            if (mcsBotPlayerData != null)
+            if (MiyakoCarryServicePlugin.FikaInstalled && !Tools.IsHost)
             {
-                mcsBotPlayerData.RemoveIntent([Intents.ShouldInteractionProxyAction, Intents.ShouldQuestProxyAction, Intents.ShouldLootProxyAction, Intents.ShouldHoldPosition]);
-                mcsBotPlayerData.TargetPos = null;
-                mcsBotPlayerData.ProxyTargetId = null;
+                EventMgr.Notify(new CommandMgrHandleFikaEvent
+                {
+                    McsBotPlayer = mcsBotPlayer,
+                    CommandPacketType = ECommandType.EndProxyAction.ToString()
+                });
+            }
+            else
+            {
+                var mcsBotPlayerData = mcsBotPlayer.AIData.BotOwner.GetMcsBotPlayerData();
+                if (mcsBotPlayerData != null)
+                {
+                    mcsBotPlayerData.RemoveIntent([Intents.ShouldInteractionProxyAction, Intents.ShouldQuestProxyAction, Intents.ShouldLootProxyAction, Intents.ShouldHoldPosition]);
+                    mcsBotPlayerData.TargetPos = null;
+                    mcsBotPlayerData.ProxyTargetId = null;
+                }
             }
         }
 

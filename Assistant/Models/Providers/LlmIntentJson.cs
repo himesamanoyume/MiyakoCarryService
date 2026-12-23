@@ -1,38 +1,39 @@
 using System.Collections.Generic;
-using Newtonsoft.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace MiyakoCarryService.Assistant.Models.Providers
 {
     public sealed class LlmIntentJson
     {
-        [JsonProperty("command")]
+        [JsonPropertyName("command")]
         public string Command { get; set; }
 
-        [JsonProperty("selector")]
+        [JsonPropertyName("selector")]
         public string Selector { get; set; }
 
-        [JsonProperty("targetIndex")]
-        public string TargetIndex { get; set; }
+        [JsonPropertyName("targetIndex")]
+        public JsonElement? TargetIndex { get; set; }
 
-        [JsonProperty("targetIndices")]
-        public List<string> TargetIndices { get; set; }
+        [JsonPropertyName("targetIndices")]
+        public List<JsonElement> TargetIndices { get; set; }
 
-        [JsonProperty("targetCodeName")]
+        [JsonPropertyName("targetCodeName")]
         public string TargetCodeName { get; set; }
 
-        [JsonProperty("targetCodeNames")]
+        [JsonPropertyName("targetCodeNames")]
         public List<string> TargetCodeNames { get; set; }
 
-        [JsonProperty("aimingBodyPart")]
+        [JsonPropertyName("aimingBodyPart")]
         public string AimingBodyPart { get; set; }
 
-        [JsonProperty("optionIndex")]
-        public string OptionIndex { get; set; }
+        [JsonPropertyName("optionIndex")]
+        public JsonElement? OptionIndex { get; set; }
 
-        [JsonProperty("replyText")]
+        [JsonPropertyName("replyText")]
         public string ReplyText { get; set; }
 
-        [JsonProperty("error")]
+        [JsonPropertyName("error")]
         public string Error { get; set; }
     }
 }

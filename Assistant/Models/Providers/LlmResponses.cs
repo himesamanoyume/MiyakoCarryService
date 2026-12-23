@@ -1,71 +1,71 @@
 using System.Collections.Generic;
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace MiyakoCarryService.Assistant.Models.Providers
 {
     public sealed class OpenAiChatResponse
     {
-        [JsonProperty("choices")]
+        [JsonPropertyName("choices")]
         public List<OpenAiChoice> Choices { get; set; }
 
-        [JsonProperty("base_resp")]
+        [JsonPropertyName("base_resp")]
         public MiniMaxBaseResp BaseResp { get; set; }
     }
 
     public sealed class OpenAiChoice
     {
-        [JsonProperty("message")]
+        [JsonPropertyName("message")]
         public OpenAiChoiceMessage Message { get; set; }
     }
 
     public sealed class OpenAiChoiceMessage
     {
-        [JsonProperty("content")]
+        [JsonPropertyName("content")]
         public string Content { get; set; }
     }
 
     public sealed class MiniMaxBaseResp
     {
-        [JsonProperty("status_code")]
+        [JsonPropertyName("status_code")]
         public int? StatusCode { get; set; }
 
-        [JsonProperty("status_msg")]
+        [JsonPropertyName("status_msg")]
         public string StatusMsg { get; set; }
     }
 
     public sealed class AnthropicMessagesResponse
     {
-        [JsonProperty("content")]
+        [JsonPropertyName("content")]
         public List<AnthropicTextContent> Content { get; set; }
     }
 
     public sealed class DashScopeGenerationResponse
     {
-        [JsonProperty("output")]
+        [JsonPropertyName("output")]
         public DashScopeOutput Output { get; set; }
     }
 
     public sealed class DashScopeOutput
     {
-        [JsonProperty("text")]
+        [JsonPropertyName("text")]
         public string Text { get; set; }
     }
 
     public sealed class GeminiGenerateContentResponse
     {
-        [JsonProperty("candidates")]
+        [JsonPropertyName("candidates")]
         public List<GeminiCandidate> Candidates { get; set; }
     }
 
     public sealed class GeminiCandidate
     {
-        [JsonProperty("content")]
+        [JsonPropertyName("content")]
         public GeminiCandidateContent Content { get; set; }
     }
 
     public sealed class GeminiCandidateContent
     {
-        [JsonProperty("parts")]
+        [JsonPropertyName("parts")]
         public List<GeminiPart> Parts { get; set; }
     }
 }

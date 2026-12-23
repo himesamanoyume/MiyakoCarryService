@@ -1,13 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>netstandard2.1</TargetFramework>
+    <TargetFramework>net10.0</TargetFramework>
     <LangVersion>14.0</LangVersion>
     <Nullable>disable</Nullable>
-    <DevGamePath>D:\OtherGames\SPT4.1.X\SPT-4.1.X</DevGamePath>
-    <DevHeadlessGamePath>D:\OtherGames\SPT4.1.X\SPT-4.1.X-Headless</DevHeadlessGamePath>
+    <DevGamePath>D:\OtherGames\SPT5.0.X\SPT-5.0.X</DevGamePath>
     <DevGamePluginsMcsPath>$(DevGamePath)\BepInEx\plugins\MiyakoCarryServiceClient</DevGamePluginsMcsPath>
-    <DevGameScriptsMcsPath>$(DevGamePath)\BepInEx\scripts</DevGameScriptsMcsPath>
-    <DevHeadlessGamePluginsMcsPath>$(DevHeadlessGamePath)\BepInEx\plugins\MiyakoCarryServiceClient</DevHeadlessGamePluginsMcsPath>
     <BuildMcsPath>$(ProjectDir)..\Build\Assistant\BepInEx\plugins\MiyakoCarryServiceClient</BuildMcsPath>
     <BuildServerAddonPath>$(ProjectDir)..\Build\Assistant\SPT_Runtime\user\mods\MiyakoCarryServiceServer\Assets\database\locales\addon</BuildServerAddonPath>
     <DevServerAddonPath>$(DevGamePath)\SPT_Runtime\user\mods\MiyakoCarryServiceServer\Assets\database\locales\addon</DevServerAddonPath>
@@ -21,64 +18,29 @@
     <RootNamespace>MiyakoCarryService.Assistant</RootNamespace>
   </PropertyGroup>
   <ItemGroup>
-    <Reference Include="0Harmony" HintPath="..\Ref\0Harmony.dll" Private="false" />
-    <Reference Include="Assembly-CSharp" HintPath="..\Ref\Assembly-CSharp.dll" Private="false" />
-    <Reference Include="BepInEx" HintPath="..\Ref\BepInEx.dll" Private="false" />
-    <Reference Include="Comfort" HintPath="..\Ref\Comfort.dll" Private="false" />
-    <Reference Include="Comfort.Unity" HintPath="..\Ref\Comfort.Unity.dll" Private="false" />
-    <Reference Include="CommonExtensions" HintPath="..\Ref\CommonExtensions.dll" Private="false" />
+    <PackageReference Include="BepInEx.Unity.IL2CPP" Version="6.0.0-be.94" IncludeAssets="compile" PrivateAssets="all" />
+    <PackageReference Include="EscapeFromTushonka.GameLibs" Version="1.3.5.1-48982.8" PrivateAssets="all" />
+    <PackageReference Include="SPTushonka.Modules" Version="5.0.0" IncludeAssets="compile" PrivateAssets="all" />
+  </ItemGroup>
+  <ItemGroup>
     <Reference Include="ConfigurationManager" HintPath="..\Ref\ConfigurationManager.dll" Private="false" />
-    <Reference Include="DissonanceVoip" HintPath="..\Ref\DissonanceVoip.dll" Private="false" />
-    <Reference Include="DrakiaXYZ-BigBrain" HintPath="..\Ref\DrakiaXYZ-BigBrain.dll" Private="false" />
-    <Reference Include="ItemComponent.Types" HintPath="..\Ref\ItemComponent.Types.dll" Private="false" />
-    <Reference Include="Newtonsoft.Json" HintPath="..\Ref\Newtonsoft.Json.dll" Private="false" />
-    <Reference Include="Sirenix.Serialization" HintPath="..\Ref\Sirenix.Serialization.dll" Private="false" />
-    <Reference Include="spt-common" HintPath="..\Ref\spt-common.dll" Private="false" />
-    <Reference Include="spt-core" HintPath="..\Ref\spt-core.dll" Private="false" />
-    <Reference Include="spt-custom" HintPath="..\Ref\spt-custom.dll" Private="false" />
-    <Reference Include="spt-debugging" HintPath="..\Ref\spt-debugging.dll" Private="false" />
-    <Reference Include="spt-reflection" HintPath="..\Ref\spt-reflection.dll" Private="false" />
-    <Reference Include="spt-singleplayer" HintPath="..\Ref\spt-singleplayer.dll" Private="false" />
-    <Reference Include="Unity.TextMeshPro" HintPath="..\Ref\Unity.TextMeshPro.dll" Private="false" />
-    <Reference Include="UnityEngine.AIModule" HintPath="..\Ref\UnityEngine.AIModule.dll" Private="false" />
-    <Reference Include="UnityEngine.AssetBundleModule" HintPath="..\Ref\UnityEngine.AssetBundleModule.dll" Private="false" />
-    <Reference Include="UnityEngine.AudioModule" HintPath="$(DevGamePath)\EscapeFromTarkov_Data\Managed\UnityEngine.AudioModule.dll" Private="false" />
-    <Reference Include="UnityEngine.CoreModule" HintPath="..\Ref\UnityEngine.CoreModule.dll" Private="false" />
-    <Reference Include="UnityEngine" HintPath="..\Ref\UnityEngine.dll" Private="false" />
-    <Reference Include="UnityEngine.IMGUIModule" HintPath="..\Ref\UnityEngine.IMGUIModule.dll" Private="false" />
-    <Reference Include="UnityEngine.PhysicsModule" HintPath="..\Ref\UnityEngine.PhysicsModule.dll" Private="false" />
-    <Reference Include="UnityEngine.InputLegacyModule" HintPath="..\Ref\UnityEngine.InputLegacyModule.dll" Private="false" />
-    <Reference Include="UnityEngine.TextRenderingModule" HintPath="..\Ref\UnityEngine.TextRenderingModule.dll" Private="false" />
-    <Reference Include="UnityEngine.UI" HintPath="..\Ref\UnityEngine.UI.dll" Private="false" />
+    <Reference Include="UnityEngine.AudioModule" HintPath="..\Ref\UnityEngine.AudioModule.dll" Private="false" />
   </ItemGroup>
   <ItemGroup>
     <Reference Include="Himesamanoyume.MiyakoCarryServiceClient">
-      <HintPath>..\Client\bin\$(Configuration)\netstandard2.1\Himesamanoyume.MiyakoCarryServiceClient.dll</HintPath>
+      <HintPath>..\Client\bin\$(Configuration)\net10.0\Himesamanoyume.MiyakoCarryServiceClient.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <ProjectReference Include="..\Client\MiyakoCarryServiceClient.csproj" ReferenceOutputAssembly="false" PrivateAssets="all" />
   </ItemGroup>
   <Target Name="CheckMcsClientAssembly" BeforeTargets="CoreCompile">
-    <Error Condition="!Exists('..\Client\bin\$(Configuration)\netstandard2.1\Himesamanoyume.MiyakoCarryServiceClient.dll')" Text="未找到 Client 构建产物（Configuration: $(Configuration)），请先构建 Client/MiyakoCarryServiceClient.sln 的对应配置。" />
+    <Error Condition="!Exists('..\Client\bin\$(Configuration)\net10.0\Himesamanoyume.MiyakoCarryServiceClient.dll')" Text="未找到 Client 构建产物（Configuration: $(Configuration)），请先构建 Client/MiyakoCarryServiceClient.csproj 的对应配置。" />
   </Target>
   <Target Name="PostBuild" AfterTargets="PostBuildEvent">
-    <!-- Debug 构建 -->
-    <Exec Command="if exist &quot;$(DevGamePluginsMcsPath)\$(TargetFileName)&quot; del /f /q &quot;$(DevGamePluginsMcsPath)\$(TargetFileName)&quot;" Condition="'$(Configuration)' == 'Debug'" />
-    <Exec Command="if exist &quot;$(DevGamePluginsMcsPath)\$(TargetName).pdb&quot; del /f /q &quot;$(DevGamePluginsMcsPath)\$(TargetName).pdb&quot;" Condition="'$(Configuration)' == 'Debug'" />
-
-    <Exec Command="mkdir &quot;$(DevGameScriptsMcsPath)&quot;" Condition="!Exists('$(DevGameScriptsMcsPath)')" />
-    <Exec Command="copy &quot;$(TargetPath)&quot; &quot;$(DevGameScriptsMcsPath)\$(TargetFileName)&quot;" Condition="'$(Configuration)' == 'Debug'" />
-    <Exec Command="copy &quot;$(TargetDir)$(TargetName).pdb&quot; &quot;$(DevGameScriptsMcsPath)\$(TargetName).pdb&quot;" Condition="'$(Configuration)' == 'Debug' and Exists('$(TargetDir)$(TargetName).pdb')" />
-
-    <!-- Release 构建 -->
-    <Exec Command="if exist &quot;$(DevGameScriptsMcsPath)\$(TargetFileName)&quot; del /f /q &quot;$(DevGameScriptsMcsPath)\$(TargetFileName)&quot;" Condition="'$(Configuration)' == 'Release'" />
-    <Exec Command="if exist &quot;$(DevGameScriptsMcsPath)\$(TargetName).pdb&quot; del /f /q &quot;$(DevGameScriptsMcsPath)\$(TargetName).pdb&quot;" Condition="'$(Configuration)' == 'Release'" />
-
+    <Exec Command="if exist &quot;$(DevGamePluginsMcsPath)\$(TargetFileName)&quot; del /f /q &quot;$(DevGamePluginsMcsPath)\$(TargetFileName)&quot;" />
     <Exec Command="mkdir &quot;$(DevGamePluginsMcsPath)&quot;" Condition="!Exists('$(DevGamePluginsMcsPath)')" />
-    <Exec Command="copy &quot;$(TargetPath)&quot; &quot;$(DevGamePluginsMcsPath)\$(TargetFileName)&quot;" Condition="'$(Configuration)' == 'Release'" />
+    <Exec Command="copy &quot;$(TargetPath)&quot; &quot;$(DevGamePluginsMcsPath)\$(TargetFileName)&quot;" />
 
-    <!-- 共通 -->
-    <Exec Command="mkdir &quot;$(DevHeadlessGamePluginsMcsPath)&quot;" Condition="!Exists('$(DevHeadlessGamePluginsMcsPath)')" />
-    <Exec Command="copy &quot;$(TargetPath)&quot; &quot;$(DevHeadlessGamePluginsMcsPath)\$(TargetFileName)&quot;" />
     <Exec Command="mkdir &quot;$(BuildMcsPath)&quot;" Condition="!Exists('$(BuildMcsPath)')" />
     <Exec Command="copy &quot;$(TargetPath)&quot; &quot;$(BuildMcsPath)\$(TargetFileName)&quot;" />
 

@@ -7,7 +7,7 @@ using MiyakoCarryService.Assistant.Models;
 using MiyakoCarryService.Assistant.Models.Providers;
 using MiyakoCarryService.Assistant.Utils;
 using MiyakoCarryService.Client.Extensions;
-using Newtonsoft.Json;
+using System.Text.Json;
 
 namespace MiyakoCarryService.Assistant.Providers.Stt
 {
@@ -87,7 +87,7 @@ namespace MiyakoCarryService.Assistant.Providers.Stt
                 {
                     return null;
                 }
-                var json = JsonConvert.DeserializeObject<BaiduTokenResponse>(responseString);
+                var json = DeserializeJson<BaiduTokenResponse>(responseString);
                 var token = json?.AccessToken;
                 return string.IsNullOrEmpty(token) ? null : token;
             }

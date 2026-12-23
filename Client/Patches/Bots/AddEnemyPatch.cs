@@ -114,7 +114,7 @@ namespace MiyakoCarryService.Client.Patches.Bots
                 return;
             }
 
-            if (player.Profile.Info.GroupId is "Mcs" || McsMgr.IsMcsBotPlayer(player.ProfileId) || McsMgr.IsMcsLeadPlayer(player.ProfileId))
+            if (player.Profile.Info.GroupId is "Mcs" or "Fika" || McsMgr.IsMcsBotPlayer(player.ProfileId) || McsMgr.IsMcsLeadPlayer(player.ProfileId))
             {
                 return;
             }

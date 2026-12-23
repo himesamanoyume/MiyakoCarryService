@@ -4,6 +4,9 @@ using EFT.UI.Matchmaker;
 using HarmonyLib;
 using SPTushonka.Reflection.Patching;
 using System.Reflection;
+using MiyakoCarryService.Client.Extensions.ToIl2Cpp;
+using MiyakoCarryService.Client.Models;
+using MiyakoCarryService.Client.Utils;
 
 namespace MiyakoCarryService.Client.Patches.Events
 {
@@ -20,25 +23,26 @@ namespace MiyakoCarryService.Client.Patches.Events
 		[PatchPrefix]
 		public static void Prefix(MatchMakerAcceptScreen __instance, IEftSession session, RaidSettings raidSettings, RaidSettings offlineRaidSettings)
 		{
-			// if (MiyakoCarryServicePlugin.FikaInstalled)
-			// {
-            //     TasksExtensions.HandleExceptions(McsRequestHandler.UploadMcsBotPlayerConfig(new McsBotPlayerConfig
-			// 	{
-			// 		McsLeadPlayerId = session.Profile.Id,
-            //         EnableLooting = MiyakoCarryServicePlugin.EnableLooting.Value,
-			// 		PriceThreshold = MiyakoCarryServicePlugin.PriceThreshold.Value,
-			// 		KeywordItemText = MiyakoCarryServicePlugin.KeywordItemText.Value,
-			// 		LootingKeywordItem = MiyakoCarryServicePlugin.LootingKeywordItem.Value,
-			// 		BlockItemType = (int)MiyakoCarryServicePlugin.BlockItemType.Value,
-            //         EnableKeepFormation = MiyakoCarryServicePlugin.EnableKeepFormation.Value,
-            //         FormationMatrix = MiyakoCarryServicePlugin.FormationMatrix.Value,
-            //         FormationSpacing = MiyakoCarryServicePlugin.FormationSpacing.Value,
-            //         FormationSequentialFill = MiyakoCarryServicePlugin.FormationSequentialFill.Value,
-            //         PhrasesSilent = MiyakoCarryServicePlugin.PhrasesSilent.Value,
-            //         EnableSubtitles = MiyakoCarryServicePlugin.EnableSubtitles.Value,
-            //     }));
-            //     GroupPlayers = __instance.MatchmakerPlayersController.GroupPlayers;
-			// }
+			if (MiyakoCarryServicePlugin.FikaInstalled)
+			{
+				McsRequestHandler.UploadMcsBotPlayerConfig(new McsBotPlayerConfig
+				{
+					McsLeadPlayerId = session.Profile.Id,
+					EnableLooting = MiyakoCarryServicePlugin.EnableLooting.Value,
+					PriceThreshold = MiyakoCarryServicePlugin.PriceThreshold.Value,
+					KeywordItemText = MiyakoCarryServicePlugin.KeywordItemText.Value,
+					LootingKeywordItem = MiyakoCarryServicePlugin.LootingKeywordItem.Value,
+					BlockItemType = (int)MiyakoCarryServicePlugin.BlockItemType.Value,
+					EnableKeepFormation = MiyakoCarryServicePlugin.EnableKeepFormation.Value,
+					FormationMatrix = MiyakoCarryServicePlugin.FormationMatrix.Value,
+					FormationSpacing = MiyakoCarryServicePlugin.FormationSpacing.Value,
+					FormationSequentialFill = MiyakoCarryServicePlugin.FormationSequentialFill.Value,
+					PhrasesSilent = MiyakoCarryServicePlugin.PhrasesSilent.Value,
+					EnableSubtitles = MiyakoCarryServicePlugin.EnableSubtitles.Value,
+				}).McsHandleExceptions();
+
+				GroupPlayers = __instance.MatchmakerPlayersController.GroupPlayers;
+			}
 			CurrentType = raidSettings.Side;
 		}
 	}

@@ -480,7 +480,14 @@ namespace MiyakoCarryService.Client
         public async Task InitMcsLeadPlayerConfigs()
         {
             var mcsMgr = MgrAccessor.Get<McsMgr>();
-            mcsMgr.McsLeadPlayerConfigs = new();
+            if (MiyakoCarryServicePlugin.FikaInstalled)
+            {
+                mcsMgr.McsLeadPlayerConfigs = await McsRequestHandler.GetMcsBotPlayerConfigs();
+            }
+            else
+            {
+                mcsMgr.McsLeadPlayerConfigs = new();
+            }
         }
 
         public async Task SpawnMcsBotPlayer()
@@ -594,7 +601,7 @@ namespace MiyakoCarryService.Client
                     mcsMgr.UpdateMcsBotPlayerConfig(mcsBotPlayerConfig.McsLeadPlayerId, mcsBotPlayerConfig);
                 }
                 var mcsAILeadPlayer = new McsAILeadPlayer(leadPlayer);
-                leadPlayer.Profile.Info.GroupId = "Mcs";
+                leadPlayer.Profile.Info.GroupId = leadPlayer.Profile.Info.GroupId == "Fika" ? "Fika" : "Mcs";
 
                 if (mcsProfilesDict[leadPlayer.ProfileId].Count() == 0)
                 {
@@ -691,7 +698,7 @@ namespace MiyakoCarryService.Client
                         {
                             botsGroup.add_OnReportEnemy(new Action<IPlayer, Vector3, EEnemyPartVisibleType, BotOwner>((IPlayer enemy, Vector3 enemyPos, EEnemyPartVisibleType isVisibleOnlyBySense, BotOwner reporter) =>
                             {
-                                if (enemy.Profile.Info.GroupId is "Mcs" || mcsMgr.IsMcsLeadPlayer(enemy.ProfileId) || mcsMgr.IsMcsBotPlayer(enemy.ProfileId))
+                                if (enemy.Profile.Info.GroupId is "Mcs" or "Fika" || mcsMgr.IsMcsLeadPlayer(enemy.ProfileId) || mcsMgr.IsMcsBotPlayer(enemy.ProfileId))
                                 {
                                     return;
                                 }

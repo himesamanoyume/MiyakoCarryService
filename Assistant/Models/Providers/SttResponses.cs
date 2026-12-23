@@ -1,146 +1,146 @@
 using System.Collections.Generic;
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace MiyakoCarryService.Assistant.Models.Providers
 {
     public sealed class XfyunIatResponse
     {
-        [JsonProperty("code")]
+        [JsonPropertyName("code")]
         public int? Code { get; set; }
 
-        [JsonProperty("message")]
+        [JsonPropertyName("message")]
         public string Message { get; set; }
 
-        [JsonProperty("data")]
+        [JsonPropertyName("data")]
         public XfyunIatResponseData Data { get; set; }
     }
 
     public sealed class XfyunIatResponseData
     {
-        [JsonProperty("result")]
+        [JsonPropertyName("result")]
         public XfyunIatResult Result { get; set; }
     }
 
     public sealed class XfyunIatResult
     {
-        [JsonProperty("rg")]
+        [JsonPropertyName("rg")]
         public List<XfyunIatRg> Rg { get; set; }
     }
 
     public sealed class XfyunIatRg
     {
-        [JsonProperty("v")]
+        [JsonPropertyName("v")]
         public string V { get; set; }
     }
 
     public sealed class GoogleSpeechResponse
     {
-        [JsonProperty("results")]
+        [JsonPropertyName("results")]
         public List<GoogleSpeechResult> Results { get; set; }
     }
 
     public sealed class GoogleSpeechResult
     {
-        [JsonProperty("alternatives")]
+        [JsonPropertyName("alternatives")]
         public List<GoogleSpeechAlternative> Alternatives { get; set; }
     }
 
     public sealed class GoogleSpeechAlternative
     {
-        [JsonProperty("transcript")]
+        [JsonPropertyName("transcript")]
         public string Transcript { get; set; }
     }
 
     public sealed class BaiduAsrResponse
     {
-        [JsonProperty("err_no")]
+        [JsonPropertyName("err_no")]
         public int? ErrNo { get; set; }
 
-        [JsonProperty("err_msg")]
+        [JsonPropertyName("err_msg")]
         public string ErrMsg { get; set; }
 
-        [JsonProperty("result")]
+        [JsonPropertyName("result")]
         public List<string> Result { get; set; }
     }
 
     public sealed class BaiduTokenResponse
     {
-        [JsonProperty("access_token")]
+        [JsonPropertyName("access_token")]
         public string AccessToken { get; set; }
     }
 
     public sealed class TencentAsrResponse
     {
-        [JsonProperty("Response")]
+        [JsonPropertyName("Response")]
         public TencentAsrResponseBody Response { get; set; }
     }
 
     public sealed class TencentAsrResponseBody
     {
-        [JsonProperty("Error")]
+        [JsonPropertyName("Error")]
         public TencentAsrError Error { get; set; }
 
-        [JsonProperty("Result")]
+        [JsonPropertyName("Result")]
         public string Result { get; set; }
     }
 
     public sealed class TencentAsrError
     {
-        [JsonProperty("Code")]
+        [JsonPropertyName("Code")]
         public string Code { get; set; }
 
-        [JsonProperty("Message")]
+        [JsonPropertyName("Message")]
         public string Message { get; set; }
     }
 
     public sealed class AliyunTokenResponse
     {
-        [JsonProperty("Token")]
+        [JsonPropertyName("Token")]
         public AliyunToken Token { get; set; }
     }
 
     public sealed class AliyunToken
     {
-        [JsonProperty("Id")]
+        [JsonPropertyName("Id")]
         public string Id { get; set; }
     }
 
     public sealed class AliyunNlsResponse
     {
-        [JsonProperty("status")]
+        [JsonPropertyName("status")]
         public int? Status { get; set; }
 
-        [JsonProperty("message")]
+        [JsonPropertyName("message")]
         public string Message { get; set; }
 
-        [JsonProperty("result")]
+        [JsonPropertyName("result")]
         public string Result { get; set; }
     }
 
     public sealed class AzureSpeechResponse
     {
-        [JsonProperty("RecognitionStatus")]
+        [JsonPropertyName("RecognitionStatus")]
         public string RecognitionStatus { get; set; }
 
-        [JsonProperty("DisplayText")]
+        [JsonPropertyName("DisplayText")]
         public string DisplayText { get; set; }
     }
 
     public sealed class VolcIatResponse
     {
-        [JsonProperty("code")]
+        [JsonPropertyName("code")]
         public int? Code { get; set; }
 
-        [JsonProperty("message")]
+        [JsonPropertyName("message")]
         public string Message { get; set; }
 
-        [JsonProperty("result")]
+        [JsonPropertyName("result")]
         public string Result { get; set; }
     }
 
     public sealed class OpenAiSttResponse
     {
-        [JsonProperty("text")]
+        [JsonPropertyName("text")]
         public string Text { get; set; }
     }
 }

@@ -1,127 +1,127 @@
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace MiyakoCarryService.Assistant.Models.Providers
 {
     public sealed class XfyunIatRequest
     {
-        [JsonProperty("common")]
+        [JsonPropertyName("common")]
         public XfyunIatCommon Common { get; set; }
 
-        [JsonProperty("business")]
+        [JsonPropertyName("business")]
         public XfyunIatBusiness Business { get; set; }
 
-        [JsonProperty("data")]
+        [JsonPropertyName("data")]
         public XfyunIatData Data { get; set; }
     }
 
     public sealed class XfyunIatCommon
     {
-        [JsonProperty("app_id")]
+        [JsonPropertyName("app_id")]
         public string AppId { get; set; }
     }
 
     public sealed class XfyunIatBusiness
     {
-        [JsonProperty("aue")]
+        [JsonPropertyName("aue")]
         public string Aue { get; set; }
 
-        [JsonProperty("auf")]
+        [JsonPropertyName("auf")]
         public string Auf { get; set; }
 
-        [JsonProperty("vad_eos")]
+        [JsonPropertyName("vad_eos")]
         public int? VadEos { get; set; }
 
-        [JsonProperty("domain")]
+        [JsonPropertyName("domain")]
         public string Domain { get; set; }
 
-        [JsonProperty("language")]
+        [JsonPropertyName("language")]
         public string Language { get; set; }
     }
 
     public sealed class XfyunIatData
     {
-        [JsonProperty("audio")]
+        [JsonPropertyName("audio")]
         public string Audio { get; set; }
 
-        [JsonProperty("sample_rate")]
+        [JsonPropertyName("sample_rate")]
         public int? SampleRate { get; set; }
     }
 
     public sealed class GoogleSpeechRequest
     {
-        [JsonProperty("config")]
+        [JsonPropertyName("config")]
         public GoogleSpeechConfig Config { get; set; }
 
-        [JsonProperty("audio")]
+        [JsonPropertyName("audio")]
         public GoogleSpeechAudio Audio { get; set; }
     }
 
     public sealed class GoogleSpeechConfig
     {
-        [JsonProperty("encoding")]
+        [JsonPropertyName("encoding")]
         public string Encoding { get; set; }
 
-        [JsonProperty("sampleRateHertz")]
+        [JsonPropertyName("sampleRateHertz")]
         public int? SampleRateHertz { get; set; }
 
-        [JsonProperty("languageCode")]
+        [JsonPropertyName("languageCode")]
         public string LanguageCode { get; set; }
     }
 
     public sealed class GoogleSpeechAudio
     {
-        [JsonProperty("content")]
+        [JsonPropertyName("content")]
         public string Content { get; set; }
     }
 
     public sealed class BaiduAsrRequest
     {
-        [JsonProperty("format")]
+        [JsonPropertyName("format")]
         public string Format { get; set; }
 
-        [JsonProperty("rate")]
+        [JsonPropertyName("rate")]
         public int? Rate { get; set; }
 
-        [JsonProperty("channel")]
+        [JsonPropertyName("channel")]
         public int? Channel { get; set; }
 
-        [JsonProperty("cuid")]
+        [JsonPropertyName("cuid")]
         public string Cuid { get; set; }
 
-        [JsonProperty("token")]
+        [JsonPropertyName("token")]
         public string Token { get; set; }
 
-        [JsonProperty("speech")]
+        [JsonPropertyName("speech")]
         public string Speech { get; set; }
     }
 
     public sealed class TencentAsrRequest
     {
-        [JsonProperty("ProjectId")]
+        [JsonPropertyName("ProjectId")]
         public int? ProjectId { get; set; }
 
-        [JsonProperty("SubServiceType")]
+        [JsonPropertyName("SubServiceType")]
         public string SubServiceType { get; set; }
 
-        [JsonProperty("EngSerViceType")]
+        [JsonPropertyName("EngSerViceType")]
         public string EngSerViceType { get; set; }
 
-        [JsonProperty("SourceType")]
+        [JsonPropertyName("SourceType")]
         public int? SourceType { get; set; }
 
-        [JsonProperty("VoiceFormat")]
+        [JsonPropertyName("VoiceFormat")]
         public string VoiceFormat { get; set; }
 
-        [JsonProperty("Data")]
+        [JsonPropertyName("Data")]
         public string Data { get; set; }
 
-        [JsonProperty("FilterDirty")]
+        [JsonPropertyName("FilterDirty")]
         public int? FilterDirty { get; set; }
 
-        [JsonProperty("FilterModal")]
+        [JsonPropertyName("FilterModal")]
         public int? FilterModal { get; set; }
 
-        [JsonProperty("ConvertNumMode")]
+        [JsonPropertyName("ConvertNumMode")]
         public int? ConvertNumMode { get; set; }
     }
 }

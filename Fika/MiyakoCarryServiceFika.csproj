@@ -23,7 +23,7 @@
   <ItemGroup>
     <Reference Include="ConfigurationManager" HintPath="..\Ref\ConfigurationManager.dll" Private="false" />
     <Reference Include="DrakiaXYZ-BigBrain" HintPath="..\Ref\DrakiaXYZ-BigBrain.dll" Private="false" />
-    <Reference Include="Fika.Core" HintPath="..\Ref\Fika.Core-3.0.0.dll" Private="false" />
+    <Reference Include="Fika.Core" HintPath="..\Ref\Fika.Core.dll" Private="false" />
     <Reference Include="Himesamanoyume.MiyakoCarryServiceClient">
       <HintPath>..\Client\bin\$(Configuration)\net10.0\Himesamanoyume.MiyakoCarryServiceClient.dll</HintPath>
       <Private>false</Private>

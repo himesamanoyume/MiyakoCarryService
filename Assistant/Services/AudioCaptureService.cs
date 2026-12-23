@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 
 namespace MiyakoCarryService.Assistant.Services
@@ -106,9 +107,16 @@ namespace MiyakoCarryService.Assistant.Services
                 {
                     return null;
                 }
-                if (Microphone.devices != null && Microphone.devices.Contains(device))
+                var devices = Microphone.devices;
+                if (devices != null)
                 {
-                    return device;
+                    for (int i = 0; i < devices.Length; i++)
+                    {
+                        if (devices[i] == device)
+                        {
+                            return device;
+                        }
+                    }
                 }
                 return null;
             }
@@ -125,7 +133,7 @@ namespace MiyakoCarryService.Assistant.Services
             {
                 return;
             }
-            var chunk = new float[count];
+            var chunk = new Il2CppStructArray<float>(count);
             try
             {
                 _clip.GetData(chunk, from);
@@ -136,9 +144,15 @@ namespace MiyakoCarryService.Assistant.Services
             }
             if (_armed)
             {
-                _samples.AddRange(chunk);
+                for (int i = 0; i < count; i++)
+                {
+                    _samples.Add(chunk[i]);
+                }
             }
-            _preRoll.AddRange(chunk);
+            for (int i = 0; i < count; i++)
+            {
+                _preRoll.Add(chunk[i]);
+            }
             var excess = _preRoll.Count - PreRollSamples;
             if (excess > 0)
             {

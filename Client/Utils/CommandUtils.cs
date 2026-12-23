@@ -7,6 +7,7 @@ using Comfort.Common;
 using EFT;
 using EFT.UI;
 using MiyakoCarryService.Client.Extensions;
+using MiyakoCarryService.Client.Events;
 using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Models;
 using UnityEngine;
@@ -451,8 +452,33 @@ namespace MiyakoCarryService.Client.Utils
             ForEachAlive(mcsBotPlayers, mcsBotPlayer =>
             {
                 var ctx = CreateCommandContext(commandType, mcsBotPlayer, data, shouldCheckExclude);
-                ctx.McsLeadPlayer = Singleton<GameWorld>.Instance.MainPlayer;
-                Execute(ctx, true);
+
+                if (MiyakoCarryServicePlugin.FikaInstalled && !Tools.IsHost)
+                {
+                    if (isLocal)
+                    {
+                        ctx.McsLeadPlayer = Singleton<GameWorld>.Instance.MainPlayer;
+                        Execute(ctx, false);
+                    }
+                    else
+                    {
+                        EventMgr.Notify(new CommandMgrHandleFikaEvent
+                        {
+                            McsBotPlayer = mcsBotPlayer,
+                            CommandPacketType = ctx.CommandType,
+                            Position = ctx.Position,
+                            TargetId = ctx.TargetId,
+                            AimingBodyPartType = ctx.AimingBodyPartType,
+                            ShouldCheckExclude = ctx.ShouldCheckExclude,
+                            Extensions = ctx.Extensions
+                        });
+                    }
+                }
+                else
+                {
+                    ctx.McsLeadPlayer = Singleton<GameWorld>.Instance.MainPlayer;
+                    Execute(ctx, true);
+                }
             });
 
             if (isLocal && (mcsBotPlayers == null || mcsBotPlayers.Length == 0))

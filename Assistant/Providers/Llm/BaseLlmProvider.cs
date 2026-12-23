@@ -2,6 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using MiyakoCarryService.Assistant.Enums;
@@ -10,7 +11,6 @@ using MiyakoCarryService.Assistant.Models;
 using MiyakoCarryService.Assistant.Models.Providers;
 using MiyakoCarryService.Assistant.Utils;
 using MiyakoCarryService.Client.Extensions;
-using Newtonsoft.Json;
 
 namespace MiyakoCarryService.Assistant.Providers.Llm
 {
@@ -30,7 +30,7 @@ namespace MiyakoCarryService.Assistant.Providers.Llm
         {
             try
             {
-                var response = JsonConvert.DeserializeObject<OpenAiChatResponse>(responseString);
+                var response = DeserializeJson<OpenAiChatResponse>(responseString);
                 return response?.Choices?.FirstOrDefault()?.Message?.Content;
             }
             catch
@@ -81,7 +81,7 @@ namespace MiyakoCarryService.Assistant.Providers.Llm
         {
             try
             {
-                var json = JsonConvert.DeserializeObject<LlmIntentJson>(content);
+                var json = DeserializeJson<LlmIntentJson>(content);
                 if (json == null)
                 {
                     return new LlmIntent { Error = string.Format(Locales.LLM_PARSE_ERROR.McsLocalized(), ProviderDisplayName, "null", SafeTrim(content, 240)) };
@@ -177,9 +177,24 @@ namespace MiyakoCarryService.Assistant.Providers.Llm
             }
         }
 
-        private static bool TryParseInt(string s, out int value)
+        private static bool TryParseInt(JsonElement? element, out int value)
         {
-            return int.TryParse(s, out value);
+            value = 0;
+            if (!element.HasValue)
+            {
+                return false;
+            }
+
+            var e = element.Value;
+            if (e.ValueKind == JsonValueKind.Number)
+            {
+                return e.TryGetInt32(out value);
+            }
+            if (e.ValueKind == JsonValueKind.String)
+            {
+                return int.TryParse(e.GetString(), out value);
+            }
+            return false;
         }
 
         public virtual Task<PostResponse> PostAsync(string baseUrl, object body, ProviderSettings settings, CancellationToken cancellationToken)

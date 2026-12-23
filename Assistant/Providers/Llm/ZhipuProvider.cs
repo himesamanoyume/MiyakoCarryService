@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 using MiyakoCarryService.Assistant.Models;
 using MiyakoCarryService.Assistant.Utils;
 using MiyakoCarryService.Client.Extensions;
-using Newtonsoft.Json;
+using System.Text.Json;
 
 namespace MiyakoCarryService.Assistant.Providers.Llm
 {
@@ -76,8 +76,8 @@ namespace MiyakoCarryService.Assistant.Providers.Llm
             }
 
             var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
-            var header = Base64Url(JsonConvert.SerializeObject(new { alg = "HS256", typ = "JWT" }));
-            var payload = Base64Url(JsonConvert.SerializeObject(new
+            var header = Base64Url(JsonSerializer.Serialize(new { alg = "HS256", typ = "JWT" }));
+            var payload = Base64Url(JsonSerializer.Serialize(new
             {
                 api_key = new { api_key = apiKey, api_secret = apiSecret },
                 exp = now + 3600,

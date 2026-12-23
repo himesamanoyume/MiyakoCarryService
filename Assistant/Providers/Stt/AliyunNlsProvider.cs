@@ -6,7 +6,7 @@ using MiyakoCarryService.Assistant.Models;
 using MiyakoCarryService.Assistant.Models.Providers;
 using MiyakoCarryService.Assistant.Utils;
 using MiyakoCarryService.Client.Extensions;
-using Newtonsoft.Json;
+using System.Text.Json;
 
 namespace MiyakoCarryService.Assistant.Providers.Stt
 {
@@ -84,7 +84,7 @@ namespace MiyakoCarryService.Assistant.Providers.Stt
                 {
                     return null;
                 }
-                var tokenResponse = JsonConvert.DeserializeObject<AliyunTokenResponse>(responseString);
+                var tokenResponse = DeserializeJson<AliyunTokenResponse>(responseString);
                 return tokenResponse?.Token?.Id;
             }
             catch

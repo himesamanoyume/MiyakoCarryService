@@ -5,6 +5,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using BepInEx;
 using BepInEx.Configuration;
+using BepInEx.Unity.IL2CPP;
+using Il2CppInterop.Runtime;
+using KeyboardShortcut = BepInEx.Unity.IL2CPP.Configuration.KeyboardShortcut;
+using MiyakoCarryService.Client.Extensions.ToIl2Cpp;
 using MiyakoCarryService.Assistant.Enums;
 using MiyakoCarryService.Assistant.Mgrs;
 using MiyakoCarryService.Assistant.Models;
@@ -22,7 +26,7 @@ namespace MiyakoCarryService.Assistant
     [BepInProcess(MiyakoCarryServicePlugin.EFTapp)]
     [BepInDependency(MiyakoCarryServicePlugin.McsGUID, BepInDependency.DependencyFlags.HardDependency)]
     [BepInDependency(MiyakoCarryServicePlugin.FikaGUID, BepInDependency.DependencyFlags.SoftDependency)]
-    public sealed class MiyakoCarryServiceAssistantPlugin : BaseUnityPlugin
+    public sealed class MiyakoCarryServiceAssistantPlugin : BasePlugin
     {
         public const string AssistantGUID = "top.himesamanoyume.miyakocarryservice.assistant";
 #if DEBUG
@@ -32,8 +36,6 @@ namespace MiyakoCarryService.Assistant
 #endif
 
         public static MiyakoCarryServiceAssistantPlugin Instance;
-
-        public static bool IsLoadedByScriptEngine = false;
 
         #region Assistant
 
@@ -81,18 +83,9 @@ namespace MiyakoCarryService.Assistant
         public static int LastVoiceChannels;
 
 
-        void Awake()
+        public override void Load()
         {
             Instance = this;
-            var assemblyLocation = System.Reflection.Assembly.GetExecutingAssembly().Location;
-            if (string.IsNullOrEmpty(assemblyLocation))
-            {
-                IsLoadedByScriptEngine = true;
-            }
-        }
-
-        void Start()
-        {
             SetupConfig();
             AssistantHttpClient.Init();
 
@@ -100,6 +93,11 @@ namespace MiyakoCarryService.Assistant
             {
                 MgrTypes = [typeof(VoiceMgr)]
             });
+        }
+
+        public override bool Unload()
+        {
+            return true;
         }
 
         private void SetupConfig()
@@ -172,9 +170,17 @@ namespace MiyakoCarryService.Assistant
             );
 
             List<string> recordDevices = ["Default"];
-            if (Microphone.devices != null)
+            var devices = Microphone.devices;
+            if (devices != null)
             {
-                recordDevices.AddRange(Microphone.devices);
+                for (int i = 0; i < devices.Length; i++)
+                {
+                    var device = devices[i];
+                    if (!string.IsNullOrEmpty(device) && !recordDevices.Contains(device))
+                    {
+                        recordDevices.Add(device);
+                    }
+                }
             }
 
             RecordDevice = McsConfigApi.RegisterConfig(
@@ -469,11 +475,11 @@ namespace MiyakoCarryService.Assistant
                                 var channels = Math.Max(1, Math.Min(2, LastVoiceChannels));
                                 var sampleRate = LastVoiceSampleRate > 0 ? LastVoiceSampleRate : 44100;
                                 var clip = AudioClip.Create("mcs-voice-playback", samples.Length, channels, sampleRate, false);
-                                clip.SetData(samples, 0);
-                                var source = Instance.gameObject.GetComponent<AudioSource>() ?? Instance.gameObject.AddComponent<AudioSource>();
+                                clip.SetData(samples.ToIl2CppStructArray(), 0);
+                                var source = GetDebugAudioSource();
                                 source.spatialBlend = 0f;
                                 source.PlayOneShot(clip);
-                                Destroy(clip, clip.length + 1f);
+                                UnityEngine.Object.Destroy(clip, clip.length + 1f);
                             }
                             catch
                             {
@@ -486,6 +492,24 @@ namespace MiyakoCarryService.Assistant
             );
 
             #endregion
+        }
+
+        private static AudioSource _debugAudioSource;
+
+        private static AudioSource GetDebugAudioSource()
+        {
+            if (_debugAudioSource != null)
+            {
+                return _debugAudioSource;
+            }
+
+            var gameObject = new GameObject("McsVoiceDebugAudioSource")
+            {
+                hideFlags = HideFlags.HideAndDontSave
+            };
+            UnityEngine.Object.DontDestroyOnLoad(gameObject);
+            _debugAudioSource = gameObject.AddComponent(ManagedArguments.ToIl2CppType(typeof(AudioSource))).TryCast<AudioSource>();
+            return _debugAudioSource;
         }
 
         private static GUIStyle _debugReadonlyStyle;

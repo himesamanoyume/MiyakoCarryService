@@ -85,8 +85,8 @@ namespace MiyakoCarryService.Fika
             // 用于主机同步护航信息至副机
             if (fikaEvent.Manager is FikaServer fikaServer && !FikaBackendUtils.IsHeadless)
             {
-                var visualProfiles = (Dictionary<Profile, bool>)AccessTools.Field(typeof(FikaServer), "_visualProfiles").GetValue(fikaServer);
-
+                var visualProfiles = AccessTools.Field(typeof(FikaServer), "_visualProfiles")?.GetValue(fikaServer) as Dictionary<Profile, bool>;
+                if (visualProfiles != null)
                 foreach (var groupPlayerViewModelClass in MatchmakerAcceptScreenShowPatch.GroupPlayers)
                 {
                     if (groupPlayerViewModelClass.Id == GameLoop.Instance.Session.Profile.Id)
@@ -153,6 +153,10 @@ namespace MiyakoCarryService.Fika
             }
 
             var fikaInstance = FikaGlobals.NetworkManager;
+            if (fikaInstance == null)
+            {
+                return;
+            }
 
             fikaInstance.CoopHandler.Players.TryGetValue(packet.McsLeadPlayerNetId, out FikaPlayer mcsLeadPlayer);
 
@@ -180,6 +184,10 @@ namespace MiyakoCarryService.Fika
             }
 
             var fikaInstance = FikaGlobals.NetworkManager;
+            if (fikaInstance == null)
+            {
+                return;
+            }
             fikaInstance.CoopHandler.Players.TryGetValue(packet.McsLeadPlayerNetId, out FikaPlayer mcsLeadPlayer);
 
             if (mcsLeadPlayer == null || !mcsLeadPlayer.IsYourPlayer)
@@ -206,6 +214,10 @@ namespace MiyakoCarryService.Fika
             }
 
             var fikaInstance = FikaGlobals.NetworkManager;
+            if (fikaInstance == null)
+            {
+                return;
+            }
 
             fikaInstance.CoopHandler.Players.TryGetValue(packet.McsLeadPlayerNetId, out FikaPlayer mcsLeadPlayer);
 
@@ -243,6 +255,10 @@ namespace MiyakoCarryService.Fika
             }
 
             var fikaInstance = FikaGlobals.NetworkManager;
+            if (fikaInstance == null)
+            {
+                return;
+            }
             fikaInstance.CoopHandler.Players.TryGetValue(packet.McsLeadPlayerNetId, out FikaPlayer mcsLeadPlayer);
 
             if (mcsLeadPlayer == null || mcsLeadPlayer.IsYourPlayer)
@@ -269,7 +285,12 @@ namespace MiyakoCarryService.Fika
                     McsLeadPlayerNetId = fikaMcsLeadPlayer.NetId,
                     McsBotPlayerNetId = fikaMcsBotPlayer.NetId
                 };
-                FikaGlobals.NetworkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered);
+                var networkManager = FikaGlobals.NetworkManager;
+                if (networkManager == null)
+                {
+                    return;
+                }
+                networkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered);
             }
         }
 
@@ -296,14 +317,20 @@ namespace MiyakoCarryService.Fika
                     McsBotPlayerNetId = fikaMcsBotPlayer.NetId
                 };
 
-                var netPeer = GetPeerByNetId(fikaMcsLeadPlayer.NetId);
-                if (netPeer == null)
+                var networkManager = FikaGlobals.NetworkManager;
+                if (networkManager == null)
                 {
-                    FikaGlobals.NetworkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered, true);
                     return;
                 }
 
-                FikaGlobals.NetworkManager.SendDataToPeer(ref packet, DeliveryMethod.ReliableOrdered, netPeer);
+                var netPeer = GetPeerByNetId(fikaMcsLeadPlayer.NetId);
+                if (netPeer == null)
+                {
+                    networkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered, true);
+                    return;
+                }
+
+                networkManager.SendDataToPeer(ref packet, DeliveryMethod.ReliableOrdered, netPeer);
             }
         }
 
@@ -330,14 +357,20 @@ namespace MiyakoCarryService.Fika
                     McsBotPlayerNetId = fikaMcsBotPlayer.NetId
                 };
 
-                var netPeer = GetPeerByNetId(fikaMcsLeadPlayer.NetId);
-                if (netPeer == null)
+                var networkManager = FikaGlobals.NetworkManager;
+                if (networkManager == null)
                 {
-                    FikaGlobals.NetworkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered, true);
                     return;
                 }
 
-                FikaGlobals.NetworkManager.SendDataToPeer(ref packet, DeliveryMethod.ReliableOrdered, netPeer);
+                var netPeer = GetPeerByNetId(fikaMcsLeadPlayer.NetId);
+                if (netPeer == null)
+                {
+                    networkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered, true);
+                    return;
+                }
+
+                networkManager.SendDataToPeer(ref packet, DeliveryMethod.ReliableOrdered, netPeer);
             }
         }
 
@@ -360,13 +393,18 @@ namespace MiyakoCarryService.Fika
                     Payload = McsPacketApi.SerializeBotPlayerConfig(@event.McsBotPlayerConfig),
                     McsLeadPlayerNetId = fikaMcsLeadPlayer.NetId
                 };
-                FikaGlobals.NetworkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered);
+                var networkManager = FikaGlobals.NetworkManager;
+                if (networkManager == null)
+                {
+                    return;
+                }
+                networkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered);
             }
         }
 
         private NetPeer GetPeerByNetId(int netId)
         {
-            if (FikaGlobals.NetworkManager is not FikaServer server)
+            if (FikaGlobals.NetworkManager is not FikaServer server || server.NetServer == null)
             {
                 return null;
             }

@@ -37,6 +37,7 @@ namespace MiyakoCarryService.Client
         public const string MiyakoTraderId = "6952ced4bcc1dd1e3c80dfcb";
         public static MiyakoCarryServicePlugin Instance;
         public static McsPluginClientConfig McsPluginClientConfig = null;
+        public static bool FikaInstalled { get; private set; } = false;
         private PatchManager _patchManager;
         private Regex _stackRegex = new(@"\s*\(at <[^>]+>:\d+\)", RegexOptions.Compiled);
         internal static LogBuffer LogBuffer = new LogBuffer();
@@ -97,6 +98,7 @@ namespace MiyakoCarryService.Client
             MainThread.Install(this);
             Il2CppExceptionSafety.Install();
             Application.add_logMessageReceived(DelegateSupport.ConvertDelegate<Application.LogCallback>(new Action<string, string, LogType>(OnLog)));
+            FikaInstalled = !CheckPlugin([FikaGUID]);
             RegisterAll();
             SetupConfig();
             DefaultLang = LocalizationManager.Instance.Culture;

@@ -3,6 +3,9 @@ using System.Text;
 using System.Threading;
 using Comfort.Common;
 using EFT;
+using Il2CppInterop.Runtime.Injection;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using MiyakoCarryService.Client.Extensions.ToIl2Cpp;
 using EFT.Communications;
 using MiyakoCarryService.Assistant.Enums;
 using MiyakoCarryService.Assistant.Events;
@@ -20,6 +23,11 @@ namespace MiyakoCarryService.Assistant.Mgrs
 {
     public class VoiceMgr : BaseMgr
     {
+        public VoiceMgr(IntPtr pointer) : base(pointer)
+        {
+            ClassInjector.DerivedConstructorBody(this);
+        }
+
         private AudioCaptureService _capture;
         private VadService _vadService;
         private SttDispatcher _sttDispatcher;
@@ -40,8 +48,9 @@ namespace MiyakoCarryService.Assistant.Mgrs
         private LlmIntent _pendingIntent;
         private string _pendingTranscribedText;
 
-        void Awake()
+        protected override void OnMgrStart()
         {
+            base.OnMgrStart();
             _capture = new AudioCaptureService();
             _vadService = new VadService(new VadParams
             {
@@ -84,6 +93,18 @@ namespace MiyakoCarryService.Assistant.Mgrs
         }
 
         void Update()
+        {
+            try
+            {
+                UpdateCore();
+            }
+            catch (Exception ex)
+            {
+                McsLogger.LogError($"[VoiceMgr.Update] {ex}");
+            }
+        }
+
+        private void UpdateCore()
         {
             var energyThreshold = MiyakoCarryServiceAssistantPlugin.VoiceVadEnergyThreshold.Value;
             var silenceSeconds = MiyakoCarryServiceAssistantPlugin.VoiceVadSilenceSeconds.Value;
@@ -198,10 +219,15 @@ namespace MiyakoCarryService.Assistant.Mgrs
                 return;
             }
 
-            var window = new float[windowSize];
+            var window = new Il2CppStructArray<float>(windowSize);
             clip.GetData(window, currentPos - windowSize);
+            var windowManaged = new float[windowSize];
+            for (int i = 0; i < windowSize; i++)
+            {
+                windowManaged[i] = window[i];
+            }
 
-            float rms = _vadService.ComputeRms(window);
+            float rms = _vadService.ComputeRms(windowManaged);
             _vadService.UpdateNoiseFloor(rms);
 
             if (MiyakoCarryServiceAssistantPlugin.SttDebugEnabled.Value)
@@ -688,7 +714,7 @@ namespace MiyakoCarryService.Assistant.Mgrs
         {
             if (Singleton<GameWorld>.Instantiated && Singleton<GameWorld>.Instance != null)
             {
-                NotificationManager.DisplayMessageNotification(message);
+                NotificationManager.DisplayMessageNotification(message, textColor: new Il2CppSystem.Nullable<Color>());
             }
         }
     }

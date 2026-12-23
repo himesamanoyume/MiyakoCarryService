@@ -1,53 +1,53 @@
 using System.Collections.Generic;
-using Newtonsoft.Json;
+using System.Text.Json.Serialization;
 
 namespace MiyakoCarryService.Assistant.Models.Providers
 {
     public sealed class OpenAiChatRequest
     {
-        [JsonProperty("model")]
+        [JsonPropertyName("model")]
         public string Model { get; set; }
 
-        [JsonProperty("messages")]
+        [JsonPropertyName("messages")]
         public List<OpenAiChatMessage> Messages { get; set; }
 
-        [JsonProperty("temperature")]
+        [JsonPropertyName("temperature")]
         public double? Temperature { get; set; }
 
-        [JsonProperty("max_tokens")]
+        [JsonPropertyName("max_tokens")]
         public int? MaxTokens { get; set; }
 
-        [JsonProperty("tokens_to_generate")]
+        [JsonPropertyName("tokens_to_generate")]
         public int? TokensToGenerate { get; set; }
 
-        [JsonProperty("reasoning_effort")]
+        [JsonPropertyName("reasoning_effort")]
         public string ReasoningEffort { get; set; }
 
-        [JsonProperty("thinking")]
+        [JsonPropertyName("thinking")]
         public OpenAiThinking Thinking { get; set; }
 
-        [JsonProperty("response_format")]
+        [JsonPropertyName("response_format")]
         public OpenAiResponseFormat ResponseFormat { get; set; }
     }
 
     public sealed class OpenAiThinking
     {
-        [JsonProperty("type")]
+        [JsonPropertyName("type")]
         public string Type { get; set; }
     }
 
     public sealed class OpenAiChatMessage
     {
-        [JsonProperty("role")]
+        [JsonPropertyName("role")]
         public string Role { get; set; }
 
-        [JsonProperty("content")]
+        [JsonPropertyName("content")]
         public string Content { get; set; }
     }
 
     public sealed class OpenAiResponseFormat
     {
-        [JsonProperty("type")]
+        [JsonPropertyName("type")]
         public string Type { get; set; }
     }
 
@@ -56,46 +56,46 @@ namespace MiyakoCarryService.Assistant.Models.Providers
     /// </summary>
     public sealed class AnthropicMessagesRequest
     {
-        [JsonProperty("model")]
+        [JsonPropertyName("model")]
         public string Model { get; set; }
 
-        [JsonProperty("max_tokens")]
+        [JsonPropertyName("max_tokens")]
         public int? MaxTokens { get; set; }
 
-        [JsonProperty("system")]
+        [JsonPropertyName("system")]
         public string System { get; set; }
 
-        [JsonProperty("messages")]
+        [JsonPropertyName("messages")]
         public List<AnthropicMessage> Messages { get; set; }
 
-        [JsonProperty("thinking")]
+        [JsonPropertyName("thinking")]
         public AnthropicThinking Thinking { get; set; }
     }
 
     public sealed class AnthropicThinking
     {
-        [JsonProperty("type")]
+        [JsonPropertyName("type")]
         public string Type { get; set; }
 
-        [JsonProperty("budget_tokens")]
+        [JsonPropertyName("budget_tokens")]
         public int? BudgetTokens { get; set; }
     }
 
     public sealed class AnthropicMessage
     {
-        [JsonProperty("role")]
+        [JsonPropertyName("role")]
         public string Role { get; set; }
 
-        [JsonProperty("content")]
+        [JsonPropertyName("content")]
         public List<AnthropicTextContent> Content { get; set; }
     }
 
     public sealed class AnthropicTextContent
     {
-        [JsonProperty("type")]
+        [JsonPropertyName("type")]
         public string Type { get; set; }
 
-        [JsonProperty("text")]
+        [JsonPropertyName("text")]
         public string Text { get; set; }
     }
 
@@ -104,31 +104,31 @@ namespace MiyakoCarryService.Assistant.Models.Providers
     /// </summary>
     public sealed class DashScopeGenerationRequest
     {
-        [JsonProperty("model")]
+        [JsonPropertyName("model")]
         public string Model { get; set; }
 
-        [JsonProperty("input")]
+        [JsonPropertyName("input")]
         public DashScopeInput Input { get; set; }
 
-        [JsonProperty("parameters")]
+        [JsonPropertyName("parameters")]
         public DashScopeParameters Parameters { get; set; }
     }
 
     public sealed class DashScopeInput
     {
-        [JsonProperty("messages")]
+        [JsonPropertyName("messages")]
         public List<OpenAiChatMessage> Messages { get; set; }
     }
 
     public sealed class DashScopeParameters
     {
-        [JsonProperty("temperature")]
+        [JsonPropertyName("temperature")]
         public double? Temperature { get; set; }
 
-        [JsonProperty("max_tokens")]
+        [JsonPropertyName("max_tokens")]
         public int? MaxTokens { get; set; }
 
-        [JsonProperty("enable_thinking")]
+        [JsonPropertyName("enable_thinking")]
         public bool? EnableThinking { get; set; }
     }
 
@@ -137,52 +137,52 @@ namespace MiyakoCarryService.Assistant.Models.Providers
     /// </summary>
     public sealed class GeminiGenerateContentRequest
     {
-        [JsonProperty("system_instruction")]
+        [JsonPropertyName("system_instruction")]
         public GeminiPartList SystemInstruction { get; set; }
 
-        [JsonProperty("contents")]
+        [JsonPropertyName("contents")]
         public List<GeminiContent> Contents { get; set; }
 
-        [JsonProperty("generationConfig")]
+        [JsonPropertyName("generationConfig")]
         public GeminiGenerationConfig GenerationConfig { get; set; }
     }
 
     public sealed class GeminiContent
     {
-        [JsonProperty("role")]
+        [JsonPropertyName("role")]
         public string Role { get; set; }
 
-        [JsonProperty("parts")]
+        [JsonPropertyName("parts")]
         public List<GeminiPart> Parts { get; set; }
     }
 
     public sealed class GeminiPartList
     {
-        [JsonProperty("parts")]
+        [JsonPropertyName("parts")]
         public List<GeminiPart> Parts { get; set; }
     }
 
     public sealed class GeminiPart
     {
-        [JsonProperty("text")]
+        [JsonPropertyName("text")]
         public string Text { get; set; }
     }
 
     public sealed class GeminiGenerationConfig
     {
-        [JsonProperty("temperature")]
+        [JsonPropertyName("temperature")]
         public double? Temperature { get; set; }
 
-        [JsonProperty("maxOutputTokens")]
+        [JsonPropertyName("maxOutputTokens")]
         public int? MaxOutputTokens { get; set; }
 
-        [JsonProperty("thinkingConfig")]
+        [JsonPropertyName("thinkingConfig")]
         public GeminiThinkingConfig ThinkingConfig { get; set; }
     }
 
     public sealed class GeminiThinkingConfig
     {
-        [JsonProperty("thinkingBudget")]
+        [JsonPropertyName("thinkingBudget")]
         public int? ThinkingBudget { get; set; }
     }
 }
