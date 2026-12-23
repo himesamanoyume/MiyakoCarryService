@@ -11,6 +11,7 @@ using MiyakoCarryService.Client.Events;
 using MiyakoCarryService.Client.Extensions.ToIl2Cpp;
 using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Utils;
+using SPTushonka.Reflection.Il2Cpp;
 using SPTushonka.Reflection.Patching;
 
 namespace MiyakoCarryService.Client.Patches.RefreshQuests
@@ -55,13 +56,17 @@ namespace MiyakoCarryService.Client.Patches.RefreshQuests
         {
             try
             {
-                // 续体拉回主线程：EventMgr.Notify 会触发 StartCoroutine（Unity API，必须主线程）
                 await Task.Delay(TimeSpan.FromSeconds(1), cancellationToken);
-                EventMgr.Notify(new UpdateDailyQuestsEvent());
+                // 通知可能来自非主线程（WebSocket），统一投递到 Unity 主线程后再触发事件
+                MainThread.Post(() => EventMgr.Notify(new UpdateDailyQuestsEvent()));
             }
             catch (OperationCanceledException)
             {
 
+            }
+            catch (Exception ex)
+            {
+                McsLogger.LogError($"[MessageReceivedHandlerPatch.DelayedRefreshAsync] {ex}");
             }
         }
     }

@@ -160,35 +160,55 @@ namespace MiyakoCarryService.Client
 
         public void Init()
         {
-            LoadAssetBundle();
-
-            Il2CppActivator.Enable(typeof(McsMgr));
-            Il2CppActivator.Enable(typeof(PlayerDataMgr));
-            Il2CppActivator.Enable(typeof(LootDataMgr));
-            Il2CppActivator.Enable(typeof(SubtitlesMgr));
-            Il2CppActivator.Enable(typeof(CommandMgr));
-            Il2CppActivator.Enable(typeof(HighlightMgr));
-            Il2CppActivator.Enable(typeof(ExfilDataMgr));
-            Il2CppActivator.Enable(typeof(TransitDataMgr));
-            Il2CppActivator.Enable(typeof(QuestDataMgr));
-            Il2CppActivator.Enable(typeof(SwitchDataMgr));
-            Il2CppActivator.Enable(typeof(TripwireDataMgr));
-            Il2CppActivator.Enable(typeof(BarbedWireDataMgr));
-            Il2CppActivator.Enable(typeof(BorderZoneDataMgr));
-            Il2CppActivator.Enable(typeof(DamageTriggerDataMgr));
-            Il2CppActivator.Enable(typeof(RoomTrapDataMgr));
-            Il2CppActivator.Enable(typeof(DoorDataMgr));
-            Il2CppActivator.Enable(typeof(StationaryWeaponDataMgr));
-            Il2CppActivator.Enable(typeof(FormationDataMgr));
-            Il2CppActivator.Enable(typeof(TrapAvoidanceMgr));
-            Il2CppActivator.Enable(typeof(BrainMgr));
-
+            // 先订阅事件，保证即使某个组件注册失败，任务/档案刷新事件仍然会被响应
             EventMgr.Subscribe<GameWorldStartedEvent>(OnGameWorldStarted, this);
             EventMgr.Subscribe<GameWorldEndedEvent>(OnGameWorldEnded, this);
             EventMgr.Subscribe<UpdateProfileEvent>(OnUpdateProfile, this);
             EventMgr.Subscribe<UpdateDailyQuestsEvent>(OnUpdateDailyQuests, this);
             EventMgr.Subscribe<UpdateMiyakoTraderAssortmentEvent>(OnUpdateMiyakoTraderAssortment, this);
             EventMgr.Subscribe<GameLoopMgrEnableEvent>(OnMgrEnable, this);
+
+            try
+            {
+                LoadAssetBundle();
+            }
+            catch (Exception ex)
+            {
+                McsLogger.LogError($"[GameLoop.Init] LoadAssetBundle: {ex}");
+            }
+
+            EnableMgr(typeof(McsMgr));
+            EnableMgr(typeof(PlayerDataMgr));
+            EnableMgr(typeof(LootDataMgr));
+            EnableMgr(typeof(SubtitlesMgr));
+            EnableMgr(typeof(CommandMgr));
+            EnableMgr(typeof(HighlightMgr));
+            EnableMgr(typeof(ExfilDataMgr));
+            EnableMgr(typeof(TransitDataMgr));
+            EnableMgr(typeof(QuestDataMgr));
+            EnableMgr(typeof(SwitchDataMgr));
+            EnableMgr(typeof(TripwireDataMgr));
+            EnableMgr(typeof(BarbedWireDataMgr));
+            EnableMgr(typeof(BorderZoneDataMgr));
+            EnableMgr(typeof(DamageTriggerDataMgr));
+            EnableMgr(typeof(RoomTrapDataMgr));
+            EnableMgr(typeof(DoorDataMgr));
+            EnableMgr(typeof(StationaryWeaponDataMgr));
+            EnableMgr(typeof(FormationDataMgr));
+            EnableMgr(typeof(TrapAvoidanceMgr));
+            EnableMgr(typeof(BrainMgr));
+        }
+
+        private static void EnableMgr(Type type)
+        {
+            try
+            {
+                Il2CppActivator.Enable(type);
+            }
+            catch (Exception ex)
+            {
+                McsLogger.LogError($"[GameLoop.Init] 启用 {type.Name} 失败: {ex}");
+            }
         }
 
         public void OnMgrEnable(GameLoopMgrEnableEvent @event)
@@ -239,7 +259,10 @@ namespace MiyakoCarryService.Client
                     yield break;
                 }
 
-                TasksExtensions.HandleExceptions(repeatableQuestUpdater.UpdateDailyQuests());
+                // 5.0 的 UpdateDailyQuests() 会启动一个常驻轮询循环（框架 InitRepeatableQuests/Run 已启动过），
+                // 这里只主动拉取一次，避免重复启动多个无限循环；
+                // GetDailyQuests() 会通过 OnDailyQuestsUpdated 回调 QuestBook.UpdateDailyQuests 刷新任务。
+                TasksExtensions.HandleExceptions(repeatableQuestUpdater.GetDailyQuests());
             }
         }
 
