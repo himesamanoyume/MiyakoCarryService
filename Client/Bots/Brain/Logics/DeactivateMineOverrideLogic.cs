@@ -1,4 +1,6 @@
+using System;
 using EFT;
+using Il2CppInterop.Runtime.Injection;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
@@ -7,9 +9,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 {
     public class DeactivateMineOverrideLogic : DeactivateMineNode
     {
-        public DeactivateMineOverrideLogic(BotOwner botOwner) : base(botOwner)
+        public DeactivateMineOverrideLogic(IntPtr pointer) : base(pointer)
         {
-            
+            ClassInjector.DerivedConstructorBody(this);
+        }
+
+        public DeactivateMineOverrideLogic(BotOwner botOwner) : base(ClassInjector.DerivedConstructorPointer<DeactivateMineOverrideLogic>())
+        {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<DeactivateMineNode>(this, botOwner);
         }
 
         public override void UpdateNodeByBrain(CoreActionResultParams data)

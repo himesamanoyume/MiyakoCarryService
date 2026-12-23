@@ -1,5 +1,7 @@
 
+using System;
 using EFT;
+using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 
 namespace MiyakoCarryService.Client.Bots.Brain.Logics
@@ -7,9 +9,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
     public class AttackMovingOverrideLogic : AttackMoving
     {
         private float _lastPathUpdateTime = 0f;
-        public AttackMovingOverrideLogic(BotOwner bot) : base(bot)
+        public AttackMovingOverrideLogic(IntPtr pointer) : base(pointer)
         {
+            ClassInjector.DerivedConstructorBody(this);
+        }
 
+        public AttackMovingOverrideLogic(BotOwner bot) : base(ClassInjector.DerivedConstructorPointer<AttackMovingOverrideLogic>())
+        {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<AttackMoving>(this, bot);
         }
 
         public override void UpdateNodeByBrain(CoreActionResultParams data)

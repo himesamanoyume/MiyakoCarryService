@@ -23,7 +23,7 @@ namespace MiyakoCarryService.Client.Patches.Interactive
         /// <summary>
         /// 补丁是否成功启用（供 CommandUtils 判断兜底路径的必要性）。
         /// </summary>
-        public static bool IsActive { get; private set; }
+        public static new bool IsActive { get; private set; }
 
         protected override MethodBase GetTargetMethod()
         {

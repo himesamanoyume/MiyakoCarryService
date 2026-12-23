@@ -1,12 +1,20 @@
+using System;
 using EFT;
+using Il2CppInterop.Runtime.Injection;
 
 namespace MiyakoCarryService.Client.Bots.Brain.Logics
 {
     public class RunToEnemyOverrideLogic : RunToEnemy
     {
-        public RunToEnemyOverrideLogic(BotOwner bot) : base(bot)
+        public RunToEnemyOverrideLogic(IntPtr pointer) : base(pointer)
         {
+            ClassInjector.DerivedConstructorBody(this);
+        }
 
+        public RunToEnemyOverrideLogic(BotOwner bot) : base(ClassInjector.DerivedConstructorPointer<RunToEnemyOverrideLogic>())
+        {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<RunToEnemy>(this, bot);
         }
 
         public override void UpdateNodeByBrain(CoreActionResultParams data)

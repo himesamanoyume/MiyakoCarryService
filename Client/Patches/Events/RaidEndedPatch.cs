@@ -1,7 +1,7 @@
-using System.Collections.Generic;
 using System.Reflection;
 using EFT;
 using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using JsonType;
 using MiyakoCarryService.Client.Events;
 using MiyakoCarryService.Client.Mgrs;
@@ -17,7 +17,7 @@ namespace MiyakoCarryService.Client.Patches.Events
         protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(EftClientBackendSession), nameof(EftClientBackendSession.LocalRaidEnded));
 
         [PatchPrefix]
-        public static void Prefix(LocalRaidSettings settings, SessionResult results, FlatItem[] lostInsuredItems, Dictionary<string, FlatItem[]> transferItems)
+        public static void Prefix(LocalRaidSettings settings, SessionResult results, Il2CppReferenceArray<FlatItem> lostInsuredItems, Il2CppSystem.Collections.Generic.Dictionary<string, Il2CppReferenceArray<FlatItem>> transferItems)
         {
             if (results.result != ExitStatus.Transit)
             {

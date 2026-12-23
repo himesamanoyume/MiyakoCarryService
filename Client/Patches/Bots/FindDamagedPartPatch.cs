@@ -32,17 +32,49 @@ namespace MiyakoCarryService.Client.Patches.Bots
                 return;
             }
 
-            if (__instance.CurUsingMeds == null || !__instance.CanHealDamageEffectType(__instance.CurUsingMeds, EDamageEffectType.Fracture))
+            if (__instance.CurUsingMeds == null)
             {
                 return;
             }
 
             var healthController = __instance._owner.GetPlayer.HealthController;
-            var fracture = healthController.FindExistingEffect<IFracture>(EBodyPart.Common);
-            if (fracture != null)
+            if (__instance.CanHealDamageEffectType(__instance.CurUsingMeds, EDamageEffectType.Fracture))
             {
-                __instance._bodyPartToHeal = new Il2CppSystem.Nullable<EBodyPart>(fracture.BodyPart);
+                var fracture = healthController.FindExistingEffect<IFracture>(EBodyPart.Common);
+                if (fracture != null)
+                {
+                    __instance._bodyPartToHeal = new Il2CppSystem.Nullable<EBodyPart>(fracture.BodyPart);
+                    __instance.Damaged = true;
+                    return;
+                }
+            }
+
+            // 替代已失效的 min_percent 补丁：原版只治 min_percent(5%) < 血量比例 < PART_PERCENT_TO_HEAL 的部位，
+            // 这里补上 5% 及以下的部位，并保持原版的上限阈值
+            var mind = __instance._owner.Settings.FileSettings.Mind;
+            foreach (var part in __instance.parts)
+            {
+                var health = healthController.GetBodyPartHealth(part, false);
+                if (health.Maximum <= 0f)
+                {
+                    continue;
+                }
+
+                var healthFraction = health.Current / health.Maximum;
+                if (healthFraction > 0.05f || healthFraction >= mind.PART_PERCENT_TO_HEAL)
+                {
+                    continue;
+                }
+
+                if (healthController.IsBodyPartDestroyed(part)
+                    && !__instance.CanHealDamageEffectType(__instance.CurUsingMeds, EDamageEffectType.DestroyedPart))
+                {
+                    continue;
+                }
+
+                __instance._bodyPartToHeal = new Il2CppSystem.Nullable<EBodyPart>(part);
                 __instance.Damaged = true;
+                return;
             }
         }
 

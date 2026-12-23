@@ -44,20 +44,6 @@ namespace MiyakoCarryService.Client.Patches.Events
 	}
 
 	/// <summary>
-	/// 使匹配界面的准备按钮在进行了RaidSettingsLocalPatch后仍可以点击
-	/// </summary>
-	public sealed class MatchMakerAcceptScreenReadyPatch : ModulePatch
-	{
-		protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(MatchMakerAcceptScreen), nameof(MatchMakerAcceptScreen.MatchingAvailabilityChanged));
-
-		[PatchPrefix]
-		public static void Prefix(ref EMatchingStatus matchingStatus)
-		{
-			matchingStatus = EMatchingStatus.Ready;
-		}
-	}
-
-	/// <summary>
 	/// 如果不Patch该函数，似乎就会导致护航准备完成后立即回退到战局设置界面
 	/// </summary>
 	public sealed class MatchMakerAcceptScreenCallbackPatch : ModulePatch

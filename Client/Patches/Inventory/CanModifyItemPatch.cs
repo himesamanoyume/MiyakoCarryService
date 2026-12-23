@@ -65,7 +65,8 @@ namespace MiyakoCarryService.Client.Patches.Inventory
                 }
             }
 
-            if (from.GetOwner() != controller && from.IsSpecialSlotAddress())
+            var fromOwner = from.GetOwner()?.TryCast<ItemController>();
+            if (fromOwner?.Pointer != controller.Pointer && from.IsSpecialSlotAddress())
             {
                 error = new ItemManipulator.CantRemoveFromEquipmentSlotDuringRaid(item, from.Container.ID);
                 __result = false;

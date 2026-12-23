@@ -152,7 +152,7 @@ namespace MiyakoCarryService.Fika
                 return;
             }
 
-            var fikaInstance = Singleton<IFikaNetworkManager>.Instance;
+            var fikaInstance = FikaGlobals.NetworkManager;
 
             fikaInstance.CoopHandler.Players.TryGetValue(packet.McsLeadPlayerNetId, out FikaPlayer mcsLeadPlayer);
 
@@ -179,7 +179,7 @@ namespace MiyakoCarryService.Fika
                 return;
             }
 
-            var fikaInstance = Singleton<IFikaNetworkManager>.Instance;
+            var fikaInstance = FikaGlobals.NetworkManager;
             fikaInstance.CoopHandler.Players.TryGetValue(packet.McsLeadPlayerNetId, out FikaPlayer mcsLeadPlayer);
 
             if (mcsLeadPlayer == null || !mcsLeadPlayer.IsYourPlayer)
@@ -205,7 +205,7 @@ namespace MiyakoCarryService.Fika
                 return;
             }
 
-            var fikaInstance = Singleton<IFikaNetworkManager>.Instance;
+            var fikaInstance = FikaGlobals.NetworkManager;
 
             fikaInstance.CoopHandler.Players.TryGetValue(packet.McsLeadPlayerNetId, out FikaPlayer mcsLeadPlayer);
 
@@ -242,7 +242,7 @@ namespace MiyakoCarryService.Fika
                 return;
             }
 
-            var fikaInstance = Singleton<IFikaNetworkManager>.Instance;
+            var fikaInstance = FikaGlobals.NetworkManager;
             fikaInstance.CoopHandler.Players.TryGetValue(packet.McsLeadPlayerNetId, out FikaPlayer mcsLeadPlayer);
 
             if (mcsLeadPlayer == null || mcsLeadPlayer.IsYourPlayer)
@@ -269,7 +269,7 @@ namespace MiyakoCarryService.Fika
                     McsLeadPlayerNetId = fikaMcsLeadPlayer.NetId,
                     McsBotPlayerNetId = fikaMcsBotPlayer.NetId
                 };
-                Singleton<IFikaNetworkManager>.Instance.SendData(ref packet, DeliveryMethod.ReliableOrdered);
+                FikaGlobals.NetworkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered);
             }
         }
 
@@ -299,11 +299,11 @@ namespace MiyakoCarryService.Fika
                 var netPeer = GetPeerByNetId(fikaMcsLeadPlayer.NetId);
                 if (netPeer == null)
                 {
-                    Singleton<IFikaNetworkManager>.Instance.SendData(ref packet, DeliveryMethod.ReliableOrdered, true);
+                    FikaGlobals.NetworkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered, true);
                     return;
                 }
 
-                Singleton<IFikaNetworkManager>.Instance.SendDataToPeer(ref packet, DeliveryMethod.ReliableOrdered, netPeer);
+                FikaGlobals.NetworkManager.SendDataToPeer(ref packet, DeliveryMethod.ReliableOrdered, netPeer);
             }
         }
 
@@ -333,11 +333,11 @@ namespace MiyakoCarryService.Fika
                 var netPeer = GetPeerByNetId(fikaMcsLeadPlayer.NetId);
                 if (netPeer == null)
                 {
-                    Singleton<IFikaNetworkManager>.Instance.SendData(ref packet, DeliveryMethod.ReliableOrdered, true);
+                    FikaGlobals.NetworkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered, true);
                     return;
                 }
 
-                Singleton<IFikaNetworkManager>.Instance.SendDataToPeer(ref packet, DeliveryMethod.ReliableOrdered, netPeer);
+                FikaGlobals.NetworkManager.SendDataToPeer(ref packet, DeliveryMethod.ReliableOrdered, netPeer);
             }
         }
 
@@ -360,13 +360,13 @@ namespace MiyakoCarryService.Fika
                     Payload = McsPacketApi.SerializeBotPlayerConfig(@event.McsBotPlayerConfig),
                     McsLeadPlayerNetId = fikaMcsLeadPlayer.NetId
                 };
-                Singleton<IFikaNetworkManager>.Instance.SendData(ref packet, DeliveryMethod.ReliableOrdered);
+                FikaGlobals.NetworkManager.SendData(ref packet, DeliveryMethod.ReliableOrdered);
             }
         }
 
         private NetPeer GetPeerByNetId(int netId)
         {
-            if (Singleton<IFikaNetworkManager>.Instance is not FikaServer server)
+            if (FikaGlobals.NetworkManager is not FikaServer server)
             {
                 return null;
             }

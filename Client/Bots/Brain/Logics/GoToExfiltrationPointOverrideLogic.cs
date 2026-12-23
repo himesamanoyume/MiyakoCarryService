@@ -1,5 +1,7 @@
 
+using System;
 using EFT;
+using Il2CppInterop.Runtime.Injection;
 using MiyakoCarryService.Client.Extensions;
 using UnityEngine;
 
@@ -7,9 +9,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 {
     public class GoToExfiltrationPointOverrideLogic : GoToExfiltrationPointNode
     {
-        public GoToExfiltrationPointOverrideLogic(BotOwner bot) : base(bot)
+        public GoToExfiltrationPointOverrideLogic(IntPtr pointer) : base(pointer)
         {
+            ClassInjector.DerivedConstructorBody(this);
+        }
 
+        public GoToExfiltrationPointOverrideLogic(BotOwner bot) : base(ClassInjector.DerivedConstructorPointer<GoToExfiltrationPointOverrideLogic>())
+        {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<GoToExfiltrationPointNode>(this, bot);
         }
 
         public override void UpdateNodeByBrain(CoreActionResultParams data)

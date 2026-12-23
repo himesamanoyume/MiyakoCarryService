@@ -1,14 +1,22 @@
 
+using System;
 using EFT;
+using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 
 namespace MiyakoCarryService.Client.Bots.Brain.Logics
 {
     public class HoldPositionOverrideLogic : HoldPosition
     {
-        public HoldPositionOverrideLogic(BotOwner bot) : base(bot)
+        public HoldPositionOverrideLogic(IntPtr pointer) : base(pointer)
         {
+            ClassInjector.DerivedConstructorBody(this);
+        }
 
+        public HoldPositionOverrideLogic(BotOwner bot) : base(ClassInjector.DerivedConstructorPointer<HoldPositionOverrideLogic>())
+        {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<HoldPosition>(this, bot);
         }
 
         public override void UpdateNodeByBrain(ShootHoldResultParams data)

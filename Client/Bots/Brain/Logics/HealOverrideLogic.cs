@@ -1,5 +1,6 @@
 using System;
 using EFT;
+using Il2CppInterop.Runtime.Injection;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Utils;
 
@@ -11,8 +12,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
         private GoToSomePoint _baseLogic;
 
-        public HealOverrideLogic(BotOwner botOwner) : base(botOwner)
+        public HealOverrideLogic(IntPtr pointer) : base(pointer)
         {
+            ClassInjector.DerivedConstructorBody(this);
+        }
+
+        public HealOverrideLogic(BotOwner botOwner) : base(ClassInjector.DerivedConstructorPointer<HealOverrideLogic>())
+        {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<HealNode>(this, botOwner);
             _baseLogic = new(botOwner);
         }
 

@@ -56,8 +56,10 @@ namespace MiyakoCarryService.Client.Misc
             ClassInjector.DerivedConstructorBody(this);
         }
         
-        public McsAILeadPlayer(Player player) : base(player)
+        public McsAILeadPlayer(Player player) : base(ClassInjector.DerivedConstructorPointer<McsAILeadPlayer>())
         {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<AIBossPlayer>(this, player);
             McsLeadPlayer = player;
         }
 

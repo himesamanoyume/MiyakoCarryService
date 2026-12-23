@@ -1,5 +1,7 @@
 
+using System;
 using EFT;
+using Il2CppInterop.Runtime.Injection;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
 
@@ -12,9 +14,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         private const float CUSTOM_MELEE_STOP_DISTANCE = 0.5f;
         private const float ATTACK_DISTANCE = 2.5f;
         private const float MOVE_SPEED_WHILE_ATTACKING = 0.3f;
-        public MeleeAttackOverrideLogic(BotOwner bot) : base(bot)
+        public MeleeAttackOverrideLogic(IntPtr pointer) : base(pointer)
         {
+            ClassInjector.DerivedConstructorBody(this);
+        }
 
+        public MeleeAttackOverrideLogic(BotOwner bot) : base(ClassInjector.DerivedConstructorPointer<MeleeAttackOverrideLogic>())
+        {
+            ClassInjector.DerivedConstructorBody(this);
+            ClassInjector.InvokeBaseConstructor<OneMeleeAttackNode>(this, bot);
         }
 
         public override void UpdateNodeByBrain(CoreActionResultParams data)

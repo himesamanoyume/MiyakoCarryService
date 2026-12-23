@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using ChatShared;
 using EFT;
+using EFT.Communications;
 using HarmonyLib;
 using MiyakoCarryService.Client.Events;
 using MiyakoCarryService.Client.Extensions.ToIl2Cpp;
@@ -21,17 +22,24 @@ namespace MiyakoCarryService.Client.Patches.RefreshQuests
     {
         private static CancellationTokenSource _questRefreshCts;
 
-        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(SocialNetwork), nameof(SocialNetwork.MessageReceivedHandler));
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(SocialNetwork), nameof(SocialNetwork.NotificationReceived));
 
         [PatchPostfix]
-        public static void Postfix(DialogueChatMessage message, string dialogueId)
+        public static void Postfix(Notification notification)
         {
-            if (dialogueId != MiyakoCarryServicePlugin.MiyakoTraderId)
+            // 5.0：MessageReceivedHandler 已内联进 NotificationReceived，从通知里取对话与消息
+            var chatNotification = notification.TryCast<NotificationChatMessageReceived>();
+            if (chatNotification == null)
             {
                 return;
             }
 
-            var templateId = message?.templateId;
+            if (chatNotification.DialogueId != MiyakoCarryServicePlugin.MiyakoTraderId)
+            {
+                return;
+            }
+
+            var templateId = chatNotification.Message?.templateId;
             if (templateId != Locales.MIYAKOTRADERORDERNEWQUEST && templateId != Locales.MIYAKOTRADERTICKETNEWQUEST)
             {
                 return;

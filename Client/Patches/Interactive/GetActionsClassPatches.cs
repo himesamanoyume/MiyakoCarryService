@@ -65,15 +65,21 @@ namespace MiyakoCarryService.Client.Patches.Interactive
     /// </summary>
     public sealed class LootItemGetActionsClassPatch : ModulePatch
     {
-        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(InteractionContextHelper), nameof(InteractionContextHelper.GetAvailableActions), [typeof(GamePlayerOwner), typeof(LootItem)]);
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(InteractionContextHelper), nameof(InteractionContextHelper.GetAvailableActions), [typeof(GamePlayerOwner), typeof(IInteractive)]);
 
         private static McsMgr McsMgr => field ??= MgrAccessor.Get<McsMgr>();
 
         [PatchPostfix]
-        public static void Postfix(GamePlayerOwner owner, LootItem lootItem, ref AvailableInteractionState __result)
+        public static void Postfix(GamePlayerOwner owner, IInteractive interactive, ref AvailableInteractionState __result)
         {
-            // 5.0：LootItem 形参的静态类型是 LootItem（基类），托管 `is Corpse` 恒为 false → TryCast
-            if (lootItem != null && lootItem.TryCast<Corpse>() != null)
+            // 5.0：LootItem 重载已内联进 IInteractive 重载，先按实际类型筛选
+            var lootItem = interactive.TryCast<LootItem>();
+            if (lootItem == null)
+            {
+                return;
+            }
+
+            if (lootItem.TryCast<Corpse>() != null)
             {
                 return;
             }

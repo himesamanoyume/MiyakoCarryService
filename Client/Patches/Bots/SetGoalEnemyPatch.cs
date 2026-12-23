@@ -14,6 +14,10 @@ namespace MiyakoCarryService.Client.Patches.Bots
     /// <summary>
     /// 尝试健壮原版的GoalEnemy属性，以避免发生锁尸体的问题
     /// </summary>
+    /// <remarks>
+    /// 5.0 BE 适配时（4341a173）故意用 IgnoreAutoPatch 关闭，尚未实测恢复，先保留并让分析器不报警。
+    /// </remarks>
+#pragma warning disable SPT0013 // 刻意不自动启用（IgnoreAutoPatch）
     [IgnoreAutoPatch]
     public sealed class SetGoalEnemyPatch : ModulePatch
     {
@@ -133,4 +137,5 @@ namespace MiyakoCarryService.Client.Patches.Bots
             }
         }
     }
+#pragma warning restore SPT0013
 }
