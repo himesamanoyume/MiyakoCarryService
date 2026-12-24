@@ -57,12 +57,6 @@ namespace MiyakoCarryService.Client.Patches.BepInEx
             }
 
             var cachedHeight = pluginTraverse.Field<int>("Height").Value;
-            var startRect = new Rect();
-            if (Event.current.type == EventType.Repaint)
-            {
-                startRect = GUILayoutUtility.GetLastRect();
-            }
-
             var pluginInfo = pluginTraverse.Field<BepInPlugin>("Info").Value;
             var pluginCollapsed = pluginTraverse.Property<bool>("Collapsed").Value;
             var pluginCategories = pluginTraverse.Field<object>("Categories").Value;
@@ -160,17 +154,13 @@ namespace MiyakoCarryService.Client.Patches.BepInEx
 
             GUILayout.EndVertical();
 
-            // 计算并更新高度
-            if (Event.current.type == EventType.Repaint)
+            // 首项之前可能没有控件。EndVertical 后直接测量当前插件组。
+            if (Event.current?.type == EventType.Repaint)
             {
-                Rect endRect = GUILayoutUtility.GetLastRect();
-                var actualHeight = (int)(endRect.y - startRect.y + endRect.height);
-
-                // 只有高度变化时才更新
-                if (actualHeight != cachedHeight)
+                var actualHeight = (int)GUILayoutUtility.GetLastRect().height;
+                if (actualHeight > 0 && actualHeight != cachedHeight)
                 {
                     pluginTraverse.Field("Height").SetValue(actualHeight);
-                    // 强制重绘以更新滚动区域
                     GUI.changed = true;
                 }
             }
