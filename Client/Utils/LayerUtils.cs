@@ -22,7 +22,7 @@ namespace MiyakoCarryService.Client.Utils
         private static bool _initialized = false;
 
         private static readonly Dictionary<string, Dictionary<string, int>> _injectedLayers = new();
-        private static readonly Dictionary<string, Dictionary<string, (int Index, AICoreLayer<BotLogicDecision> Layer)>> _excludedLayers = new();
+        private static readonly Dictionary<string, Dictionary<string, List<(int Index, AICoreLayer<BotLogicDecision> Layer, bool WasActive)>>> _excludedLayers = new();
 
         private static ConcurrentDictionary<Type, int> _customLayerMaps;
 
@@ -156,28 +156,42 @@ namespace MiyakoCarryService.Client.Utils
 
             var baseBrain = botOwner.Brain.BaseBrain;
             var dict = baseBrain._layers;
+            var removed = false;
+            var excluded = _excludedLayers.TryGetValue(botOwner.ProfileId, out var em) ? em : (_excludedLayers[botOwner.ProfileId] = new());
+            var cachedList = excluded.TryGetValue(layerName, out var existing) ? existing : (excluded[layerName] = new());
 
+            // BigBrain 2.0：同名的层可能不止一个，需要全部移除并记录原本是否激活
+            var matchedIndexes = new List<int>();
             foreach (var index in dict.Keys.ToList())
             {
-                if (dict[index].Name() != layerName)
+                if (dict[index].Name() == layerName)
                 {
-                    continue;
+                    matchedIndexes.Add(index);
                 }
+            }
 
+            foreach (var index in matchedIndexes)
+            {
                 var layer = dict[index];
+                var wasActive = baseBrain.IsLayerActive(layer);
                 baseBrain.DeactivateLayer(index);
+                cachedList.Add((index, layer, wasActive));
                 dict.Remove(index);
+            }
 
-                var excluded = _excludedLayers.TryGetValue(botOwner.ProfileId, out var em) ? em : (_excludedLayers[botOwner.ProfileId] = new());
-                excluded[layerName] = (index, layer);
-
+            if (matchedIndexes.Count > 0)
+            {
+                removed = true;
                 if (_injectedLayers.TryGetValue(botOwner.ProfileId, out var im))
                 {
                     im.Remove(layerName);
                 }
-                return true;
             }
-            return false;
+            else if (cachedList.Count == 0)
+            {
+                excluded.Remove(layerName);
+            }
+            return removed;
         }
 
         public static void McsRemoveLayers(BotOwner botOwner, IEnumerable<string> layerNames)
@@ -200,25 +214,45 @@ namespace MiyakoCarryService.Client.Utils
                 return false;
             }
 
-            if (!_excludedLayers.TryGetValue(botOwner.ProfileId, out var excluded) || !excluded.TryGetValue(layerName, out var cached))
+            if (!_excludedLayers.TryGetValue(botOwner.ProfileId, out var excluded) || !excluded.TryGetValue(layerName, out var cachedList) || cachedList.Count == 0)
             {
                 return false;
             }
 
             var baseBrain = botOwner.Brain.BaseBrain;
-            if (baseBrain._layers.ContainsKey(cached.Index))
+            var restored = new List<(int Index, AICoreLayer<BotLogicDecision> Layer, bool WasActive)>();
+            foreach (var cached in cachedList)
+            {
+                if (baseBrain._layers.ContainsKey(cached.Index))
+                {
+                    continue;
+                }
+
+                if (!baseBrain.TryAddLayer(cached.Index, cached.Layer, cached.WasActive))
+                {
+                    continue;
+                }
+
+                restored.Add(cached);
+                var map = _injectedLayers.TryGetValue(botOwner.ProfileId, out var m) ? m : (_injectedLayers[botOwner.ProfileId] = new());
+                map[layerName] = cached.Index;
+            }
+
+            if (restored.Count == 0)
             {
                 return false;
             }
 
-            if (!baseBrain.TryAddLayer(cached.Index, cached.Layer, true))
+            foreach (var cached in restored)
             {
-                return false;
+                cachedList.Remove(cached);
             }
 
-            excluded.Remove(layerName);
-            var map = _injectedLayers.TryGetValue(botOwner.ProfileId, out var m) ? m : (_injectedLayers[botOwner.ProfileId] = new());
-            map[layerName] = cached.Index;
+            if (cachedList.Count == 0)
+            {
+                excluded.Remove(layerName);
+            }
+
             return true;
         }
 
