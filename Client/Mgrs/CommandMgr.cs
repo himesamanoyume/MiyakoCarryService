@@ -596,6 +596,7 @@ namespace MiyakoCarryService.Client.Mgrs
                 {
                     var botsGroup = new BotsGroup(closestZone, botGame, botOwner, botSpawner._deadBodiesController, false);
                     botSpawner.Groups.AddNoKey(botsGroup, botZone);
+                    botOwner.BotsGroup = botsGroup;
                     botsGroup.AddMember(botOwner, false);
                     return botsGroup;
                 });

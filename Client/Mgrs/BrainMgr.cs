@@ -146,12 +146,25 @@ namespace MiyakoCarryService.Client.Mgrs
 
         public void InjectLayers(BaseBrain baseBrain)
         {
-            LayerUtils.McsRemoveNonKeepLayers(baseBrain._owner, Classification.KeepLayerNames);
+            var botOwner = baseBrain?._owner;
+            if (botOwner == null)
+            {
+                return;
+            }
 
             var customLayerMaps = LayerUtils.GetCustomLayerMaps();
+            var hasCustomLayer = false;
             foreach ((var customLayerType, var priority) in customLayerMaps)
             {
-                LayerUtils.McsAddCustomLayer(baseBrain._owner, customLayerType, priority);
+                if (LayerUtils.McsAddCustomLayer(botOwner, customLayerType, priority) || LayerUtils.McsHasLayer(botOwner, customLayerType.Name))
+                {
+                    hasCustomLayer = true;
+                }
+            }
+
+            if (hasCustomLayer)
+            {
+                LayerUtils.McsRemoveNonKeepLayers(botOwner, Classification.KeepLayerNames);
             }
         }
     }

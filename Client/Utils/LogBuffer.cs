@@ -79,44 +79,27 @@ namespace MiyakoCarryService.Client.Utils
 
         public void AddUsedBrain(string brainName)
         {
-            if (_currentRaidRecord == null)
-            {
-                return;
-            }
-
-            _currentRaidRecord.UsedBrains.AddOrUpdate(brainName, _ = 1, (brainName, times) =>
-            {
-                times += 1;
-                return times;
-            });
+            AddUsed(_currentRaidRecord?.UsedBrains, brainName);
         }
 
         public void AddUsedLayer(string layerName)
         {
-            if (_currentRaidRecord == null)
-            {
-                return;
-            }
-
-            _currentRaidRecord.UsedLayers.AddOrUpdate(layerName, _ = 1, (layerName, times) =>
-            {
-                times += 1;
-                return times;
-            });
+            AddUsed(_currentRaidRecord?.UsedLayers, layerName);
         }
 
         public void AddUsedReason(string reason)
         {
-            if (_currentRaidRecord == null)
+            AddUsed(_currentRaidRecord?.UsedReasons, reason);
+        }
+
+        private static void AddUsed(ConcurrentDictionary<string, int> counters, string value)
+        {
+            if (counters == null || string.IsNullOrEmpty(value))
             {
                 return;
             }
 
-            _currentRaidRecord.UsedReasons.AddOrUpdate(reason, _ = 1, (reason, times) =>
-            {
-                times += 1;
-                return times;
-            });
+            counters.AddOrUpdate(value, _ = 1, (_, times) => times + 1);
         }
 
         public List<RaidUsedInfo> GetRaidUsedInfos()

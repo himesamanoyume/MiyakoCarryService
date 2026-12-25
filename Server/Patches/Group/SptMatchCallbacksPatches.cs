@@ -11,6 +11,7 @@ using SPTarkov.Reflection.Patching;
 using SPTarkov.Server.Core.Models.Common;
 using SPTarkov.Server.Core.Models.Eft.Common;
 using SPTarkov.Server.Core.Models.Eft.Match;
+using SPTarkov.Server.Core.Helpers.Profile;
 using SPTarkov.Server.Core.Utils;
 
 namespace MiyakoCarryService.Server.Patches.Group
@@ -27,18 +28,21 @@ namespace MiyakoCarryService.Server.Patches.Group
             RaidController raidController,
             ProfileService profileService,
             NotificationHelper notificationHelper,
-            HttpResponseUtil httpResponseUtil)
+            HttpResponseUtil httpResponseUtil,
+            ProfileHelper profileHelper)
         {
             _raidController = raidController;
             _profileService = profileService;
             _notificationHelper = notificationHelper;
             _httpResponseUtil = httpResponseUtil;
+            _profileHelper = profileHelper;
         }
 
         private static RaidController _raidController;
         private static ProfileService _profileService;
         private static NotificationHelper _notificationHelper;
         private static HttpResponseUtil _httpResponseUtil;
+        private static ProfileHelper _profileHelper;
 
         [PatchPrefix]
         public static void Prefix(string url, MatchGroupInviteSendRequest info, MongoId sessionID)
@@ -65,7 +69,7 @@ namespace MiyakoCarryService.Server.Patches.Group
                 var mcsBotPlayerProfile = _profileService.GetMcsBotPlayerProfileByAccountId(sessionID, mcsAid);
                 if (mcsBotPlayerProfile is not null)
                 {
-                    groupPlayer = _notificationHelper.GenerateGroupCharacter(mcsBotPlayerProfile, false);
+                    groupPlayer = _notificationHelper.GenerateGroupCharacter(mcsBotPlayerProfile, false, _profileHelper.GetPmcProfile(sessionID)?.UnlockedLocations);
                 }
             }
 

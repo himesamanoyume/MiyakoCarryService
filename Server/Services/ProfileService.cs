@@ -593,6 +593,10 @@ namespace MiyakoCarryService.Server.Services
             scavData.Info.Level = pmcData.Info.Level;
             scavData.Info.Experience = pmcData.Info.Experience;
 
+            var unlockedLocations = completeQuestPmcData.UnlockedLocations is null ? new List<string>() : [.. completeQuestPmcData.UnlockedLocations];
+            pmcData.UnlockedLocations = [.. unlockedLocations];
+            scavData.UnlockedLocations = [.. unlockedLocations];
+
             var fullProfile = GenerateFullProfile(pmcData, scavData);
             var userBuilds = buildsService.GetUserBuilds(mcsLeadPlayerId);
             if (userBuilds != null)

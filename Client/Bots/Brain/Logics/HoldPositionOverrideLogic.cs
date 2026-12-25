@@ -2,6 +2,7 @@
 using System;
 using EFT;
 using Il2CppInterop.Runtime.Injection;
+using MiyakoCarryService.Client.Extensions;
 using UnityEngine;
 
 namespace MiyakoCarryService.Client.Bots.Brain.Logics
@@ -17,6 +18,30 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         {
             ClassInjector.DerivedConstructorBody(this);
             ClassInjector.InvokeBaseConstructor<HoldPosition>(this, bot);
+        }
+
+        public override void Look()
+        {
+            var mcsBotPlayerData = _owner.GetMcsBotPlayerData();
+            if (mcsBotPlayerData != null && Time.time < mcsBotPlayerData.ClearAreaLookAroundUntil)
+            {
+                return;
+            }
+
+            var leadPlayer = mcsBotPlayerData?.LeadPlayer;
+            if (leadPlayer != null && leadPlayer.HealthController != null && leadPlayer.HealthController.IsAlive)
+            {
+                _owner.Steering.LookToPoint(leadPlayer.Position + Vector3.up * 1.5f);
+                return;
+            }
+
+            var direction = _owner.LookDirection;
+            direction.y = 0f;
+            if (direction.sqrMagnitude < 0.01f)
+            {
+                direction = Vector3.forward;
+            }
+            _owner.Steering.LookToDirection(direction.normalized, 90f);
         }
 
         public override void UpdateNodeByBrain(ShootHoldResultParams data)
@@ -44,6 +69,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 }
             }
             else if ((_owner.Memory.GoalEnemy == null || _owner.Memory.GoalEnemy.IsVisible || !_owner.Settings.FileSettings.Cover.CAN_LAY_TO_COVER || !_owner.BotLay.IsLay || _owner.Memory.GoalEnemy.Distance >= _owner.Settings.FileSettings.Cover.CAN_LAY_TO_COVER_DIST_LOOK_TO_ENEMY) && _owner.Settings.FileSettings.Cover.CAN_LAY_TO_COVER_DIST_LOOK_TO_ENEMY < 0f)
+            {
+                Look();
+            }
+            else if (_owner.Memory.GoalEnemy == null || !_owner.Memory.GoalEnemy.IsVisible)
             {
                 Look();
             }

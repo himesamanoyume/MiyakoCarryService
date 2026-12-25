@@ -26,6 +26,11 @@ namespace MiyakoCarryService.Client.Patches.Interactive
         [PatchPostfix]
         public static void Postfix(GamePlayerOwner owner, Door door, ref AvailableInteractionState __result)
         {
+            if (__result == null)
+            {
+                return;
+            }
+
             if (door.DoorState != EDoorState.Locked)
             {
                 return;
@@ -38,7 +43,7 @@ namespace MiyakoCarryService.Client.Patches.Interactive
             }
 
             var mcsBotPlayers = McsMgr.GetAllMyMcsSquadMembers(out var mcsLeadPlayer);
-            if (mcsLeadPlayer == null)
+            if (mcsLeadPlayer == null || __result?.CurrentActionChanged == null || __result.Actions == null)
             {
                 return;
             }
@@ -72,6 +77,11 @@ namespace MiyakoCarryService.Client.Patches.Interactive
         [PatchPostfix]
         public static void Postfix(GamePlayerOwner owner, IInteractive interactive, ref AvailableInteractionState __result)
         {
+            if (__result == null || interactive == null)
+            {
+                return;
+            }
+
             // 5.0：LootItem 重载已内联进 IInteractive 重载，先按实际类型筛选
             var lootItem = interactive.TryCast<LootItem>();
             if (lootItem == null)
@@ -84,19 +94,24 @@ namespace MiyakoCarryService.Client.Patches.Interactive
                 return;
             }
 
+            if (lootItem.Item == null)
+            {
+                return;
+            }
+
             var itemData = lootItem.Item.GetData();
             if (itemData == null)
             {
                 return;
             }
 
-            if (itemData is not LootData lootData)
+            if (itemData is not LootData lootData || lootData.Item == null)
             {
                 return;
             }
 
             var mcsBotPlayers = McsMgr.GetAllMyMcsSquadMembers(out var mcsLeadPlayer);
-            if (mcsLeadPlayer == null)
+            if (mcsLeadPlayer == null || __result.CurrentActionChanged == null || __result.Actions == null)
             {
                 return;
             }
@@ -130,6 +145,11 @@ namespace MiyakoCarryService.Client.Patches.Interactive
         [PatchPostfix]
         public static void Postfix(GamePlayerOwner owner, StationaryWeapon stationaryWeapon, ref AvailableInteractionState __result)
         {
+            if (__result == null)
+            {
+                return;
+            }
+
             var stationaryWeaponData = stationaryWeapon.GetData();
             if (stationaryWeaponData == null)
             {
@@ -137,7 +157,7 @@ namespace MiyakoCarryService.Client.Patches.Interactive
             }
 
             var mcsBotPlayers = McsMgr.GetAllMyMcsSquadMembers(out var mcsLeadPlayer);
-            if (mcsLeadPlayer == null)
+            if (mcsLeadPlayer == null || __result.CurrentActionChanged == null || __result.Actions == null)
             {
                 return;
             }

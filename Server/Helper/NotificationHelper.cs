@@ -1,4 +1,5 @@
 
+using System.Collections.Generic;
 using MiyakoCarryService.Server.Controllers;
 using MiyakoCarryService.Server.Models.Eft.Match;
 using MiyakoCarryService.Server.Models.Eft.Ws;
@@ -37,7 +38,7 @@ namespace MiyakoCarryService.Server.Helper
                 EventIdentifier = new(),
                 Id = mcsBotPlayerProfile.ProfileInfo.ProfileId,
                 Aid = mcsBotPlayerProfile.ProfileInfo.Aid,
-                Info = new CharacterInfo
+                Info = new McsCharacterInfo
                 {
                     Nickname = mcsBotPlayerProfile.CharacterData.ScavData.Info.MainProfileNickname + $" [{configController.GetSpawnTypeDisplayName(data.Info.Settings.Role)}]",
                     Side = data.Info.Side,
@@ -46,7 +47,8 @@ namespace MiyakoCarryService.Server.Helper
                     GameVersion = data.Info.GameVersion,
                     SavageLockTime = data.Info.SavageLockTime,
                     SavageNickname = mcsBotPlayerProfile.CharacterData.ScavData.Info.Nickname,
-                    HasCoopExtension = data.Info.HasCoopExtension
+                    HasCoopExtension = data.Info.HasCoopExtension,
+                    UnlockedLocations = GetUnlockedLocations(mcsBotPlayerProfile, false)
                 },
                 IsLeader = false,
                 IsReady = false,
@@ -78,9 +80,10 @@ namespace MiyakoCarryService.Server.Helper
             };
         }
 
-        public McsGroupCharacter GenerateGroupCharacter(SptProfile mcsBotPlayerProfile, bool isScav)
+        public McsGroupCharacter GenerateGroupCharacter(SptProfile mcsBotPlayerProfile, bool isScav, IEnumerable<string> fallbackUnlockedLocations = null)
         {
             var data = isScav ? mcsBotPlayerProfile.CharacterData.ScavData : mcsBotPlayerProfile.CharacterData.PmcData;
+            var unlockedLocations = GetUnlockedLocations(mcsBotPlayerProfile, isScav, fallbackUnlockedLocations);
             return new McsGroupCharacter
             {
                 Id = data.Id.Value,
@@ -95,7 +98,8 @@ namespace MiyakoCarryService.Server.Helper
                     SavageLockTime = data.Info.SavageLockTime,
                     SavageNickname = mcsBotPlayerProfile.CharacterData.ScavData.Info.Nickname,
                     HasCoopExtension = data.Info.HasCoopExtension,
-                    Health = data.Health
+                    Health = data.Health,
+                    UnlockedLocations = new List<string>(unlockedLocations)
                 },
                 VisualRepresentation = new McsPlayerVisualRepresentation
                 {
@@ -106,7 +110,8 @@ namespace MiyakoCarryService.Server.Helper
                         MemberCategory = mcsBotPlayerProfile.CharacterData.PmcData.Info.MemberCategory,
                         Level = data.Info.Level,
                         GameVersion = data.Info.GameVersion,
-                        Health = data.Health
+                        Health = data.Health,
+                        UnlockedLocations = new List<string>(unlockedLocations)
                     },
                     Customization = new Customization
                     {
@@ -127,14 +132,23 @@ namespace MiyakoCarryService.Server.Helper
             };
         }
 
-        public McsWsGroupMatchRaidReady GenerateWsGroupMatchRaidReady(SptProfile mcsBotPlayerProfile, bool isScav)
+        public McsWsGroupMatchRaidReady GenerateWsGroupMatchRaidReady(SptProfile mcsBotPlayerProfile, bool isScav, IEnumerable<string> fallbackUnlockedLocations = null)
         {
             return new McsWsGroupMatchRaidReady
             {
                 EventType = NotificationEventType.groupMatchRaidReady,
                 EventIdentifier = new(),
-                ExtendedProfile = GenerateGroupCharacter(mcsBotPlayerProfile, isScav)
+                ExtendedProfile = GenerateGroupCharacter(mcsBotPlayerProfile, isScav, fallbackUnlockedLocations)
             };
+        }
+
+        private static List<string> GetUnlockedLocations(SptProfile profile, bool isScav, IEnumerable<string> fallback = null)
+        {
+            var data = isScav ? profile.CharacterData.ScavData : profile.CharacterData.PmcData;
+            var locations = data.UnlockedLocations
+                ?? (isScav ? profile.CharacterData.PmcData?.UnlockedLocations : null)
+                ?? fallback;
+            return locations is null ? new List<string>() : new List<string>(locations);
         }
     }
 }

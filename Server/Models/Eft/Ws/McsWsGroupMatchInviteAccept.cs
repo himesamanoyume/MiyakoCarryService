@@ -1,5 +1,7 @@
 
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
+using MiyakoCarryService.Server.Models.Eft.Match;
 using SPTarkov.Server.Core.Models.Eft.Match;
 using SPTarkov.Server.Core.Models.Eft.Ws;
 
@@ -14,7 +16,7 @@ namespace MiyakoCarryService.Server.Models.Eft.Ws
         public int? Aid { get; set; }
 
         [JsonPropertyName("Info")]
-        public CharacterInfo? Info { get; set; }
+        public McsCharacterInfo? Info { get; set; }
 
         [JsonPropertyName("PlayerVisualRepresentation")]
         public PlayerVisualRepresentation? VisualRepresentation { get; set; }

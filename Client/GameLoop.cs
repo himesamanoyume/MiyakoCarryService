@@ -671,11 +671,12 @@ namespace MiyakoCarryService.Client
                         botOwner.Settings = settings;
 
                         mcsMgr.AddMcsSquadMember(leadPlayer.ProfileId, botOwner.ProfileId, mcsAILeadPlayer);
-                        subtitlesMgr.CreateSubTitle(botOwner.Profile);
 
                         if (leadPlayer.BotsGroup != null)
                         {
                             botOwner.Boss.IamBoss = false;
+                            // 5.0 的 BotsGroup.AddMember 要求成员已绑定到同区域的 BotsGroup
+                            botOwner.BotsGroup = leadPlayer.BotsGroup;
                             leadPlayer.BotsGroup.AddMember(botOwner, false);
 
                             Tools.MakeNeutralBotTypes(leadPlayer.BotsGroup._initialBot?.Settings);
@@ -747,6 +748,7 @@ namespace MiyakoCarryService.Client
                         }
 
                         botSpawner.Groups.AddNoKey(botsGroup, botZone);
+                        botOwner.BotsGroup = botsGroup;
                         botsGroup.AddMember(botOwner, false);
 
                         leadPlayer.BotsGroup = botsGroup;

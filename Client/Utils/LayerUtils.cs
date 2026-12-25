@@ -19,6 +19,7 @@ namespace MiyakoCarryService.Client.Utils
         private static BrainManager _brainManager;
         private static MethodInfo _getState;
         private static MethodInfo _addLayer;
+        private static MethodInfo _onBrainActivated;
         private static bool _initialized = false;
 
         private static readonly Dictionary<string, Dictionary<string, int>> _injectedLayers = new();
@@ -35,6 +36,7 @@ namespace MiyakoCarryService.Client.Utils
 
             _brainManager = (BrainManager)AccessTools.PropertyGetter(typeof(BrainManager), "Instance").Invoke(null, null);
             _getState = AccessTools.Method(typeof(BrainManager), "GetState", [typeof(BotOwner)]);
+            _onBrainActivated = AccessTools.Method(typeof(BrainManager), "OnBrainActivated", [typeof(BotOwner)]);
             _initialized = true;
         }
 
@@ -129,10 +131,32 @@ namespace MiyakoCarryService.Client.Utils
                 var state = _getState.Invoke(_brainManager, [botOwner]);
                 if (state == null)
                 {
+                    // 5.0 的护航生成时大脑可能尚未登记到 BigBrain，主动补一次激活登记
+                    if (_onBrainActivated != null)
+                    {
+                        try
+                        {
+                            _onBrainActivated.Invoke(_brainManager, [botOwner]);
+                        }
+                        catch (Exception e)
+                        {
+                            McsLogger.LogError(e);
+                        }
+                        state = _getState.Invoke(_brainManager, [botOwner]);
+                    }
+                }
+                if (state == null)
+                {
+                    McsLogger.LogWarning($"LayerUtils.McsAddCustomLayer state still null for {botOwner.ProfileId} brain={botOwner.Brain.BaseBrain.ShortName()} layers=[{string.Join(",", GetBrainLayerNames(botOwner))}] active=[{botOwner.Brain.ActiveLayerName()}]");
                     return false;
                 }
 
                 _addLayer ??= AccessTools.Method(state.GetType(), "AddLayer", [typeof(BrainManager.LayerInfo)]);
+                if (_addLayer == null)
+                {
+                    McsLogger.LogError($"LayerUtils.McsAddCustomLayer AddLayer missing on {state.GetType().FullName}");
+                    return false;
+                }
 
                 var layerId = _currentLayerId++;
                 _addLayer.Invoke(state, [new BrainManager.LayerInfo(customLayerType, [botOwner.Brain.BaseBrain.ShortName()], priority, layerId)]);

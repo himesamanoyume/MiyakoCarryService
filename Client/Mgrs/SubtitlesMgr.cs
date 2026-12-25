@@ -27,7 +27,6 @@ namespace MiyakoCarryService.Client.Mgrs
         private SubtitlesView _view;
         private Transform _templateTransform;
         private readonly Dictionary<string, SubtitleLine> _lines = new();
-        private readonly Dictionary<string, string> _knownNicknames = new();
         private string _renderedText = string.Empty;
         private bool _dirty;
         private float _nextViewTryAt;
@@ -468,15 +467,9 @@ namespace MiyakoCarryService.Client.Mgrs
                 return;
             }
 
-            if (!_knownNicknames.TryGetValue(profileId, out var nickname))
-            {
-                nickname = mcsBotPlayer.Profile.McsNickname;
-                _knownNicknames[profileId] = nickname;
-            }
-
             _lines[profileId] = new SubtitleLine
             {
-                Nickname = nickname,
+                Nickname = mcsBotPlayer.Profile.McsNickname,
                 Text = talkContent,
                 ExpireAt = now + LineLifetime,
                 LastPhraseTrigger = msg.PhraseTrigger,
@@ -484,16 +477,6 @@ namespace MiyakoCarryService.Client.Mgrs
             };
 
             _dirty = true;
-        }
-
-        public void CreateSubTitle(Profile mcsBotPlayerProfile)
-        {
-            if (mcsBotPlayerProfile == null)
-            {
-                return;
-            }
-
-            _knownNicknames[mcsBotPlayerProfile.Id] = mcsBotPlayerProfile.McsNickname;
         }
 
         public override void OnRaidEnded()

@@ -86,6 +86,11 @@ namespace MiyakoCarryService.Client.Mgrs
                                 continue;
                             }
 
+                            if (!LayerUtils.IsMcsBotPlayerInjected(mcsBotPlayerData.BotOwner))
+                            {
+                                BrainMgr.InjectLayers(baseBrain);
+                            }
+
                             if (!MiyakoCarryServicePlugin.LogBuffer.EnsureCurrentRaid(Singleton<GameWorld>.Instance.GetInstanceID()))
                             {
                                 continue;
@@ -94,11 +99,6 @@ namespace MiyakoCarryService.Client.Mgrs
                             MiyakoCarryServicePlugin.LogBuffer.AddUsedBrain(baseBrain.ShortName());
                             MiyakoCarryServicePlugin.LogBuffer.AddUsedLayer(brain.ActiveLayerName());
                             MiyakoCarryServicePlugin.LogBuffer.AddUsedReason(brain.GetActiveNodeReason());
-
-                            if (!LayerUtils.IsMcsBotPlayerInjected(mcsBotPlayerData.BotOwner))
-                            {
-                                BrainMgr.InjectLayers(baseBrain);
-                            }
                         }
                     }
                     catch

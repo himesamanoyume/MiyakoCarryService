@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text.Json.Serialization;
 using SPTarkov.Server.Core.Models.Eft.Common.Tables;
 using SPTarkov.Server.Core.Models.Eft.Match;
@@ -35,6 +36,9 @@ namespace MiyakoCarryService.Server.Models.Eft.Match
     {
         [JsonPropertyName("Health")]
         public virtual BotBaseHealth? Health { get; set; }
+
+        [JsonPropertyName("UnlockedLocations")]
+        public List<string>? UnlockedLocations { get; set; }
     }
 
     public record McsPlayerVisualRepresentation
@@ -53,5 +57,8 @@ namespace MiyakoCarryService.Server.Models.Eft.Match
     {
         [JsonPropertyName("Health")]
         public virtual BotBaseHealth? Health { get; set; }
+
+        [JsonPropertyName("UnlockedLocations")]
+        public List<string>? UnlockedLocations { get; set; }
     }
 }
