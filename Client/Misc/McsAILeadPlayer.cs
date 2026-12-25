@@ -351,7 +351,10 @@ namespace MiyakoCarryService.Client.Misc
                 out _,
                 LayersMaskController.HighPolyWithTerrainMask
             );
-            enemyInfo.SetVisible(!blocked);
+            // 5.0 的 SetVisible(true) 会触发 BotCalcGoal.CalcGoalForBot，
+            // 护航手动注册敌人时该计算可能因缺少初始化状态抛空引用；直接写入可见标记，
+            // 随后 CalcGoalEnemy 会立即写入 GoalEnemy。
+            enemyInfo.IsVisible = !blocked;
             return true;
         }
 

@@ -535,7 +535,6 @@ namespace MiyakoCarryService.Client
             }
 
             var mcsMgr = MgrAccessor.Get<McsMgr>();
-            var subtitlesMgr = MgrAccessor.Get<SubtitlesMgr>();
 
             await InitMcsLeadPlayerConfigs();
 
