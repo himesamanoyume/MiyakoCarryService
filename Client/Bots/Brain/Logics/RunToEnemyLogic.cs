@@ -21,6 +21,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
         public override void Stop()
         {
+            BotOwner.Sprint(false, false);
+            BotOwner.StopMove();
             base.Stop();
         }
 

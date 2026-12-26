@@ -504,7 +504,7 @@ namespace MiyakoCarryService.Client.Datas
 
         public void SetLootingTarget(List<ItemData> itemDatas)
         {
-            if (LootingTarget != null || IsTaskRunning || Player?.HealthController?.IsAlive != true
+            if (LootingTarget != null || IsTaskRunning || NeedRestoreLootWeapon || Player?.HealthController?.IsAlive != true
                 || HasAnyIntent(Intents.ShouldLootProxyAction, Intents.ShouldQuestProxyAction, Intents.ShouldFollowMe,
                     Intents.ShouldHoldPosition, Intents.ShouldInteractionProxyAction, Intents.ShouldStationaryWeaponProxyAction,
                     Intents.ShouldUseStationaryWeapon, Intents.ShouldExfil, Intents.ShouldClearArea, Intents.ShouldEscort, Intents.ShouldGoToPoint))
