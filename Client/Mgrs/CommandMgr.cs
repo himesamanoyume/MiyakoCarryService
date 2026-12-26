@@ -1078,6 +1078,7 @@ namespace MiyakoCarryService.Client.Mgrs
                 return;
             }
 
+            mcsBotPlayerData.IsLooting = false;
             mcsBotPlayerData.SetIntent([Intents.ShouldKeepFormation], Intents.ShouldExfil);
             mcsBotPlayerData.MoveResetRequested = true;
         }

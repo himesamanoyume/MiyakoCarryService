@@ -987,6 +987,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             var state = McsBotPlayerData;
             if (state == null || !state.IsLooting || state.LootingTarget == null || state.MoveResetRequested)
             {
+                if (NavBridge.IsApproaching) NavBridge.Cancel();
+                _currentMoveTarget = null;
                 _nextLootingCheckTime = Time.time + 1f;
                 _nextUpdatePosTime = 0f;
                 return true;
@@ -1009,7 +1011,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 if (Time.time < _nextUpdatePosTime || !state.TryGetLootPosition(out var pos)) return false;
                 var distance = Vector3.Distance(BotOwner.Position, pos);
                 if (distance <= 3f) return false;
-                if (state.LootApproachStalled(BotOwner.Position, distance, Time.time)) state.FinishLoot(true);
+                if (state.LootApproachStalled(BotOwner.Position, distance, Time.time))
+                {
+                    state.FinishLoot(true);
+                    _currentMoveTarget = null;
+                }
                 return true;
             }
             if (BotOwner.Mover._lastTimePosChanged + 1f < Time.time) CheckStuck();
@@ -1034,6 +1040,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     return true;
                 }
             }
+            if (NavBridge.IsApproaching) NavBridge.Cancel();
+            _currentMoveTarget = null;
             state.FinishLoot(true);
             _nextUpdatePosTime = 0f;
             return false;

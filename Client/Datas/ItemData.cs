@@ -32,10 +32,7 @@ namespace MiyakoCarryService.Client.Datas
         public virtual void RefreshInteresting(McsAILeadPlayer mcsAILeadPlayer, bool unlock)
         {
             UpdateContainerInfoData();
-            if (unlock)
-            {
-                LootDataMgr.UnlockLootingTargetRootTransform(RootTransform);
-            }
+            // Inventory refreshes can run during a transfer. Only the reserving bot releases its locks.
 
             foreach (var itemData in ItemsInContainer)
             {
@@ -59,10 +56,6 @@ namespace MiyakoCarryService.Client.Datas
                     continue;
                 }
 
-                if (unlock)
-                {
-                    LootDataMgr.UnlockLootingTarget(lootData);
-                }
                 lootData.Refresh(mcsAILeadPlayer);
                 lootData.IsItemInContainer = true;
             }

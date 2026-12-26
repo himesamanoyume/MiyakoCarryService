@@ -25,6 +25,7 @@ namespace MiyakoCarryService.Client.Mgrs
             var dataJoined = datas.Except(_datas).ToList();
             foreach (var data in dataLeft)
             {
+                if (data is McsBotPlayerData state) state.IsLooting = false;
                 _datas.Remove(data);
             }
             foreach (var data in dataJoined)

@@ -46,7 +46,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var callback = new Callback((IResult result) =>
             {
-                if (completed.TrySetResult(result.Succeed) && result.Succeed && mcsBotPlayer != null)
+                if (completed.TrySetResult(result.Succeed) && result.Succeed && mcsBotPlayer != null && mcsBotPlayer.AIData?.BotOwner != null)
                 {
                     mcsBotPlayer.UpdateInteractionCast();
                     mcsBotPlayer.AIData.BotOwner.ExternalItemsController._pickUpedItems.Add(itemId);
@@ -56,6 +56,23 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             void Submit()
             {
                 if (completed.Task.IsCompleted || token.IsCancellationRequested) return;
+                try
+                {
+                    SubmitTransaction();
+                }
+                catch (Exception error)
+                {
+                    completed.TrySetException(error);
+                }
+            }
+
+            void SubmitTransaction()
+            {
+                if (!mcsBotPlayerData.TryGetLootPosition(out var position) || Vector3.Distance(position, BotOwner.Position) > 3f)
+                {
+                    completed.TrySetResult(false);
+                    return;
+                }
                 if (action is MoveResult)
                 {
                     if (targetLootData.Item is Magazine magazineItemClass && magazineItemClass != null)
@@ -76,16 +93,22 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 mcsBotPlayer.InventoryController.RunNetworkTransaction(action, callback);
             }
 
+            var movement = mcsBotPlayer.MovementContext;
+            var started = false;
             try
             {
                 mcsBotPlayer.CurrentManagedState.Pickup(true, Submit);
+                started = movement.PickupAction == Submit || completed.Task.IsCompleted;
+                if (!started) return false;
                 await AwaitInventory(completed.Task, token);
                 return await completed.Task;
             }
             finally
             {
                 completed.TrySetResult(false);
-                if (mcsBotPlayer != null) mcsBotPlayer.CurrentManagedState?.Pickup(false, null);
+                if (movement.PickupAction == Submit) movement.PickupAction = null;
+                if (started && mcsBotPlayer != null && mcsBotPlayer.CurrentManagedState is PickUpState picking
+                    && movement.PickupAction == null) picking.Pickup(false, null);
             }
         }
 
@@ -179,7 +202,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
             if (targetLootData.ItemType == EItemType.Equipment || (targetLootData.ItemType == EItemType.Backpack && !currentLootData.IsContainerWithAdditionalGrid))
             {
-                await Throw(mcsBotPlayerData, currentLootData, targetLootData, token);
+                if (!await Transfer(mcsBotPlayerData, currentLootData, targetLootData, token)) return false;
+                token.ThrowIfCancellationRequested();
+                if (!mcsBotPlayerData.TryGetLootPosition(out var pos) || Vector3.Distance(pos, BotOwner.Position) > 3f) return false;
+                mcsBotPlayerInventoryController.ThrowItem(currentLootData.Item);
                 await InteractionDelay(3, token);
                 return await Equip(mcsBotPlayerData, targetLootData, token);
             }
@@ -213,20 +239,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         }
 
         /// <summary>
-        /// 丢东西之前需要先将内部的物品进行转移
-        /// </summary>
-        protected async Task Throw(McsBotPlayerData mcsBotPlayerData, LootData throwLootData, LootData retainLootData, CancellationToken token)
-        {
-            token.ThrowIfCancellationRequested();
-            await Transfer(mcsBotPlayerData, throwLootData, retainLootData, token);
-            token.ThrowIfCancellationRequested();
-            mcsBotPlayerData.Player.InventoryController.ThrowItem(throwLootData.Item);
-        }
-
-        /// <summary>
         /// 转移原容器中最顶层的物品至新容器
         /// </summary>
-        protected async Task Transfer(McsBotPlayerData mcsBotPlayerData, LootData fromLootData, LootData toLootData, CancellationToken token)
+        protected async Task<bool> Transfer(McsBotPlayerData mcsBotPlayerData, LootData fromLootData, LootData toLootData, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             if (fromLootData.Item is ContainerCollection containerClass)
@@ -234,19 +249,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 var firstLevelItems = containerClass.GetFirstLevelItems().ToList();
                 foreach (var firstLevelItem in firstLevelItems)
                 {
-                    var firstLevelItemData = firstLevelItem.GetData();
                     if (firstLevelItem == null)
                     {
                         continue;
                     }
 
-                    if (firstLevelItemData is LootData firstLevelLootData)
-                    {
-                        await Take(mcsBotPlayerData, firstLevelLootData, toLootData, token);
-                        await InteractionDelay(1, token);
-                    }
+                    if (firstLevelItem.GetData() is not LootData firstLevelLootData
+                        || !await Take(mcsBotPlayerData, firstLevelLootData, toLootData, token)) return false;
+                    await InteractionDelay(1, token);
                 }
             }
+            return true;
         }
 
         protected async Task<bool> Nest(McsBotPlayerData mcsBotPlayerData, LootData targetLootData, ENestType nestType, CancellationToken token)
@@ -281,7 +294,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             }
             else if (nestType == ENestType.In)
             {
-                await Transfer(mcsBotPlayerData, currentLootData, targetLootData, token);
+                if (!await Transfer(mcsBotPlayerData, currentLootData, targetLootData, token)) return false;
                 return await Take(mcsBotPlayerData, targetLootData, currentLootData, token);
             }
 

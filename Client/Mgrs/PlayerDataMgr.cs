@@ -116,11 +116,11 @@ namespace MiyakoCarryService.Client.Mgrs
                     var closeRootItemDataDict = new Dictionary<McsBotPlayerData, List<ItemData>>();
                     foreach (var mcsBotPlayerData in mcsBotPlayerDatas)
                     {
-                        if (mcsBotPlayerData.RootTransform == null)
+                        if (mcsBotPlayerData.RootTransform == null || mcsBotPlayerData.Player?.HealthController?.IsAlive != true)
                         {
+                            mcsBotPlayerData.IsLooting = false;
                             continue;
                         }
-
                         if (mcsBotPlayerData.IsTaskRunning) continue;
                         if (mcsBotPlayerData.LootingTarget != null)
                         {

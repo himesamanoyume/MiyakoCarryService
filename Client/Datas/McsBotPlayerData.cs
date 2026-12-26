@@ -76,8 +76,9 @@ namespace MiyakoCarryService.Client.Datas
         {
             position = default;
             var target = LootingTarget;
-            if (_reservedLootRoot == null || target?.RootTransform != _reservedLootRoot || target.Offer == null
-                || target.LootProps == null || !target.IsLocked()) return false;
+            if (_reservedLootRoot == null || target == null || target.RootTransform != _reservedLootRoot || target.Offer == null
+                || target.LootProps == null || !LootDataMgr.IsLockedLootingTarget(target)
+                || !LootDataMgr.IsLockedLootingTargetRootTransform(_reservedLootRoot)) return false;
             position = _reservedLootRoot.position;
             return true;
         }
@@ -134,6 +135,7 @@ namespace MiyakoCarryService.Client.Datas
                 field = value;
                 if (!field && LootingTarget != null)
                 {
+                    _lootInteraction?.Cancel();
                     LootDataMgr.UnlockLootingTarget(LootingTarget);
                     LootDataMgr.UnlockLootingTargetRootTransform(_reservedLootRoot);
                     _reservedLootRoot = null;
@@ -144,7 +146,6 @@ namespace MiyakoCarryService.Client.Datas
                         TargetPos = null;
                         RemoveIntent(Intents.ShouldLootProxyAction);
                     }
-                    _lootInteraction?.Cancel();
                 }
             }
         }
@@ -445,8 +446,10 @@ namespace MiyakoCarryService.Client.Datas
 
         public void SetLootingTarget(List<ItemData> itemDatas)
         {
-            if (LootingTarget != null || IsTaskRunning || HasAnyIntent(Intents.ShouldLootProxyAction, Intents.ShouldQuestProxyAction,
-                Intents.ShouldInteractionProxyAction, Intents.ShouldStationaryWeaponProxyAction, Intents.ShouldUseStationaryWeapon))
+            if (LootingTarget != null || IsTaskRunning || Player?.HealthController?.IsAlive != true
+                || HasAnyIntent(Intents.ShouldLootProxyAction, Intents.ShouldQuestProxyAction, Intents.ShouldFollowMe,
+                    Intents.ShouldHoldPosition, Intents.ShouldInteractionProxyAction, Intents.ShouldStationaryWeaponProxyAction,
+                    Intents.ShouldUseStationaryWeapon, Intents.ShouldExfil, Intents.ShouldClearArea, Intents.ShouldEscort, Intents.ShouldGoToPoint))
             {
                 return;
             }
