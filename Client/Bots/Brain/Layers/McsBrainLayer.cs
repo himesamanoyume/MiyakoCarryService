@@ -45,7 +45,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 if (goalEnemy != null && !IsValidEnemy(goalEnemy))
                 {
                     BotOwner.Memory.GoalEnemy = null;
-                    if (goalEnemy.Person != null && BotOwner.EnemiesController.EnemyInfos.ContainsKey(goalEnemy.Person))
+                    if (goalEnemy.Person != null && (!goalEnemy.IgnoreUntilAggression || goalEnemy.Person.HealthController?.IsAlive == false)
+                        && BotOwner.EnemiesController.EnemyInfos.ContainsKey(goalEnemy.Person))
                     {
                         BotOwner.EnemiesController.Remove(goalEnemy.Person);
                     }
@@ -340,7 +341,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         // Turn toward the impact source without chasing an unseen player's live position.
                         return new Action(typeof(HoldPositionLogic), "Mcs:ReactToHit");
                     }
-                    ReportFirstContact(goalEnemy, time);
+                    if (goalEnemy.IsVisible || goalEnemy.HaveSeenPersonal) ReportFirstContact(goalEnemy, time);
 
                     var haveBullets = BotOwner.WeaponManager.HaveBullets;
                     var enemyPosition = goalEnemy.IsVisible ? goalEnemy.CurrPosition : goalEnemy.PersonalLastPos;
@@ -375,7 +376,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         return new Action(typeof(CoverPeakLogic), "Mcs:CoverPeak");
                     }
 
-                    if (BotOwner.NearDoorData.RecentlyClosedDoorCheckTime + 0.3f < time && BotOwner.BotsGroup.EnemyLastSeenTimeReal + 7f >= time && GetCrossPoint(goalEnemy))
+                    if ((goalEnemy.IsVisible || goalEnemy.HaveSeenPersonal) && BotOwner.NearDoorData.RecentlyClosedDoorCheckTime + 0.3f < time
+                        && BotOwner.BotsGroup.EnemyLastSeenTimeReal + 7f >= time && GetCrossPoint(goalEnemy))
                     {
                         BotOwner.Memory.Spotted(false, null, null);
                     }
@@ -390,16 +392,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         return new Action(typeof(MeleeAttackLogic), "Mcs:MeleeAttack");
                     }
 
-                    if (!haveBullets)
-                    {
-                        BotOwner.WeaponManager.Reload.McsTryReload();
-                    }
-                    else if (!goalEnemy.CanShoot && BotOwner.McsGetCurrentMagAmmoRatio() <= 0.3f)
+                    if (!IsWeaponBusy() && (!haveBullets || (!goalEnemy.CanShoot && BotOwner.McsGetCurrentMagAmmoRatio() <= 0.3f)))
                     {
                         BotOwner.WeaponManager.Reload.McsTryReload();
                     }
 
-                    if (BotOwner.WeaponManager.UnderbarrelLauncherController.NeedToReload())
+                    if (!IsWeaponBusy() && BotOwner.WeaponManager.UnderbarrelLauncherController.NeedToReload())
                     {
                         BotOwner.WeaponManager.UnderbarrelLauncherController.TryReload();
                     }
@@ -779,7 +777,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
                 CheckWeaponSwitch();
 
-                if (!BotOwner.WeaponManager.Reload.Reloading)
+                if (!IsWeaponBusy())
                 {
                     var haveBullets = BotOwner.WeaponManager.HaveBullets;
                     if (!haveBullets || BotOwner.McsGetCurrentMagAmmoRatio() <= 0.3f)

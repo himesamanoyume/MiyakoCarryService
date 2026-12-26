@@ -156,6 +156,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             var type = CurrentAction.Type;
             if ((type == typeof(GoToPointLogic) || type == typeof(RunToPointLogic)
                 || type == typeof(EscortToPointByWayLogic) || type == typeof(GoToExcuteProxyActionLogic))
+                && CurrentAction.Reason is not ("Mcs:MoveOutFriend" or "Mcs:FlankForClearShot")
                 && CanShootNow() && BotOwner.Memory.GoalEnemy != _decisionEnemy)
             {
                 _nextRecalcGoalTime = 0f;
@@ -169,7 +170,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 var now = Time.time;
                 var hit = McsBotPlayerData?.LastHitTime ?? -999f;
                 if (goal != _decisionEnemy || (goal == null && type != typeof(HoldPositionLogic))
-                    || (goal != null && goal.Person?.HealthController?.IsAlive != true)
+                    || (goal != null && (goal.IgnoreUntilAggression || goal.Person?.HealthController?.IsAlive != true))
                     || (hit > _evaluatedHitTime && now - hit <= 2f)
                     || (goal != null && (!goal.IsVisible || !goal.CanShoot) && now >= _nextBlockedGoalCheck
                         && HasClearAlternative(goal)))
@@ -586,11 +587,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             if (CurrentAction?.Reason is "Mcs:MoveOutFriend" or "Mcs:FlankForClearShot")
             {
                 var goalEnemy = BotOwner.Memory.GoalEnemy;
-                if (goalEnemy != _decisionEnemy || !IsValidEnemy(goalEnemy) || McsBotPlayerData.LastHitTime > _evaluatedHitTime
+                if (goalEnemy != _decisionEnemy || !IsValidEnemy(goalEnemy) || !goalEnemy.IsVisible || McsBotPlayerData.LastHitTime > _evaluatedHitTime
                     || Time.time >= _combatMoveEndTime || BotOwner.GoToSomePointData.IsCome()
                     || (CurrentAction.Reason == "Mcs:FlankForClearShot" && CanShootNow()))
                 {
                     BotOwner.StopMove();
+                    BotOwner.GoToSomePointData.Point = Vector3.zero;
                     _currentMoveTarget = null;
                     _nextUpdatePosTime = 0f;
                     return true;
@@ -1173,7 +1175,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return false;
             }
             var position = BotOwner.Transform.position;
-            var currPosition = enemy.CurrPosition;
+            var currPosition = enemy.IsVisible ? enemy.CurrPosition : enemy.PersonalLastPos;
             var gclass = new SegmentPoints(position, currPosition);
             var vector = nearestDoor.SegmentOpen.b - nearestDoor.SegmentOpen.a;
             var vector2 = nearestDoor.SegmentOpen.a - vector * 0.1f;
@@ -1300,12 +1302,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool EndRunToEnemy()
         {
-            if (McsBotPlayerData == null)
-            {
-                return true;
-            }
-
-            if (McsBotPlayerData.HasIntent(Intents.ShouldFollowMe))
+            var goalEnemy = BotOwner.Memory.GoalEnemy;
+            if (McsBotPlayerData == null || !CanRushEnemy(goalEnemy) || CanShootNow()
+                || McsBotPlayerData.HasAnyIntent(Classification.TravelTaskIntents))
             {
                 return true;
             }
@@ -1319,22 +1318,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             {
                 return true;
             }
-            if (IsEnemyPosLost())
-            {
-                return true;
-            }
-
-            if (BotOwner.Mover.IsComeTo(BotOwner.Settings.FileSettings.Move.REACH_DIST, false, null))
-            {
-                return true;
-            }
-
-            var goalEnemy = BotOwner.Memory.GoalEnemy;
-            if (goalEnemy != null && (!goalEnemy.IsVisible || !goalEnemy.CanShoot))
-            {
-                return false;
-            }
-            return true;
+            return BotOwner.Mover.IsComeTo(BotOwner.Settings.FileSettings.Move.REACH_DIST, false, null);
         }
 
         public virtual bool EndShootFromStationary()
@@ -1490,7 +1474,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             var currentSlot = weaponManager.Selector.EquipmentSlot;
-            if (_nextWeaponSwitchTime > Time.time)
+            if (_nextWeaponSwitchTime > Time.time || IsWeaponBusy())
             {
                 return currentSlot;
             }
@@ -2292,13 +2276,19 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             _nextJumpCheckTime = float.MaxValue;
         }
 
+        protected bool IsWeaponBusy()
+        {
+            var player = BotOwner.GetPlayer;
+            return BotOwner.Medecine.Using || McsBotPlayerData?.IsTaskRunning == true || McsBotPlayerData?.NeedRestoreLootWeapon == true
+                || BotOwner.WeaponManager.Reload.Reloading || BotOwner.WeaponManager.Selector.IsChanging
+                || BotOwner.WeaponManager.Grenades?.ThrowindNow == true || BotOwner.ShootData.Shooting
+                || player?.ProcessStatus != Player.EProcessStatus.None || player.InventoryController.ActiveEvents.Count > 0;
+        }
+
         public virtual bool CheckFirearmsAnimatorState()
         {
             var player = BotOwner.GetPlayer;
-            if (BotOwner.Medecine.Using || BotOwner.WeaponManager.IsMelee || McsBotPlayerData?.IsTaskRunning == true || McsBotPlayerData?.NeedRestoreLootWeapon == true
-                || BotOwner.WeaponManager.Reload.Reloading || BotOwner.WeaponManager.Selector.IsChanging
-                || BotOwner.WeaponManager.Grenades?.ThrowindNow == true || BotOwner.ShootData.Shooting
-                || player?.ProcessStatus != Player.EProcessStatus.None || player.InventoryController.ActiveEvents.Count > 0)
+            if (BotOwner.WeaponManager.IsMelee || IsWeaponBusy())
             {
                 return true;
             }
@@ -3004,9 +2994,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             _lastAcceptedGoalSetTime = time;
         }
 
-        public virtual bool ShallRushEnemy(float enemyToLeadSqrDist, EnemyInfo goalEnemy, bool hasTravelTask, float botToEnemySqrDist = float.MaxValue)
+        private bool CanRushEnemy(EnemyInfo goalEnemy)
         {
-            if (hasTravelTask || McsBotPlayerData.IsHeavySuppressed || !BotOwner.WeaponManager.HaveBullets
+            if (McsBotPlayerData.IsHeavySuppressed || !BotOwner.WeaponManager.HaveBullets || BotOwner.WeaponManager.IsMelee
                 || BotOwner.WeaponManager.Reload.Reloading || !IsValidEnemy(goalEnemy))
             {
                 return false;
@@ -3022,7 +3012,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return false;
             }
 
-            if (McsBotPlayerData.McsAILeadPlayer?.CanAttackEnemy(BotOwner, goalEnemy, false) == false)
+            return McsBotPlayerData.McsAILeadPlayer?.CanAttackEnemy(BotOwner, goalEnemy, false) != false;
+        }
+
+        public virtual bool ShallRushEnemy(float enemyToLeadSqrDist, EnemyInfo goalEnemy, bool hasTravelTask, float botToEnemySqrDist = float.MaxValue)
+        {
+            if (hasTravelTask || !CanRushEnemy(goalEnemy))
             {
                 return false;
             }
