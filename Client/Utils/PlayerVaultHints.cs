@@ -18,7 +18,7 @@ namespace MiyakoCarryService.Client.Utils
             {
                 var existing = _hints[i].StartPos;
                 existing.y = 0f;
-                if (Vector3.Distance(start, existing) <= 1.5f)
+                if (Mathf.Abs(hint.StartPos.y - _hints[i].StartPos.y) < 0.75f && Vector3.Distance(start, existing) <= 1.5f)
                 {
                     _hints[i] = hint;
                     return;
@@ -42,6 +42,7 @@ namespace MiyakoCarryService.Client.Utils
             foreach (var candidate in _hints)
             {
                 var toStart = candidate.StartPos - anchor;
+                if (Mathf.Abs(toStart.y) > 0.75f) continue;
                 toStart.y = 0f;
                 var distance = toStart.magnitude;
                 if (distance > maxDistance)

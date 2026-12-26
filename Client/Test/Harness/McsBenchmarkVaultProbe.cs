@@ -1,5 +1,7 @@
 using System.Collections.Generic;
 using System.Text;
+using Comfort.Common;
+using MiyakoCarryService.Client.Utils;
 using EFT;
 using MiyakoCarryService.Client.Bots.Navigation;
 using MiyakoCarryService.Client.Enums;
@@ -72,7 +74,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             if (planned)
             {
                 detail = $"已规划跨缺口（{gap?.Type.ToString() ?? "<未知类型>"}，"
-                       + $"落点 {McsBenchmarkLog.FormatVector(targetPos)}）";
+                       + $"落点 {McsBenchmarkLog.FormatVector(gap?.FarPoint ?? targetPos)}）";
                 _traces.Add(new McsNavPlanTrace(Time.time, botOwner.ProfileId.ToString(), true, detail));
                 return;
             }
@@ -144,15 +146,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
 
         /// <summary>
-        /// 解释"为什么这次没规划跨缺口"。**起终点一律取"这条 path 自己的首尾拐点"**。
-        ///
-        /// ⚠️ 为什么不能用单位的当前位置：生产算这条路径时用的是
-        /// `startGroundPos ← predictedPos = BotOwner.Position + Velocity × 2`（`McsBaseLayer.cs:1759`）
-        /// 再投影到地面（`:1770-1771`），目标是投影过的 `targetGroundPos`。
-        /// 拿 `BotOwner.Position` 去解释就会和路径对不上 —— 实测出现过
-        /// "起点 (3.559,-22.077) 与目标 (-1.588,-21.427) 直线 5.19m，却报绕路 3.0m" 这种
-        /// **几何上不可能**的结果，于是闸门 8 的结论（"Mcs 主动选择绕路"）成了假解释。
-        /// 单位实测位置与指令目标只作为参考附在结论后面，便于对照。
+        /// Match NavBridge's start point and keep the requested destination, even on partial paths.
         /// </summary>
         public static string Explain(Vector3 unitPos, Vector3 targetPos, NavMeshPath path)
         {
@@ -164,8 +158,11 @@ namespace MiyakoCarryService.Client.Test.Harness
 
             if (path?.corners != null && path.corners.Length >= 2)
             {
-                startPos = path.corners[0];
-                effectiveTarget = path.corners[path.corners.Length - 1];
+                if ((path.corners[0] - unitPos).sqrMagnitude > 0.25f)
+                {
+                    path = new NavMeshPath();
+                    NavMesh.CalculatePath(unitPos, targetPos, -1, path);
+                }
                 pathNote = $"路径 {PathLength(path.corners):F1}m / {path.corners.Length} 个拐点"
                          + $"（{McsBenchmarkLog.FormatVector(startPos)} → {McsBenchmarkLog.FormatVector(effectiveTarget)}，"
                          + $"status={path.status}）；单位实测位置 {McsBenchmarkLog.FormatVector(unitPos)}，"
@@ -213,12 +210,10 @@ namespace MiyakoCarryService.Client.Test.Harness
                 return $"闸门4✘ 该墙位在翻越黑名单内（60s / 半径 1.5m）—— 墙距 {wallDistance:F1}m";
             }
 
-            // 闸门5：墙正上方 1.35m 处必须无碰撞
-            var column = face + dir * 0.25f;
-            column.y = startPos.y;
-            if (Physics.CheckSphere(column + Vector3.up * 1.35f, 0.1f, LayersMaskController.PlayerStaticCollisionsMask))
+            var height = Singleton<GlobalConfiguration>.Instance.VaultingSettings.MovesSettings.VaultSettings.MoveRestrictions.MaxHeight;
+            if (!NavGapDetector.CanCrossFace(face, dir, startPos.y, height))
             {
-                return $"闸门5✘ 墙上方 1.35m 处被挡（窗台过高 / 上方有遮挡 ⇒ 翻不过去），墙距 {wallDistance:F1}m";
+                return $"闸门5✘ 障碍物正面没有可通过的开口（最大高度 {height:F2}m），墙距 {wallDistance:F1}m";
             }
 
             // 闸门6：墙后 0.4~2.5m 扫出"同层、且在墙后"的落点
@@ -234,13 +229,15 @@ namespace MiyakoCarryService.Client.Test.Harness
                     continue;
                 }
 
-                if (downHit.point.y > startPos.y + 0.2f)
+                if (downHit.point.y > startPos.y + 0.2f || downHit.normal.y < 0.7f)
                 {
                     scanNote.Append($"[{offset:F1}:地面高出 {downHit.point.y - startPos.y:F2}m]");
                     continue;
                 }
 
                 if (NavMesh.SamplePosition(downHit.point, out var farSample, 1.5f, -1)
+                    && Mathf.Abs(farSample.position.y - downHit.point.y) <= 0.25f
+                    && NavGapDetector.CanStand(farSample.position)
                     && Mathf.Abs(farSample.position.y - startPos.y) < 0.6f
                     && Vector3.Dot(farSample.position - face, dir) > 0.3f)
                 {
@@ -259,6 +256,7 @@ namespace MiyakoCarryService.Client.Test.Harness
 
             // 闸门7：站立点（墙前 0.4m）必须可达
             var standQuery = face - dir * 0.4f;
+            standQuery.y = startPos.y;
             if (!NavMesh.SamplePosition(standQuery, out var standSample, 0.75f, -1))
             {
                 return $"闸门7✘ 站立点（墙前 0.4m）不在导航网格上，墙距 {wallDistance:F1}m";
@@ -272,7 +270,9 @@ namespace MiyakoCarryService.Client.Test.Harness
             }
 
             // 闸门8：翻了要"更省"（≥2m）—— 这一段是"主动选择绕路"的唯一合法理由
-            var vaultLength = PathLength(toNearPath.corners) + 2f;
+            if (path == null || !NavGapDetector.ValidVaultRoute(standSample.position, farPoint, targetPos, face, dir, toNearPath, path, false))
+                return "闸门8✘ 起落空间、障碍厚度、后续路径或捷径收益不满足要求";
+            var vaultLength = PathLength(toNearPath.corners) + Mathf.Max(2f, Vector3.Distance(standSample.position, farPoint));
             var drop = farPoint.y - startPos.y;
             if (path == null || path.status != NavMeshPathStatus.PathComplete)
             {

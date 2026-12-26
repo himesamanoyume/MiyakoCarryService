@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Comfort.Common;
 using EFT;
 using EFT.UI.Matchmaker;
+using MiyakoCarryService.Client.Bots.Navigation;
 using MiyakoCarryService.Client.Events;
 using MiyakoCarryService.Client.Extensibility;
 using MiyakoCarryService.Client.Extensions;
@@ -599,6 +600,7 @@ namespace MiyakoCarryService.Client.Mgrs
         {
             base.OnRaidStarted();
             PlayerVaultHints.Clear();
+            NavGapExecutor.ClearRaidState();
             _friendlyFireDebouncer = new Debouncer<MongoID, FriendlyFirePenalty>(
                 this,
                 10f,
@@ -659,6 +661,7 @@ namespace MiyakoCarryService.Client.Mgrs
         {
             base.OnRaidEnded();
             PlayerVaultHints.Clear();
+            NavGapExecutor.ClearRaidState();
             if (_friendlyFireDebouncer != null)
             {
                 _friendlyFireDebouncer.Flush();

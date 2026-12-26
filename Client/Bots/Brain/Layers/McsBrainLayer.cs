@@ -21,7 +21,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             try
             {
                 var time = Time.time;
-                if (McsBotPlayerData != null && (McsBotPlayerData.MoveResetRequested || McsBotPlayerData.HasIntent(Intents.ShouldTeleport)))
+                if (McsBotPlayerData != null && (NavBridge.NeedsReplan || McsBotPlayerData.MoveResetRequested || McsBotPlayerData.HasIntent(Intents.ShouldTeleport)))
                 {
                     McsBotPlayerData.MoveResetRequested = false;
                     McsBotPlayerData.RemoveIntent(Intents.ShouldTeleport);

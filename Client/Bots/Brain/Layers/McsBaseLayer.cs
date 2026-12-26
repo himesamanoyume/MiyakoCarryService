@@ -120,6 +120,14 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public override bool IsCurrentActionEnding()
         {
+            if (NavBridge.NeedsReplan || McsBotPlayerData?.MoveResetRequested == true) return true;
+            if (NavBridge.IsApproaching && McsBotPlayerData != null && (CanShootNow() || IsApproachingThreat()))
+            {
+                NavBridge.Cancel();
+                McsBotPlayerData.MoveResetRequested = true;
+                if (CurrentAction?.Type == typeof(GoToLootTargetLogic)) McsBotPlayerData.FinishLoot(false);
+                return true;
+            }
             if (McsBotPlayerData?.IsTaskRunning != true) UpdateFastOpenDoor();
 
             if (CurrentAction == null)
@@ -129,6 +137,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
             if (CurrentAction.Type != typeof(RunAwayGrenadeLogic) && BotOwner.BewareGrenade.McsShallRunAway())
             {
+                if (NavBridge.IsApproaching) NavBridge.Cancel();
                 if (CurrentAction.Type == typeof(GoToLootTargetLogic)) McsBotPlayerData?.FinishLoot(false);
                 return true;
             }
@@ -805,6 +814,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual void TrySolveStuck()
         {
+            if (NavBridge.IsCrossing || McsBotPlayerData?.IsTaskRunning == true) return;
             if (TryFastOpenNearestDoor())
             {
                 return;
@@ -1015,7 +1025,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 if (_lastTargetPos != position) _nextUpdatePosTime = 0f;
                 if (Vector3.Distance(BotOwner.Position, position) <= 3f)
                 {
-                    if (NavBridge.IsCrossing) NavBridge.Cancel();
+                    if (NavBridge.IsApproaching) NavBridge.Cancel();
                     return true;
                 }
                 if (TryRefreshCommonTarget(position, time))
@@ -1485,7 +1495,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             var vaultingComponent = BotOwner.GetPlayer.VaultingComponent as VaultingComponent;
             vaultingComponent?.Tick();
 
-            if (!VaultAim.TryAlign(BotOwner, vaultingComponent, obstaclePoint - BotOwner.Position))
+            if (!VaultAim.TryAlign(BotOwner, vaultingComponent, obstaclePoint - BotOwner.Position)
+                || vaultingComponent?.VaultingModelDebug?.ObstacleCalculatorModelDebug?.TargetCollider == null)
             {
                 return false;
             }
@@ -1596,7 +1607,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 }
             }
 
-            return found;
+            if (!found || NavGapExecutor.IsVaultBlacklisted(obstaclePoint)) return false;
+            var maxHeight = Singleton<GlobalConfiguration>.Instance.VaultingSettings.MovesSettings.ClimbSettings.MoveRestrictions.MaxHeight;
+            return NavGapDetector.CanCrossFace(obstaclePoint, axis, position.y, maxHeight);
         }
 
         public virtual void UpdateLeadNearMoveTarget(Vector3? leadPos, out float nextUpdateTime)
@@ -1636,7 +1649,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return;
             }
 
-            if (_lastTargetPos.Value.McsSqrDistance(leadPos.Value) < LEAD_POSITION_CHANGE_THRESHOLD * LEAD_POSITION_CHANGE_THRESHOLD)
+            if (_currentMoveTarget.HasValue && _lastTargetPos.Value.McsSqrDistance(leadPos.Value) < LEAD_POSITION_CHANGE_THRESHOLD * LEAD_POSITION_CHANGE_THRESHOLD)
             {
                 nextUpdateTime = 1f;
                 return;
@@ -1797,19 +1810,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 _currentMoveTarget = targetPos;
             }
 
-            var selfVelocity = BotOwner.Velocity;
-            var predictedPos = BotOwner.Position + selfVelocity * 2;
-
-            if (NavMesh.SamplePosition(predictedPos, out var hit, 1f, -1))
-            {
-                predictedPos = hit.position;
-            }
-            else
-            {
-                predictedPos = BotOwner.Position;
-            }
-
-            var startGroundPos = TryProjectToGround(predictedPos);
+            var startGroundPos = BotOwner.Position;
             var targetGroundPos = TryProjectToGround(targetPos.Value);
 
             if (!CanGetPathToRun(startGroundPos, targetGroundPos, McsBotPlayerData, out Vector3[] corners))
@@ -1846,10 +1847,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             var sqrDistanceToTarget = startPos.McsSqrDistance(targetPos);
             var sampleRadius = sqrDistanceToTarget > 50f * 50f ? 5f : 1.5f;
 
-            if (navMeshPath.status is NavMeshPathStatus.PathComplete or NavMeshPathStatus.PathPartial)
+            var pathCorners = navMeshPath.corners;
+            if (pathCorners.Length > 0 && navMeshPath.status is NavMeshPathStatus.PathComplete or NavMeshPathStatus.PathPartial)
             {
                 flag = true;
-                var lastCorner = navMeshPath.corners[navMeshPath.corners.Length - 1];
+                var lastCorner = pathCorners[^1];
                 if ((targetPos - lastCorner).magnitude > Math.Max(2f, sampleRadius))
                 {
                     flag = false;
@@ -1861,7 +1863,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 }
             }
 
-            if (NavBridge.TryPlanStepDown(BotOwner, targetPos, navMeshPath))
+            if (!CanShootNow() && !IsApproachingThreat() && NavBridge.TryPlanStepDown(BotOwner, targetPos, navMeshPath))
             {
                 _currentMoveRetries = 0;
                 _lastCalcCorners = NavBridge.Way;
@@ -1874,7 +1876,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             {
                 navMeshPath = new NavMeshPath();
                 NavMesh.CalculatePath(startPos, betterDest, -1, navMeshPath);
-                if (navMeshPath.status is NavMeshPathStatus.PathComplete or NavMeshPathStatus.PathPartial)
+                if (navMeshPath.status == NavMeshPathStatus.PathComplete && navMeshPath.corners.Length > 0)
                 {
                     flag = true;
                 }

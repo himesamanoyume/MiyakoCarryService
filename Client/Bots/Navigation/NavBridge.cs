@@ -13,6 +13,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private NavGapInfo _gap;
 
         public bool IsCrossing => _executor.IsCrossing;
+        public bool IsApproaching => IsCrossing && !_executor.IsHoppingNow;
+        public bool NeedsReplan => _gap != null && !IsCrossing;
         public Vector3[] Way => _gap?.Way;
 
         public bool TryPlanStepDown(BotOwner botOwner, Vector3 targetPos, NavMeshPath path)
@@ -27,7 +29,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return false;
             }
 
-            if (!NavGapDetector.TryDetectGap(botOwner.Position, targetPos, path, out var gap)
+            var start = botOwner.Position;
+            if (path.corners.Length > 0 && (path.corners[0] - start).sqrMagnitude > 0.25f)
+            {
+                // Compare both options from the same real starting point, not a velocity projection.
+                path = new NavMeshPath();
+                NavMesh.CalculatePath(start, targetPos, -1, path);
+            }
+            if (!NavGapDetector.TryDetectGap(start, targetPos, path, out var gap)
                 || (gap.Type != ENavGapType.StepDown && gap.Type != ENavGapType.StepUp && gap.Type != ENavGapType.Vault))
             {
                 return false;
@@ -54,7 +63,10 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var toTarget = targetPos - edge;
             toTarget.y = 0f;
 
-            return _gap.Type is ENavGapType.StepDown ? (targetPos.y > edge.y - 0.25f || toTarget.magnitude > 20f) : toTarget.magnitude > 20f;
+            var across = _gap.FarPoint - edge;
+            across.y = 0f;
+            return Vector3.Dot(toTarget, across) <= 0f || (_gap.Type == ENavGapType.StepDown && targetPos.y > edge.y - 0.25f)
+                || toTarget.magnitude > 20f;
         }
 
         public void Cancel()

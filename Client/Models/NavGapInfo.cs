@@ -9,6 +9,8 @@ namespace MiyakoCarryService.Client.Models
         public ENavGapType Type;
         public Vector3 NearPoint;
         public Vector3 FarPoint;
+        public Collider Obstacle;
+        public Vector3? ObstacleFace;
         public Vector3[] Way;
     }
 }
