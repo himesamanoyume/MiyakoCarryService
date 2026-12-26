@@ -81,7 +81,58 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 && !Physics.Linecast(nearby + Vector3.up, target + Vector3.up, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
                 complete = TryLeg(start, nearby, out corners);
             if (!complete) return false;
-            return TrapAvoidanceMgr.Current == null || TrapAvoidanceMgr.Current.TryRoute(start, ref corners, corners.Length > 1 ? 1 : 0);
+            var traps = TrapAvoidanceMgr.Current;
+            if (traps == null || traps.TryRoute(start, ref corners, corners.Length > 1 ? 1 : 0)) return true;
+            if (!travel || !traps.HitsWire(start, corners)) return false;
+            var map = owner.GetPlayer.Location;
+            var bypass = Road(map, start, target, true);
+            if (bypass == null) return false;
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                if (TryVia(start, target, bypass, out corners) && traps.TryRoute(start, ref corners, 1)) return true;
+                var other = Road(map, start, target, true, true);
+                if (other == null || other[0] == bypass[0]) break;
+                bypass = other;
+            }
+            return false;
+        }
+
+        internal static Vector3[] Road(string map, Vector3 start, Vector3 end, bool wire, bool alternate = false)
+        {
+            bool Near(Vector3 p, float radius = 5f) => Mathf.Abs(end.y - p.y) <= 1.8f && (p - end).sqrMagnitude <= radius * radius;
+            if (wire) return map switch
+            {
+                "RezervBase" when Near(new(238.746f, -7.064f, -124.282f)) => alternate
+                    ? [new(186.15f, -6.9f, -117.65f), new(232.38f, -7f, -139.74f)]
+                    : [new(224.5f, -6.69f, -166.2f), new(215f, -6.815f, -150f), new(233.5f, -7.06f, -138f)],
+                "RezervBase" when Near(new(215.985f, -6.789f, -202.36f)) => [new(161.1f, -5.21f, -167.76f), new(203.37f, -6.86f, -197.09f)],
+                "RezervBase" when Near(new(40.18f, -6.664f, 76.45f)) => [new(65.55f, -6.86f, 17.75f), new(49.6f, -6.82f, 45.91f)],
+                "bigmap" when Near(new(650.645f, 0.488f, 124.937f)) => [new(587.86f, 8.82f, 141.96f), new(627.59f, 2.68f, 123.66f)],
+                "Interchange" when Near(new(-201.52f, 21.358f, -357.829f)) => [new(122.89f, 21.37f, -298.37f), new(-66.64f, 21.42f, -322.68f)],
+                "Sandbox" or "Sandbox_high" when Near(new(-16.011f, 14.48f, 335.182f)) => alternate && start.z < 205f
+                    ? [new(98.51f, 24.41f, 132.56f), new(98.49f, 24.46f, 155.2f), new(90.09f, 22.76f, 173.67f), new(83.32f, 22.73f, 199.12f),
+                        new(72.02f, 22.77f, 246.59f), new(29.71f, 22.79f, 310.17f), new(14.3f, 22.83f, 328.2f), new(6.07f, 22.78f, 329.44f)]
+                    : [new(18.58f, 22.79f, 323.17f), new(14.3f, 22.83f, 328.2f), new(6.07f, 22.78f, 329.44f)],
+                _ => null
+            };
+            return map switch
+            {
+                "Sandbox" or "Sandbox_high" when start.x is >= 106f and <= 125f && start.y is >= 32.4f and <= 33.3f
+                    && start.z is >= 257f and <= 282f && Near(new(218.225f, 17.992f, -38.507f)) =>
+                    [new(124.79f, 31.4f, 259.35f), new(135.49f, 28.21f, 258.59f), new(126.08f, 23.63f, 265.17f)],
+                "Sandbox" when Near(new(124.91f, 24.391f, 163.513f)) => [new(111.24f, 23.3f, 193.04f), new(106.45f, 22.85f, 184.1f),
+                    new(97.75f, 22.79f, 181.48f), new(93.51f, 22.84f, 166.91f), new(99.5f, 24.41f, 152.75f)],
+                "bigmap" when start.x < 0f && Near(new(309.5f, -2.18f, -174.32f)) =>
+                    [new(-89.9f, -9.85f, -135.02f), new(133.61f, 1.24f, -146.77f), new(306.66f, 1.39f, -177.4f)],
+                "bigmap" when start.z > -100f && Near(new(139.59f, 3.8f, -324.71f)) => [new(14.54f, 1.17f, -98.13f), new(45.49f, 1.18f, -172.9f)],
+                "bigmap" when Near(new(20.944f, -0.578f, 139.606f)) => [new(-2.98f, -4.87f, 117.32f), new(18.45f, -1.06f, 119.14f)],
+                "TarkovStreets" when start.x > 50f && Near(new(-267.04f, -1.535f, 219.48f)) =>
+                    [new(74.46f, 2.68f, 246.25f), new(-109.1f, 2.32f, 217.83f), new(-200.73f, 2.29f, 218.66f)],
+                "TarkovStreets" when start.x > -230f && Near(new(-263.41f, 2.9f, 43.19f)) => [new(-243.97f, 2.25f, 124.54f), new(-258.17f, 2.27f, 104.61f)],
+                "Woods" when start.x < 300f && Near(new(573.986f, -1.749f, -85.26f)) => [new(418.45f, -6.15f, 9.01f)],
+                "RezervBase" when Near(new(-60.883f, -6.822f, 77.927f), 1.5f) => [new(3f, -5.11f, -81.07f), new(-22.81f, -6.83f, 2.73f), new(-54.49f, -6.94f, 63.58f)],
+                _ => null
+            };
         }
 
         private bool TryReconnect(BotOwner owner, Vector3 start, Vector3 target, Vector3[] partial, out Vector3[] corners)
@@ -90,6 +141,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var distance = Vector3.Distance(start, target);
             if (distance < 3f || !NavMesh.SamplePosition(start, out var origin, 0.4f, -1)
                 || !NavMesh.SamplePosition(target, out var end, 0.4f, -1)) return false;
+            var road = Road(owner.GetPlayer.Location, start, target, false);
+            if (road != null && TryVia(start, target, road, out corners)) return true;
             var at = origin.position;
             var legs = new List<Vector3[]>();
             var remaining = distance;
@@ -321,6 +374,18 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return false;
         }
 
+        private static bool TryThreshold(string map, Vector3 start, Vector3 target, out NavGapInfo gap)
+        {
+            gap = null;
+            if (map != "RezervBase") return false;
+            var inside = new Vector3(-63.30f, -6.864f, 75.90f);
+            var outside = new Vector3(-62.413f, -7.048f, 74.322f);
+            static bool InRoom(Vector3 p) => p.x is >= -63.6f and <= -60f && p.y is >= -7.3f and <= -6.4f && p.z is >= 75.85f and <= 78.8f;
+            if (InRoom(start) == InRoom(target) || (start - inside).sqrMagnitude > 144f) return false;
+            return InRoom(start) ? NavGapDetector.TryPassage(start, inside, outside, target, out gap)
+                : NavGapDetector.TryPassage(start, outside, inside, target, out gap);
+        }
+
         private bool TrySpawnExit(BotOwner owner, Vector3 target, out NavGapInfo gap)
         {
             gap = null;
@@ -372,7 +437,10 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 NavMesh.CalculatePath(start, targetPos, -1, path);
             }
             var disconnected = path.status != NavMeshPathStatus.PathComplete || !Connected(path.corners, start, targetPos);
-            if (!(disconnected && TrySpawnExit(botOwner, targetPos, out var gap)) && !NavGapDetector.TryDetectGap(start, targetPos, path, out gap)
+            NavGapInfo gap = null;
+            if (disconnected && !TrySpawnExit(botOwner, targetPos, out gap))
+                TryThreshold(botOwner.GetPlayer.Location, start, targetPos, out gap);
+            if (gap == null && !NavGapDetector.TryDetectGap(start, targetPos, path, out gap)
                 || TrapAvoidanceMgr.Blocked(gap.NearPoint, gap.FarPoint))
             {
                 return false;

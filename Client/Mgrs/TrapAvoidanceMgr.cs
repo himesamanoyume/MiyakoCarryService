@@ -121,6 +121,9 @@ namespace MiyakoCarryService.Client.Mgrs
             return -1;
         }
 
+        internal bool HitsWire(Vector3 start, Vector3[] path) => path.Length > 1
+            && FirstHit(start, path, 1, out var area, out _) >= 0 && area.Wire;
+
         private bool Leg(Vector3 start, Vector3 end, out Vector3[] corners, ref int budget)
         {
             corners = null;
