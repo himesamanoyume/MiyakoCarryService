@@ -15,6 +15,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
         public override void Update(CustomLayer.ActionData data)
         {
+            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
             var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
             if (mcsBotPlayerData == null)
             {
@@ -23,6 +24,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
 
+            if (mcsBotPlayerData.TrainWaitUntil > 0f && !mcsBotPlayerData.BoardingTrain && mcsBotPlayerData.TrainExit != null
+                && mcsBotPlayerData.TargetPos is { } platform && Navigation.NavBridge.Arrived(BotOwner.Position, platform, 2f)) return;
+            if (!mcsBotPlayerData.TargetPos.HasValue) return;
+            if (mcsBotPlayerData.ClearanceStop is { } stop && Navigation.NavBridge.Arrived(BotOwner.Position, stop, 0.65f)) return;
+            if (mcsBotPlayerData.EscortStop is { } waiting && Navigation.NavBridge.Arrived(BotOwner.Position, waiting, 0.6f)) return;
             var leadPlayer = mcsBotPlayerData.LeadPlayer;
             var botToLeaderSqrDistance = BotOwner.Position.McsSqrDistance(leadPlayer.Position);
             var botToTargetSqrDistance = BotOwner.Position.McsSqrDistance(mcsBotPlayerData.TargetPos.Value);
@@ -33,7 +39,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             var botWithin50 = botToLeaderSqrDistance < 50f * 50f;
             var leaderRelativeSpeed = leaderMovementContext.MaxSpeed > 0f ? leaderMovementContext.CharacterMovementSpeed / leaderMovementContext.MaxSpeed : 0f;
 
-            if (!BotOwner.Memory.HaveEnemy && botWithin50 && leaderMovementContext.IsInPronePose)
+            if (mcsBotPlayerData.EscortStop.HasValue || mcsBotPlayerData.ClearanceStop.HasValue
+                || mcsBotPlayerData.EscortZone != null && mcsBotPlayerData.EscortZone.Inside(leadPlayer.Position))
+            {
+                _baseLogic.ChecksWhileMoving(out _);
+                BotOwner.GoToSomePointData.UpdateToGo(false, 1f, 1f);
+            }
+            else if (!BotOwner.Memory.HaveEnemy && botWithin50 && leaderMovementContext.IsInPronePose)
             {
                 _baseLogic.ChecksWhileMoving(out _);
                 BotOwner.BotLight?.TurnOff(false, true);

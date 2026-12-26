@@ -15,6 +15,13 @@ namespace MiyakoCarryService.Client.Test.Harness
         private static bool _isRegistered;
 
         public static IReadOnlyList<McsBenchmarkTestBase> Tests => _tests;
+        internal static bool LiveCombatSelected => _tests.Any(test => test.IsLiveCombat && test.EnabledFirstRound);
+
+        internal static void ClearLiveSelection()
+        {
+            foreach (var test in _tests)
+                if (test.IsLiveCombat) test.EnabledFirstRound = false;
+        }
 
         /// <summary>注册全部内置测试项。幂等。</summary>
         public static void RegisterAll()
@@ -51,6 +58,8 @@ namespace MiyakoCarryService.Client.Test.Harness
             // —— P0：跨缺口（需要人工标定锚点，未标定会明确报"未标定"） ——
             Register(new McsBenchmarkLedgeWalkOffTest());
             Register(new McsBenchmarkVaultClearanceTest());
+            Register(new McsBenchmarkSpawnPassageTest());
+            Register(new McsBenchmarkMapRoutesTest());
             Register(new McsBenchmarkVaultWindowTest());
 
             // —— P0：代理任务（合成任务路线） ——
@@ -74,6 +83,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             //     （R1 判点）/ 护航在新局重新生成并跟随老板。**只勾「转移测试」**（首轮没有过境可断言）。
             Register(new McsBenchmarkTransitDestinationPatchedTest());
             Register(new McsBenchmarkTransitFollowBotPlayersTest());
+            Register(new McsBenchmarkLiveCombatTest());
         }
 
         public static void Register(McsBenchmarkTestBase test)

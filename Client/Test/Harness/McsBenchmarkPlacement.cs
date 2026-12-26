@@ -454,6 +454,8 @@ namespace MiyakoCarryService.Client.Test.Harness
             return player.Position;
         }
 
+        internal static bool IsPlacing { get; private set; }
+
         public static bool TryTeleport(Player player, Vector3 position)
         {
             var botOwner = player?.AIData?.BotOwner;
@@ -466,6 +468,7 @@ namespace MiyakoCarryService.Client.Test.Harness
 
             try
             {
+                IsPlacing = true;
                 var before = GetWorldPosition(player);
 
                 TeleportBot(botOwner, player, position);
@@ -503,6 +506,7 @@ namespace MiyakoCarryService.Client.Test.Harness
                 McsBenchmarkLog.Error($"传送 {player.ProfileId} 失败：{exception}");
                 return false;
             }
+            finally { IsPlacing = false; }
         }
 
         // ============================================================================================
@@ -625,6 +629,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             // 以传送后的**真实落点**为准重建记账。
             // 必须走根 transform：`player.Position` 是骨骼节点、此刻还是旧值（见 GetWorldPosition 的说明）
             var landed = GetWorldPosition(player);
+            if (mcsBotPlayerData != null) mcsBotPlayerData.ActivationPosition = landed;
             mover._lastGoodCastPoint = landed;
             mover._prevSuccessLinkedFrom = landed;
             mover._prevLinkPos = landed;

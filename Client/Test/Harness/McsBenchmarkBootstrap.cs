@@ -153,7 +153,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             // 护航缺弹匣/缺药就会自己跑出去捡，实测能把跟随 / 跨缺口 / 代理类测试全搅乱。
             // 只在基准战局 + 开关打开时生效，产线（含 Debug 构建的普通战局）不受影响。
             McsSubsystemBootstrap.SuppressEmergencyLootNeed = _ =>
-                IsBenchmarkRaid() && McsBenchmarkConfig.SuppressEmergencyLooting;
+                IsBenchmarkRaid() && McsBenchmarkConfig.SuppressEmergencyLooting && !McsBenchmarkEnvironment.LiveCombat;
 
             // 基准战局的老板是**假 AI 老板**，护航的 squad 挂在它名下，
             // `SubtitlesMgr` 按"真玩家 == 老板"判定会把护航认成"对端玩家的"，
@@ -170,10 +170,15 @@ namespace MiyakoCarryService.Client.Test.Harness
             McsSubsystemBootstrap.ResolveLocalLeadPlayer = () =>
                 IsBenchmarkRaid() ? McsBenchmarkEnvironment.ResolveLeadPlayer() : null;
 
-            // 基准会话期间不要拦 bot 的传送：产线那道拦截（正在跨缺口 / 刚跨完缺口 3 秒内 ⇒ 跳过 Teleport）
-            // 会把"放置"整条路掐死 —— 走下沿结束后的 3 秒里，翻窗 / 代理三项 / 固定武器全部被静默拦掉。
-            // 判据用**跨战局**的会话状态，转移后的那一局同样生效；会话结束即返回 false，产线行为不变。
-            McsSubsystemBootstrap.SuppressHopTeleportGuard = () => McsBenchmarkRunState.IsSessionActive;
+            // 只放行测试布置，开始行走后保持生产保护并记录实际落地和传送。
+            McsSubsystemBootstrap.SuppressHopTeleportGuard = () => McsBenchmarkPlacement.IsPlacing;
+            McsSubsystemBootstrap.OnNavLanded = McsBenchmarkObservation.RecordLanding;
+            McsSubsystemBootstrap.OnNavTeleport = McsBenchmarkObservation.RecordTeleport;
+            McsSubsystemBootstrap.OnRouteReview = McsBenchmarkObservation.RecordRoute;
+            McsSubsystemBootstrap.OnRetarget = McsBenchmarkObservation.RecordRetarget;
+            McsSubsystemBootstrap.OnShot = McsBenchmarkObservation.RecordShot;
+            McsSubsystemBootstrap.NormalDamage = player => McsBenchmarkRunState.IsSessionActive && McsBenchmarkEnvironment.LiveCombat
+                && McsBenchmarkEnvironment.IsSpawnedBotPlayer(player.ProfileId);
 
             // 基准要"真的打死一名护航"（验转移的死亡过滤：活的进队列 / 死的记死亡名单、下一局不重生），
             // 以及"给护航造成非致死伤害"（验治疗族分支：`needHeal` 恒 false 时那 12 条出口根本不可达）时，
@@ -245,6 +250,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         /// </summary>
         private static void OnGameWorldEnded(GameWorldEndedEvent gameWorldEndedEvent)
         {
+            McsBenchmarkEnvironment.EndLiveCombat();
             // 战局结束：停采集、退订异常观察器，再清掉假老板标记与行走目标
             McsBenchmarkDiagnostics.EndCapture();
             McsBenchmarkFirstChanceObserver.Detach();

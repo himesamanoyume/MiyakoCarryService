@@ -1,5 +1,9 @@
 using System;
+using EFT;
 using EFT.Interactive;
+using MiyakoCarryService.Client.Bots.Navigation;
+using MiyakoCarryService.Client.Mgrs;
+using MiyakoCarryService.Client.Utils;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -9,6 +13,9 @@ namespace MiyakoCarryService.Client.Datas
     {
         private Door _doorRef;
         public Door Door => _doorRef;
+        private BotOwner _operator;
+        private float _busyUntil;
+        private bool _openedLock;
 
         public DoorData(Door door): base()
         {
@@ -33,26 +40,107 @@ namespace MiyakoCarryService.Client.Datas
         public override void Dispose()
         {
             base.Dispose();
+            Release(_operator);
             _doorRef = null;
+            _operator = null;
         }
 
-        public override Vector3 GetPos()
-        {
-            var center = Door.transform.position;
-            for (int attempt = 0; attempt < 30; attempt++)
-            {
-                var samplePos = new Vector3(
-                    center.x + MyExtensions.Random(-1, 1),
-                    center.y + MyExtensions.Random(-1, 1),
-                    center.z + MyExtensions.Random(-1, 1)
-                );
+        public override Vector3 GetPos() => Door.GetInteractionPosition(Door.transform.position);
 
-                if (NavMesh.SamplePosition(samplePos, out var hit, 1f, -1))
+        internal bool Reserve(BotOwner owner)
+        {
+            if (owner == null) return false;
+            if (_operator != null && _operator.Pointer != owner.Pointer)
+            {
+                if (!_operator.IsDead && Time.time < _busyUntil) return false;
+                Release(_operator);
+            }
+            _operator = owner;
+            _busyUntil = Time.time + 6f;
+            return true;
+        }
+
+        internal void Release(BotOwner owner)
+        {
+            if (_operator?.Pointer != owner?.Pointer) return;
+            if (_openedLock && Door != null && Door.DoorState == EDoorState.Shut) Door.Lock();
+            _openedLock = false;
+            _operator = null;
+        }
+
+        internal void Open(BotOwner owner)
+        {
+            var door = Door;
+            if (owner == null || _operator?.Pointer != owner.Pointer || door == null) return;
+            _openedLock = door.DoorState == EDoorState.Locked;
+            if (_openedLock) door.DoorState = EDoorState.Shut;
+            owner.GetPlayer.StartInteraction(door, new InteractionResult(EInteractionType.Open), new Action(() => { }));
+        }
+
+        internal static bool SameSide(Vector3 at, Vector3 stance, Vector3 handle)
+        {
+            var normal = stance - handle;
+            normal.y = 0f;
+            return Vector3.Dot(at - handle, normal) > 0f;
+        }
+
+        internal bool TryApproach(BotOwner owner, out Vector3 point, Vector3? previous = null)
+        {
+            point = default;
+            var door = Door;
+            if (door == null || !door.isActiveAndEnabled || !door.Operatable || door.DoorState is not (EDoorState.Locked or EDoorState.Shut)) return false;
+            var start = owner.Position;
+            var at = start;
+            at.y = door.transform.position.y;
+            var first = door.GetInteractionPosition(at);
+            var handle = door.GetViewDirection(at);
+            var second = door.GetInteractionPosition(handle + (handle - first) * 2f);
+            var best = float.MaxValue;
+            foreach (var side in new[] { first, second })
+            {
+                var cellars = owner.GetPlayer.Location == "factory4_day" && door.Id == "door_Factory_Rework_Basement_00006"
+                    && (side - new Vector3(66.02f, -1.607f, -28.471f)).sqrMagnitude <= 0.25f;
+                var stance = cellars ? new Vector3(66.02f, -2.61f, -28.47f) : side;
+                if (!cellars && door.LockHandle != null) stance.y = handle.y - 1f;
+                var tangent = Vector3.Cross(Vector3.up, side - handle).normalized;
+                for (var i = 0; i < 3; i++)
                 {
-                    return hit.position;
+                    var probe = stance + tangent * (i == 0 ? 0f : i == 1 ? 0.2f : -0.2f);
+                    if (!Physics.Raycast(probe + Vector3.up * 0.85f, Vector3.down, out var floor, 2.2f,
+                        LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore) || floor.normal.y < 0.75f
+                        || !NavMesh.SamplePosition(floor.point, out var hit, 0.25f, -1)) continue;
+                    var pos = hit.position;
+                    if (cellars && (pos.x > 66.15f || !NavBridge.Arrived(probe, pos, 0.25f)) || !SameSide(pos, side, handle)
+                        || !NavGapDetector.CanStand(pos) || TrapAvoidanceMgr.Blocked(pos, pos, owner) || !CanReachHandle(pos)) continue;
+                    Vector3[] path = [start];
+                    if (!NavBridge.Arrived(start, pos, 0.25f) && !NavBridge.TryLeg(start, pos, out path)) continue;
+                    if (TrapAvoidanceMgr.Current != null && (!TrapAvoidanceMgr.Current.TryRoute(owner, start, ref path, 1) || path.Length > 1 && !TrapAvoidanceMgr.Current.ClearDetour(owner, path))) continue;
+                    var length = NavGapDetector.PathLength(path);
+                    if (previous.HasValue && NavBridge.Arrived(previous.Value, pos, 0.15f)) length += 5f;
+                    if (!SameSide(start, side, handle)) length += 2f;
+                    if (length >= best || !SameSide(path[^1], side, handle)) continue;
+                    var crosses = false;
+                    for (var j = 1; j < path.Length; j++)
+                    {
+                        if (Physics.Linecast(path[j - 1] + Vector3.up, path[j] + Vector3.up, out var wall,
+                            LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore) && wall.collider.GetComponentInParent<Door>() == door)
+                        { crosses = true; break; }
+                    }
+                    if (crosses) continue;
+                    best = length;
+                    point = pos;
                 }
             }
-            return center;
+            return best < float.MaxValue;
+        }
+
+        internal bool CanReachHandle(Vector3 at)
+        {
+            var door = Door;
+            var handle = door.GetViewDirection(at);
+            return NavBridge.Arrived(at, door.GetInteractionPosition(at), 0.5f) && (at - handle).sqrMagnitude <= 6.25f
+                && (!Physics.Linecast(at + Vector3.up, handle, out var wall, LayersMaskController.PlayerStaticCollisionsMask,
+                    QueryTriggerInteraction.Ignore) || wall.collider.GetComponentInParent<Door>() == door);
         }
 
         public override string Id() => Door.Id;

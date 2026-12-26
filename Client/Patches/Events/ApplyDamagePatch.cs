@@ -45,7 +45,7 @@ namespace MiyakoCarryService.Client.Patches.Events
             // 基准测试要"真的打死一名护航"（验转移的死亡过滤）时，会临时把这个中性接缝置真 ——
             // 否则下面两道闸门会把伤害改成 0 / 留 1 滴血，测试永远杀不掉人。产线不设 ⇒ 行为不变。
             var suppressGuard = McsSubsystemBootstrap.SuppressMcsBotPlayerDamageGuard;
-            if (suppressGuard != null && suppressGuard())
+            if (suppressGuard != null && suppressGuard() || McsSubsystemBootstrap.NormalDamage?.Invoke(player) == true)
             {
                 return;
             }

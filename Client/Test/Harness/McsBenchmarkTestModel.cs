@@ -59,6 +59,7 @@ namespace MiyakoCarryService.Client.Test.Harness
     {
         /// <summary>稳定标识，写进报告、也是跨次对比的键。形如 `Setup.FollowsLeadPlayer`。</summary>
         public abstract string Id { get; }
+        internal bool IsLiveCombat => Id == "Combat.LiveDamage";
 
         /// <summary>配置管理器里显示的名字。</summary>
         public abstract string Title { get; }
@@ -75,6 +76,12 @@ namespace MiyakoCarryService.Client.Test.Harness
         /// <summary>本测试项在给定相位下是否需要执行。</summary>
         public bool IsEnabledIn(EMcsBenchmarkPhase phase)
         {
+            if (IsLiveCombat) return EnabledFirstRound && phase == EMcsBenchmarkPhase.FirstRound;
+            if (McsBenchmarkTestRegistry.LiveCombatSelected) return false;
+            var map = McsBenchmarkRaidDriver.BenchmarkLocationId;
+            if (Id == "Nav.SpawnPassage" && map is not ("factory4_day" or "factory4_night" or "TarkovStreets")) return false;
+            if (map != "RezervBase" && (Id is not ("Nav.SpawnPassage" or "Nav.VaultClearance" or "Nav.MapRoutes")
+                || phase == EMcsBenchmarkPhase.Transfer)) return false;
             if ((phase & EMcsBenchmarkPhase.Transfer) != 0)
             {
                 return EnabledTransfer;

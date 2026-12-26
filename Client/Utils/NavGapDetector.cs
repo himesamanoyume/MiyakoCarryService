@@ -3,6 +3,7 @@ using EFT;
 using MiyakoCarryService.Client.Bots.Navigation;
 using MiyakoCarryService.Client.Enums;
 using MiyakoCarryService.Client.Models;
+using MiyakoCarryService.Client.Mgrs;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -91,9 +92,9 @@ namespace MiyakoCarryService.Client.Utils
             return PathLength(original.corners) - cost >= 2f;
         }
 
-        public static bool TryDetectGap(Vector3 startPos, Vector3 targetPos, NavMeshPath path, out NavGapInfo gap)
+        public static bool TryDetectGap(Vector3 startPos, Vector3 targetPos, NavMeshPath path, out NavGapInfo gap, BotOwner owner = null)
         {
-            if (TryDetectPlayerHint(startPos, targetPos, path, out gap))
+            if (TryDetectPlayerHint(owner, startPos, targetPos, path, out gap))
             {
                 return true;
             }
@@ -110,7 +111,8 @@ namespace MiyakoCarryService.Client.Utils
 
             if (path.status == NavMeshPathStatus.PathPartial)
             {
-                return TryDetectStepDownOnPartial(targetPos, path, out gap);
+                return TryBridge(owner, startPos, targetPos, path.corners, out gap)
+                    || TryDetectStepDownOnPartial(targetPos, path, out gap);
             }
 
             if (path.status is NavMeshPathStatus.PathInvalid or NavMeshPathStatus.PathComplete)
@@ -122,7 +124,189 @@ namespace MiyakoCarryService.Client.Utils
             return false;
         }
 
-        private static bool TryDetectPlayerHint(Vector3 startPos, Vector3 targetPos, NavMeshPath path, out NavGapInfo gap)
+        private static readonly (Vector3 Pos, ENavPassage Passage)[] SpawnPoints =
+        [
+            (new(-2.814f, -2.598f, 18.476f), ENavPassage.Cistern), (new(-4.302f, -2.598f, 14.318f), ENavPassage.Cistern),
+            (new(-6.689f, -2.598f, 17.303f), ENavPassage.Cistern), (new(-6.471f, -2.598f, 15.79f), ENavPassage.Cistern),
+            (new(-5.58f, -2.598f, 14.757f), ENavPassage.Cistern), (new(12.63f, 1.797f, 60.15f), ENavPassage.Office),
+            (new(10.23f, 1.14f, 58.76f), ENavPassage.Office), (new(12.56f, 1.21f, 52.73f), ENavPassage.Office),
+            (new(14.018f, 1.19f, 58.119f), ENavPassage.Office), (new(13.76f, 1.1f, 54.64f), ENavPassage.Office),
+            (new(274.053f, 4.782f, 518.326f), ENavPassage.Bedroom), (new(273.202f, 4.781f, 516.697f), ENavPassage.Bedroom),
+            (new(274.738f, 4.782f, 517.334f), ENavPassage.Bedroom), (new(275.417f, 4.782f, 516.126f), ENavPassage.Bedroom),
+            (new(272.043f, 4.773f, 516.173f), ENavPassage.Bedroom)
+        ];
+
+        internal static ENavPassage SpawnAt(string map, Vector3 pos)
+        {
+            if (map is not ("factory4_day" or "factory4_night" or "TarkovStreets")) return ENavPassage.None;
+            foreach (var point in SpawnPoints)
+                if ((map == "TarkovStreets") == (point.Passage == ENavPassage.Bedroom)
+                    && (point.Pos - pos).sqrMagnitude <= 0.49f) return point.Passage;
+            return ENavPassage.None;
+        }
+
+        internal static bool Inside(ENavPassage passage, Vector3 p) => passage switch
+        {
+            ENavPassage.Cistern => p.x is > -7.6f and < -0.35f && p.y is > -3.15f and < -2f && p.z is > 13f and < 20f,
+            ENavPassage.Office or ENavPassage.Crate => p.x is > 7.5f and < 34.5f && p.z is > 44.9f and < 67.5f
+                && (p.y is > 0.7f and < 2f || p.y is > 3.7f and < 5.5f && p.z > 48.25f),
+            ENavPassage.Bedroom => p.x is > 268f and < 277f && p.z is > 507f and < 521f && p.y is > 4.35f and < 6f,
+            _ => false
+        };
+
+        internal static bool Beyond(ENavPassage passage, Vector3 p) => passage switch
+        {
+            ENavPassage.Cistern => p.x > -0.35f && p.y is > -3.1f and < -2f && p.z is > 14.7f and < 16.6f,
+            ENavPassage.Office => p.x is > 13.7f and < 15.7f && p.z < 43.95f && p.y is > 0.7f and < 1.8f,
+            ENavPassage.OfficeEntry => p.x is > 13.5f and < 15.6f && p.z > 45.2f && p.y is > 0.7f and < 1.8f,
+            ENavPassage.Crate => p.x is > 11.2f and < 13.6f && p.z < 48.25f && p.y is > 4.2f and < 5.25f,
+            ENavPassage.Bedroom => p.x > 275.4f && p.y is > 3.1f and < 4.2f && p.z is > 507f and < 510f,
+            _ => false
+        };
+
+        internal static bool TryExit(BotOwner owner, ENavPassage passage, Vector3 start, Vector3 target, out NavGapInfo gap)
+        {
+            gap = null;
+            (Vector3 near, Vector3 far) = passage switch
+            {
+                ENavPassage.Cistern => (new Vector3(-3.35f, -2.61f, 15.94f), new Vector3(0.3f, -2.66f, 15.69f)),
+                ENavPassage.Office => (new Vector3(14.23f, 1.17f, 45.85f), new Vector3(14.5f, 1.25f, 42.5f)),
+                ENavPassage.OfficeEntry => (new Vector3(14.5f, 1.25f, 42.5f), new Vector3(14.23f, 1.17f, 45.85f)),
+                ENavPassage.Crate => (new Vector3(11.08f, 4.08f, 50.91f), new Vector3(12f, 4.54f, 46.8f)),
+                ENavPassage.Bedroom => (new Vector3(271.2208f, 4.8005f, 511.8036f), new Vector3(277.176f, 3.681f, 508.704f)),
+                _ => (Vector3.zero, Vector3.zero)
+            };
+            if (passage == ENavPassage.None || IsBlocked(owner, near, far) || !Supported(near, out near) || !Supported(far, out far)
+                || !NavMesh.SamplePosition(near, out var entry, 0.38f, -1) || !NavMesh.SamplePosition(far, out var exit, 0.45f, -1)
+                || !CanStand(exit.position) || !Beyond(passage, exit.position)) return false;
+            Vector3[] approach = [start];
+            if (!NavBridge.Arrived(start, entry.position, 0.32f) && !NavBridge.TryLeg(start, entry.position, out approach)) return false;
+            if (!NavBridge.Arrived(exit.position, target, 0.65f) && !NavBridge.TryLeg(exit.position, target, out _)) return false;
+            if (TrapAvoidanceMgr.Current != null && !TrapAvoidanceMgr.Current.TryRoute(owner, start, ref approach, 1)) return false;
+            var result = new NavGapInfo { Passage = passage, Type = ENavGapType.Crouch, NearPoint = entry.position,
+                FarPoint = exit.position, Way = BuildWay(approach, exit.position) };
+            if (passage == ENavPassage.Cistern)
+            {
+                var bend = new Vector3(-2.7f, -2.61f, 15.94f);
+                var lip = new Vector3(-1.45f, -2.61f, 15.69f);
+                if (!Corridor(near, bend, 1.25f, owner) || !Corridor(bend, lip, 1.25f, owner) || !Corridor(lip, far, 1.25f, owner)) return false;
+            }
+            else if (passage == ENavPassage.Bedroom)
+            {
+                if (!Supported(Bed, out _) || !Supported(Sill, out _) || IsBlocked(owner, near, Bed) || IsBlocked(owner, Bed, Sill)
+                    || IsBlocked(owner, Sill, far) || !HasOpening(Bed, Sill, 0.5f)) return false;
+                result.Type = ENavGapType.StepUp;
+            }
+            else
+            {
+                var crate = passage == ENavPassage.Crate;
+                var delta = (crate ? Crate : far) - near;
+                delta.y = 0f;
+                var mask = LayersMaskController.PlayerStaticCollisionsMask;
+                if (!Physics.Raycast(near + Vector3.up * 0.65f, delta.normalized, out var face, delta.magnitude, mask, QueryTriggerInteraction.Ignore)
+                    || face.collider.GetComponentInParent<EFT.Interactive.Door>() != null || !HasOpening(near, near + delta, 1.2f)) return false;
+                if (crate)
+                {
+                    if (!Supported(Crate, out _) || !Supported(Window, out _) || IsBlocked(owner, near, Crate) || IsBlocked(owner, Window, far)) return false;
+                }
+                else
+                {
+                    if (face.point.z is < 43.4f or > 45.25f || Physics.SphereCast(near + Vector3.up * 1.55f, 0.12f,
+                        delta.normalized, out _, delta.magnitude, mask, QueryTriggerInteraction.Ignore)) return false;
+                    var strip = new Vector3(14.36f, 1.992f, 44.56f);
+                    if (Supported(strip, out var top) && (strip - top).sqrMagnitude <= 0.0025f
+                        && Physics.Raycast(strip + Vector3.up * 0.2f, Vector3.down, out var sill, 0.3f, mask, QueryTriggerInteraction.Ignore)
+                        && (sill.point - strip).sqrMagnitude <= 0.0025f && sill.normal.y >= 0.75f
+                        && sill.collider.GetComponentInParent<EFT.Interactive.Door>() == null) result.Sill = sill.collider;
+                }
+                result.Obstacle = face.collider;
+                result.ObstacleFace = face.point;
+                result.Type = crate ? ENavGapType.StepUp : ENavGapType.Vault;
+            }
+            gap = result;
+            return true;
+        }
+
+        internal static readonly Vector3 Crate = new(12.05f, 5.18f, 49.68f);
+        internal static readonly Vector3 Window = new(12.35f, 5.18f, 49.55f);
+        internal static readonly Vector3 Bed = new(272.602f, 5.62f, 509.696f);
+        internal static readonly Vector3 Sill = new(272.8385f, 5.3228f, 508.1544f);
+        private static bool IsBlocked(BotOwner owner, Vector3 near, Vector3 far) => NavGapExecutor.IsVaultBlacklisted(near) || TrapAvoidanceMgr.Blocked(near, far, owner);
+
+        internal static bool Supported(Vector3 point, out Vector3 floor)
+        {
+            floor = default;
+            if (!Physics.Raycast(point + Vector3.up * 0.38f, Vector3.down, out var hit, 0.78f,
+                LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)
+                || hit.normal.y < 0.75f || hit.collider.GetComponentInParent<EFT.Interactive.Door>() != null) return false;
+            floor = hit.point;
+            return true;
+        }
+
+        internal static bool Corridor(Vector3 from, Vector3 to, float height, BotOwner owner = null)
+        {
+            const float radius = 0.24f;
+            var mask = LayersMaskController.PlayerStaticCollisionsMask;
+            var steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(from, to) / 0.25f));
+            if (steps > 24 || TrapAvoidanceMgr.Blocked(from, to, owner)) return false;
+            var last = from;
+            for (var i = 0; i <= steps; i++)
+            {
+                if (!Supported(Vector3.Lerp(from, to, (float)i / steps), out var floor) || Mathf.Abs(floor.y - last.y) > 0.3f) return false;
+                var bottom = floor + Vector3.up * (radius + 0.09f);
+                var top = floor + Vector3.up * (height - radius);
+                var delta = last - floor;
+                if (Physics.CheckCapsule(bottom, top, radius, mask, QueryTriggerInteraction.Ignore)
+                    || (i > 0 && Physics.CapsuleCast(bottom, top, radius, delta.normalized, delta.magnitude, mask, QueryTriggerInteraction.Ignore))) return false;
+                last = floor;
+            }
+            return Mathf.Abs(last.y - to.y) <= 0.3f;
+        }
+
+        internal static bool BridgeSpan(Vector3 near, Vector3 far)
+        {
+            var delta = far - near;
+            return Mathf.Abs(delta.y) <= 0.5f && delta.x * delta.x + delta.z * delta.z is >= 0.01f and <= 6.25f;
+        }
+
+        internal static bool HasPassageAhead(BotOwner owner, Vector3 start, Vector3 edge, Vector3 target)
+        {
+            var reverse = new NavMeshPath();
+            if (!NavMesh.CalculatePath(target, start, -1, reverse) || reverse.status != NavMeshPathStatus.PathPartial
+                || reverse.corners is not { Length: > 0 } corners) return false;
+            var far = corners[^1];
+            return BridgeSpan(edge, far) && Vector3.Dot(far - edge, target - edge) > 0f && CanStand(far)
+                && Corridor(edge, far, 0.7f, owner) && (NavBridge.Arrived(far, target, 0.4f) || NavBridge.TryLeg(far, target, out _));
+        }
+
+        private static bool TryBridge(BotOwner owner, Vector3 start, Vector3 target, Vector3[] approach, out NavGapInfo gap)
+        {
+            gap = null;
+            if (approach.Length == 0 || (approach[0] - start).sqrMagnitude > 0.16f) return false;
+            var near = approach[^1];
+            var reverse = new NavMeshPath();
+            if ((start - near).sqrMagnitude > 144f || !NavMesh.CalculatePath(target, start, -1, reverse)
+                || reverse.status != NavMeshPathStatus.PathPartial || reverse.corners.Length == 0) return false;
+            return TryPassage(owner, start, near, reverse.corners[^1], target, out gap);
+        }
+
+        internal static bool TryPassage(BotOwner owner, Vector3 start, Vector3 near, Vector3 far, Vector3 target, out NavGapInfo gap)
+        {
+            gap = null;
+            if (!BridgeSpan(near, far) || NavGapExecutor.IsVaultBlacklisted(near) || !CanStand(far)
+                || Vector3.Dot(far - near, target - near) <= 0f) return false;
+            Vector3[] approach = [start];
+            if (!NavBridge.Arrived(start, near, 0.28f) && !NavBridge.TryLeg(start, near, out approach)) return false;
+            if (!NavBridge.Arrived(far, target, 0.4f) && !NavBridge.TryLeg(far, target, out _)) return false;
+            var type = Corridor(near, far, 1.75f, owner) ? ENavGapType.Bridge
+                : Corridor(near, far, 1.25f, owner) ? ENavGapType.Crouch
+                : Corridor(near, far, 0.7f, owner) ? ENavGapType.Crawl : ENavGapType.None;
+            if (type == ENavGapType.None) return false;
+            gap = new NavGapInfo { Type = type, NearPoint = near, FarPoint = far, Way = BuildWay(approach, far) };
+            return true;
+        }
+
+        private static bool TryDetectPlayerHint(BotOwner owner, Vector3 startPos, Vector3 targetPos, NavMeshPath path, out NavGapInfo gap)
         {
             gap = null;
             var toTarget = targetPos - startPos;
@@ -134,7 +318,7 @@ namespace MiyakoCarryService.Client.Utils
             }
 
             var dir = toTarget / targetDistance;
-            if (!PlayerVaultHints.TryFind(startPos, dir, out var hint, 10f))
+            if (!PlayerVaultHints.TryFind(startPos, dir, out var hint, 10f, path.status != NavMeshPathStatus.PathComplete))
             {
                 return false;
             }
@@ -154,6 +338,8 @@ namespace MiyakoCarryService.Client.Utils
                 return false;
             }
 
+            if (hint.Type is ENavGapType.Crawl or ENavGapType.Crouch or ENavGapType.Bridge)
+                return TryPassage(owner, startPos, nearSample.position, farSample.position, targetPos, out gap);
             var toNearPath = new NavMeshPath();
             if (!NavMesh.CalculatePath(startPos, nearSample.position, -1, toNearPath) || toNearPath.status != NavMeshPathStatus.PathComplete)
             {

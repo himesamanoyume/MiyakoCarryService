@@ -3,6 +3,8 @@ using EFT.Interactive;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
+using UnityEngine.AI;
+using MiyakoCarryService.Client.Mgrs;
 using Comfort.Common;
 
 namespace MiyakoCarryService.Client.Datas
@@ -29,13 +31,85 @@ namespace MiyakoCarryService.Client.Datas
             _ => false
         };
 
+        internal static Vector3? ExitFloor(string map, string name, Vector3 center)
+        {
+            bool At(Vector3 point) => (point - center).sqrMagnitude <= 0.25f;
+            return (map, name) switch
+            {
+                ("Lighthouse", "Coastal_South_Road") when At(new(-295.8f, 11.86f, 420.6f)) => new(-282.1f, 6.02f, 422.2f),
+                ("Woods", "Outskirts") when At(new(349.036f, -9.149f, 358.58f)) => new(334.73f, -10.24f, 337.78f),
+                ("factory4_day", "Gate_o") when At(new(23.764f, 1.362f, 68.938f)) => new(21.26f, 1.135f, 64.985f),
+                ("factory4_day", "Cellars") when At(new(73.894f, -3.288f, -29.082f)) => new(73.904f, -4.415f, -28.832f),
+                ("RezervBase", "EXFIL_vent") when At(new(40.18f, -5.12f, 76.45f)) => new(40.18f, -6.664f, 76.45f),
+                ("RezervBase", "EXFIL_Bunker") when At(new(61.92f, -5.257f, -190.542f)) => new(62.1f, -6.914f, -189.6f),
+                _ => null
+            };
+        }
+
+        internal static bool FloorInBox(BoxCollider box, Vector3 point, out Vector3 result)
+        {
+            result = default;
+            if (box == null || !box.enabled || !box.gameObject.activeInHierarchy || !NavGapDetector.Supported(point, out var floor)
+                || !NavMesh.SamplePosition(floor, out var sample, 0.35f, -1) || !NavGapDetector.CanStand(sample.position)
+                || TrapAvoidanceMgr.Blocked(sample.position, sample.position)) return false;
+            result = sample.position;
+            var body = result + Vector3.up * 0.75f;
+            return (box.ClosestPoint(body) - body).sqrMagnitude < 0.0001f;
+        }
+
+        internal static bool Boarding(ExfiltrationPoint point) => point != null && point.Settings.Name == "EXFIL_Train"
+            && point.Status == EExfiltrationStatus.AwaitsManualActivation && point.Settings.ExfiltrationType == EExfiltrationType.SharedTimer
+            && point.Requirements is [var requirement] && requirement?.TryCast<TrainRequirement>() is { } train && train.Locomotive != null
+            && train.Locomotive.TravelState.Value == EFT.MovingPlatforms.Locomotive.ETravelState.Arrived;
+
+        internal static bool Platform(string map, Vector3 center, out Vector3 platform)
+        {
+            platform = default;
+            if (map == "RezervBase" && (center - new Vector3(140.83f, -3.92f, -146.247f)).sqrMagnitude < 0.25f)
+                platform = new(140.21f, -5.16f, -163.14f);
+            else if (map == "Lighthouse" && (center - new Vector3(6.27f, 13.344f, -869.48f)).sqrMagnitude < 0.25f)
+                platform = new(19.28f, 12.05f, -858.49f);
+            else return false;
+            return true;
+        }
+
+        internal static bool TrainFloor(ExfiltrationPoint point, BoxCollider box, Vector3 at, out Vector3 result)
+        {
+            result = default;
+            if (!Boarding(point) || box == null || !box.enabled) return false;
+            var bounds = box.bounds;
+            var axis = bounds.size.x > bounds.size.z ? Vector3.right : Vector3.forward;
+            var across = Vector3.Cross(Vector3.up, axis);
+            var half = Mathf.Max(bounds.extents.x, bounds.extents.z);
+            var side = Mathf.Sign(Vector3.Dot(at - bounds.center, across)) * Mathf.Max(0f, Mathf.Min(bounds.extents.x, bounds.extents.z) - 0.7f);
+            for (var i = 0; i < 11; i++)
+            for (var j = 0; j < 3; j++)
+            {
+                var probe = bounds.center + axis * ((i + 1) / 2 * (i % 2 == 0 ? 1 : -1) * half * 0.18f) + across * (side * (1 - j));
+                if (Physics.Raycast(probe, Vector3.down, out var hit, bounds.extents.y + 0.4f, LayersMaskController.PlayerStaticCollisionsMask,
+                    QueryTriggerInteraction.Ignore) && hit.normal.y >= 0.75f && FloorInBox(box, hit.point, out result)
+                    && (Bots.Navigation.NavBridge.Arrived(at, result, 0.4f) || Bots.Navigation.NavBridge.TryLeg(at, result, out _))) return true;
+            }
+            return false;
+        }
+
         public override Vector3 GetPos()
         {
+            var point = ExfiltrationPoint;
+            var map = Singleton<EFT.GameWorld>.Instance?.MainPlayer?.Location;
+            if (point != null && point.GetComponent<BoxCollider>() is { } box
+                && ExitFloor(map, point.Settings.Name, box.bounds.center) is Vector3 floor && FloorInBox(box, floor, out var result)) return result;
+            if (point != null && point.Settings.Name == "EXFIL_Train" && point.GetComponent<BoxCollider>() is { } train
+                && Platform(map, train.bounds.center, out var platform) && NavGapDetector.Supported(platform, out var ground)
+                && NavMesh.SamplePosition(ground, out var sample, 0.35f, -1) && NavGapDetector.CanStand(sample.position)
+                && !TrapAvoidanceMgr.Blocked(sample.position, sample.position)) return sample.position;
             var aiExfiltrationPoint = FindAiExfiltrationPoint();
             if (aiExfiltrationPoint != null)
             {
-                return aiExfiltrationPoint.Position;
+                if (TryFloor(null, aiExfiltrationPoint.Position, out var floorPoint)) return floorPoint;
             }
+            if (point != null && TrapAvoidanceMgr.FlareExit(map, point.Settings.Name) && point.GetComponent<BoxCollider>() is { } signal)
+                return signal.bounds.center;
             return base.GetPos();
         }
 

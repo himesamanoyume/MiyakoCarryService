@@ -14,8 +14,13 @@ namespace MiyakoCarryService.Client.Datas
         public DamageTriggerData(DamageTrigger damageTrigger) : base()
         {
             _damageTriggerRef = damageTrigger;
-            _colliders = damageTrigger.GetComponentsInChildren<Collider>().ToList();
-            InitObstacle();
+            _colliders = damageTrigger.GetComponentsInChildren<Collider>(true).ToList();
+
+        }
+
+        internal void RefreshShapes()
+        {
+            if (DamageTrigger != null) _colliders = DamageTrigger.GetComponentsInChildren<Collider>(true).ToList();
         }
 
         public override string GetActionName()

@@ -22,12 +22,9 @@ namespace MiyakoCarryService.Client.Patches.Bots
         [PatchPostfix]
         public static void Postfix(Player __instance, IWeapon weapon, Vector3 force)
         {
-            if (__instance == null || !__instance.HealthController.IsAlive)
-            {
-                return;
-            }
-
-            if (__instance.IsAI)
+            if (__instance != null && __instance.IsAI && __instance.AIData?.BotOwner is { } shooter)
+                Extensibility.McsSubsystemBootstrap.OnShot?.Invoke(shooter);
+            if (__instance == null || !__instance.HealthController.IsAlive || __instance.IsAI)
             {
                 return;
             }

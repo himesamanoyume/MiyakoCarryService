@@ -1,6 +1,7 @@
 using System.Reflection;
 using EFT;
 using EFT.HealthSystem;
+using EFT.Ballistics;
 using HarmonyLib;
 using SPT.Reflection.Patching;
 
@@ -32,6 +33,16 @@ namespace MiyakoCarryService.Client.Test.Harness.Patches
         private static void Prefix(Player ___Player, ref float damage)
         {
             damage = McsBenchmarkEnemyHealthLock.ClampDamage(___Player, damage);
+        }
+
+        // 4.1 ApplyDamage 的返回值是结算前后的总生命差，忽略被原生规则抵消的攻击。
+        [PatchPostfix]
+        private static void Postfix(Player ___Player, DamageInfo damageInfo, float __result)
+        {
+            if (McsBenchmarkEnvironment.LiveCombat && __result > 0f && ___Player != null
+                && McsBenchmarkEnvironment.IsSpawnedBotPlayer(___Player.ProfileId)
+                && damageInfo.Player?.iPlayer is { } attacker && McsBenchmarkEnvironment.IsSpawnedEnemy(attacker.ProfileId))
+                McsBenchmarkObservation.LiveDamage += __result;
         }
     }
 }

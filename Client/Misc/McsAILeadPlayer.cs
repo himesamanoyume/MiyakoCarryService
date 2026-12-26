@@ -49,6 +49,7 @@ namespace MiyakoCarryService.Client.Misc
             }
         }
         public Player McsLeadPlayer;
+        internal readonly Vector3 SpawnPosition;
         public GamePlayerOwner GamePlayerOwner => McsLeadPlayer.GetGamePlayerOwner();
 
         public McsAILeadPlayer(IntPtr pointer) : base(pointer)
@@ -61,6 +62,7 @@ namespace MiyakoCarryService.Client.Misc
             ClassInjector.DerivedConstructorBody(this);
             ClassInjector.InvokeBaseConstructor<AIBossPlayer>(this, player);
             McsLeadPlayer = player;
+            SpawnPosition = player.Position;
         }
 
         public Vector3 ClearAreaCacheCenter;

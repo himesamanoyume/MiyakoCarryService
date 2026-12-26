@@ -1,121 +1,109 @@
-
-using System;
 using System.Collections.Generic;
 using UnityEngine;
-using UnityEngine.AI;
 
 namespace MiyakoCarryService.Client.Datas
 {
     public abstract class ObstacleData : TriggerData
     {
-        protected Dictionary<IntPtr, NavMeshObstacle> _obstacles = new();
         public bool IsActiveObstacle { get; private set; } = true;
-        public bool IsCarvingApplied { get; private set; } = false;
+        public void SetObstacle(bool active) => IsActiveObstacle = active;
 
-        public void InitObstacle()
+        // 保留原障碍盒的局部尺寸和朝向，只进行只读几何运算。
+        internal readonly struct Area
         {
-            foreach (var collider in _colliders)
+            private readonly Matrix4x4 _inverse;
+            private readonly Vector3 _half, _x, _y, _z, _extent;
+            internal readonly Vector3 Center;
+            internal readonly bool Wire;
+            internal readonly EFT.Interactive.SniperFiringZone Sniper;
+
+            internal Area(Matrix4x4 matrix, Vector3 center, Vector3 size, bool wire, EFT.Interactive.SniperFiringZone sniper = null)
             {
-                collider.TryGetComponent<NavMeshObstacle>(out var obstacle);
-                if (obstacle == null)
-                {
-                    obstacle = collider.gameObject.AddComponent<NavMeshObstacle>();
-                }
-                obstacle.enabled = true;
-                obstacle.carving = false;
-                obstacle.carveOnlyStationary = true;
-                obstacle.shape = NavMeshObstacleShape.Box;
-                var xPadding = 0.6f;
-                var yPadding = 0.1f;
-                var zPadding = 0.1f;
-
-                var boxCollider = collider.TryCast<BoxCollider>();
-                if (boxCollider != null)
-                {
-                    obstacle.center = boxCollider.center;
-                    obstacle.size = new Vector3(boxCollider.size.x + xPadding, boxCollider.size.y + yPadding, boxCollider.size.z + zPadding);
-                }
-                else
-                {
-                    var bounds = collider.bounds;
-                    obstacle.center = collider.transform.InverseTransformPoint(bounds.center);
-                    obstacle.size = new Vector3(bounds.size.x + xPadding, bounds.size.y + yPadding, bounds.size.z + zPadding);
-                }
-                _obstacles[collider.Pointer] = obstacle;
-            }
-        }
-
-        public void SetObstacle(bool active)
-        {
-            IsActiveObstacle = active;
-        }
-
-        public void ApplyCarving(bool carve)
-        {
-            if (IsCarvingApplied == carve)
-            {
-                return;
+                Center = center;
+                Wire = wire;
+                Sniper = sniper;
+                _half = (size + new Vector3(0.6f, 0.1f, 0.1f)) * 0.5f;
+                _inverse = matrix.inverse;
+                _x = matrix.MultiplyVector(Vector3.right * _half.x);
+                _y = matrix.MultiplyVector(Vector3.up * _half.y);
+                _z = matrix.MultiplyVector(Vector3.forward * _half.z);
+                _extent = Abs(_x) + Abs(_y) + Abs(_z);
             }
 
-            IsCarvingApplied = carve;
-            foreach (var obstacle in _obstacles.Values)
-            {
-                if (obstacle != null)
-                {
-                    obstacle.carving = carve;
-                }
-            }
-        }
+            private static Vector3 Abs(Vector3 v) => new(Mathf.Abs(v.x), Mathf.Abs(v.y), Mathf.Abs(v.z));
 
-        public List<Bounds> GetObstacleWorldBounds()
-        {
-            var result = new List<Bounds>();
-            if (_obstacles == null)
+            internal static Area FromWire(Vector3 a, Vector3 b)
             {
-                return result;
+                var dir = b - a;
+                dir.y = 0f;
+                var length = dir.magnitude;
+                var rotation = Quaternion.LookRotation(length > 0.001f ? dir / length : Vector3.forward);
+                return new Area(Matrix4x4.Rotate(rotation), (a + b) * 0.5f, new Vector3(0.2f, 1.8f, length + 0.3f), true);
             }
 
-            foreach (var obstacle in _obstacles.Values)
+            private static bool Clip(float a, float b, float half, ref float enter, ref float leave)
             {
-                if (obstacle == null)
-                {
-                    continue;
-                }
+                if (a == b) return Mathf.Abs(a) < half;
+                var t1 = (-half - a) / (b - a);
+                var t2 = (half - a) / (b - a);
+                enter = Mathf.Max(enter, Mathf.Min(t1, t2));
+                leave = Mathf.Min(leave, Mathf.Max(t1, t2));
+                return enter < leave;
+            }
 
-                var transform = obstacle.transform;
-                var halfSize = obstacle.size * 0.5f;
-                var worldMin = new Vector3(float.MaxValue, float.MaxValue, float.MaxValue);
-                var worldMax = new Vector3(float.MinValue, float.MinValue, float.MinValue);
+            internal bool Intersect(Vector3 from, Vector3 to, out float enter, out float leave)
+            {
+                enter = 0f;
+                leave = 1f;
+                var a = from - Center;
+                var b = to - Center;
+                if (Mathf.Min(a.x, b.x) > _extent.x || Mathf.Max(a.x, b.x) < -_extent.x
+                    || Mathf.Min(a.z, b.z) > _extent.z || Mathf.Max(a.z, b.z) < -_extent.z
+                    || Mathf.Min(a.y, b.y) > _extent.y || Mathf.Max(a.y, b.y) < -_extent.y) return false;
+                a = _inverse.MultiplyVector(a);
+                b = _inverse.MultiplyVector(b);
+                return Clip(a.x, b.x, _half.x, ref enter, ref leave) && Clip(a.z, b.z, _half.z, ref enter, ref leave)
+                    && Clip(a.y, b.y, _half.y, ref enter, ref leave);
+            }
 
-                for (int x = -1; x <= 1; x += 2)
+            // 出生在危险区内时允许沿同侧向外移动，不能把一次穿过整个盒子的路线当作脱困。
+            internal bool MovingOut(Vector3 from, Vector3 to)
+            {
+                var a = _inverse.MultiplyVector(from - Center);
+                var b = _inverse.MultiplyVector(to - Center);
+                if (Mathf.Abs(a.x) >= _half.x || Mathf.Abs(a.y) >= _half.y || Mathf.Abs(a.z) >= _half.z) return false;
+                if (from == to) return false;
+                return Vector3.Dot(a, b - a) >= 0f && (Mathf.Abs(b.x) >= _half.x || Mathf.Abs(b.y) >= _half.y || Mathf.Abs(b.z) >= _half.z);
+            }
+
+            internal List<Vector3> Section(float height)
+            {
+                var points = new List<Vector3>(6);
+                var center = Center;
+                void Slice(Vector3 edge, Vector3 u, Vector3 v)
                 {
-                    for (int y = -1; y <= 1; y += 2)
+                    if (Mathf.Abs(edge.y) < 0.00001f) return;
+                    for (var i = -1; i <= 1; i += 2)
+                    for (var j = -1; j <= 1; j += 2)
                     {
-                        for (int z = -1; z <= 1; z += 2)
-                        {
-                            var corner = obstacle.center + new Vector3(halfSize.x * x, halfSize.y * y, halfSize.z * z);
-                            var worldCorner = transform.TransformPoint(corner);
-                            worldMin = Vector3.Min(worldMin, worldCorner);
-                            worldMax = Vector3.Max(worldMax, worldCorner);
-                        }
+                        var p = center + i * u + j * v;
+                        var t = (height - p.y) / edge.y;
+                        if (Mathf.Abs(t) > 1f) continue;
+                        p += edge * t;
+                        if (!points.Contains(p)) points.Add(p);
                     }
                 }
-
-                var bounds = new Bounds();
-                bounds.SetMinMax(worldMin, worldMax);
-                result.Add(bounds);
+                Slice(_x, _y, _z);
+                Slice(_y, _x, _z);
+                Slice(_z, _x, _y);
+                if (points.Count < 3) return points;
+                var pivot = Vector3.zero;
+                foreach (var p in points) pivot += p;
+                pivot /= points.Count;
+                points.Sort((a, b) => Mathf.Atan2(a.z - pivot.z, a.x - pivot.x).CompareTo(Mathf.Atan2(b.z - pivot.z, b.x - pivot.x)));
+                for (var i = 0; i < points.Count; i++) points[i] += (points[i] - pivot).normalized * 0.12f;
+                return points;
             }
-            return result;
-        }
-
-        public override void Dispose()
-        {
-            base.Dispose();
-            if (_obstacles != null)
-            {
-                _obstacles.Clear();
-            }
-            IsCarvingApplied = false;
         }
     }
 }

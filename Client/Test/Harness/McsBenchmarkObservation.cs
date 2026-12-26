@@ -1,4 +1,6 @@
 using System;
+using MiyakoCarryService.Client.Extensions;
+using MiyakoCarryService.Client.Extensibility;
 using System.Collections.Generic;
 using EFT;
 using MiyakoCarryService.Client.Enums;
@@ -31,6 +33,64 @@ namespace MiyakoCarryService.Client.Test.Harness
 
         private static readonly List<McsActionRecord> _actionTimeline = new();
         public static event Action<BotOwner, string, float> OnDecision;
+        private static readonly Dictionary<string, (string Target, float Start, float Angle)> _switches = new();
+        private static readonly Dictionary<string, (string Target, float Start, float Delay)> _firstShots = new();
+        private static readonly Dictionary<string, string> _routes = new();
+        internal static float LiveDamage { get; set; }
+        internal static int ShotCount { get; private set; }
+        internal static int RetargetCount { get; private set; }
+        internal static int ResumedFireCount { get; private set; }
+
+        internal static void RecordRoute(BotOwner owner, string detail)
+        {
+            if (!IsRecording || owner == null || !owner.IsMcsBotPlayer) return;
+            _routes[owner.ProfileId] = detail;
+        }
+
+        internal static void RecordRetarget(BotOwner owner, EnemyInfo previous, EnemyInfo next)
+        {
+            if (!IsRecording || owner == null || !owner.IsMcsBotPlayer) return;
+            var id = owner.ProfileId;
+            _switches.Remove(id);
+            _firstShots.Remove(id);
+            if (next?.Person == null || !next.IsVisible || previous.Person?.ProfileId == next.Person.ProfileId || owner.GetPlayer == null) return;
+            var angle = Vector3.Angle(owner.GetPlayer.LookDirection, next.CurrPosition - owner.Position);
+            _switches[id] = (next.Person.ProfileId, Time.time, angle);
+            RetargetCount++;
+        }
+
+        internal static void RecordShot(BotOwner owner)
+        {
+            if (!IsRecording || owner == null || !owner.IsMcsBotPlayer) return;
+            ShotCount++;
+            var id = owner.ProfileId;
+            var goal = owner.Memory?.GoalEnemy;
+            if (!_switches.TryGetValue(id, out var change) || goal?.Person?.ProfileId != change.Target || !goal.IsVisible || !goal.CanShoot) return;
+            // OnMakingShot 的 force 是枪根与发射点之差，不能当成弹道方向。
+            var player = owner.GetPlayer;
+            if (player?.HandsController?.TryCast<Player.FirearmController>() is not { } gun) return;
+            var eyes = gun.IsAIShootFromEyes?.Invoke() == true;
+            if (eyes ? owner.LookSensor == null : gun.CurrentFireport == null) return;
+            var direction = eyes ? player.LookDirection : gun.WeaponDirection;
+            var from = eyes ? owner.LookSensor.ShootStartPos : gun.CurrentFireport.position;
+            if (!FacingTarget(direction, goal.GetBodyPartPosition() - from)) return;
+            var elapsed = Time.time - change.Start;
+            _switches.Remove(id);
+            _firstShots[id] = (change.Target, change.Start, elapsed);
+            ResumedFireCount++;
+            McsLogger.LogDebug($"换敌后首发：{id} → {change.Target}，初始偏角 {change.Angle:F1}°，耗时 {elapsed:F3}s");
+        }
+
+        internal static bool FacingTarget(Vector3 direction, Vector3 offset) => direction.sqrMagnitude > 0.001f
+            && offset.sqrMagnitude > 0.001f && Vector3.Angle(direction, offset) <= Mathf.Clamp(6f + 45f / offset.magnitude, 8f, 30f);
+
+        internal static bool FiredAfter(BotOwner owner, string target, float since, out float delay)
+        {
+            delay = -1f;
+            if (!_firstShots.TryGetValue(owner.ProfileId, out var shot) || shot.Target != target || shot.Start < since) return false;
+            delay = shot.Delay;
+            return true;
+        }
         private static readonly HashSet<string> _usedReasons = new();
 
         /// <summary>每条 reason **最后一次**被记录的时间（`Time.time`）。判"本项期间有没有走到"靠它。</summary>
@@ -74,6 +134,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         private static readonly Dictionary<IntPtr, string> _lastReasonByBotOwner = new();
         private static readonly Dictionary<string, int> _actionCounts = new();
         private static int _gapCount;
+        private static int _landingCount;
         public static bool IsRecording { get; private set; }
 
         // 战局开始时的 Time.time，用来把绝对时间戳换算成"战局相对时间"
@@ -112,6 +173,38 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
 
         private static readonly List<McsNavGapRecord> _navGaps = new();
+        private static readonly List<McsNavGapRecord> _landings = new();
+        private static readonly Dictionary<string, float> _teleports = new();
+
+        internal static void RecordLanding(BotOwner owner, ENavGapType type, Vector3 edge, Vector3 actual)
+        {
+            if (!IsRecording || owner == null || !owner.IsMcsBotPlayer) return;
+            if (_landings.Count >= 256) _landings.RemoveRange(0, 128);
+            _landingCount++;
+            _landings.Add(new McsNavGapRecord(Time.time, owner.ProfileId, type, actual, edge, actual));
+        }
+
+        internal static void RecordTeleport(BotOwner owner)
+        {
+            if (IsRecording && owner != null && owner.IsMcsBotPlayer) _teleports[owner.ProfileId] = Time.time;
+        }
+
+        internal static bool Walked(BotOwner owner, float since) => owner != null && (!_teleports.TryGetValue(owner.ProfileId, out var time) || time < since);
+
+        internal static bool Landed(BotOwner owner, float since, Models.ENavPassage passage, out float time)
+        {
+            time = 0f;
+            if (!Walked(owner, since)) return false;
+            foreach (var record in _landings)
+            {
+                if (record.Time < since || record.BotPlayerId != owner.ProfileId) continue;
+                if (!Utils.NavGapDetector.Beyond(passage, record.Position)
+                    && !(passage == Models.ENavPassage.Office && Utils.NavGapDetector.Beyond(Models.ENavPassage.Crate, record.Position))) continue;
+                time = record.Time;
+                return true;
+            }
+            return false;
+        }
 
         public static IReadOnlyList<McsActionRecord> ActionTimeline => _actionTimeline;
 
@@ -214,7 +307,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
 
         /// <summary>
-        /// 某个 bot 是否在 <paramref name="sinceTime"/> 之后开始跨过一次 <paramref name="type"/> 的缺口，
+        /// 某个 bot 是否在 <paramref name="sinceTime"/> 之后实际落地完成一次 <paramref name="type"/> 的缺口，
         /// 且该缺口的**落点（`FarPoint`）就在我们标的那个目标点附近**。
         ///
         /// 这是"跨缺口"类测试的**主判据**：它直接回答"它跨的是不是我们标的那个缺口"，
@@ -240,7 +333,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             }
 
             var botPlayerId = botOwner.ProfileId;
-            foreach (var record in _navGaps)
+            foreach (var record in _landings)
             {
                 if (record.BotPlayerId != botPlayerId || record.Type != type)
                 {
@@ -297,7 +390,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             }
 
             var botPlayerId = botOwner.ProfileId;
-            foreach (var record in _navGaps)
+            foreach (var record in _landings)
             {
                 if (record.BotPlayerId != botPlayerId || record.Type != type)
                 {
@@ -355,6 +448,7 @@ namespace MiyakoCarryService.Client.Test.Harness
                           + $"(+{RaidRelativeTime(record.Time):F1}s)");
             }
 
+            if (_routes.TryGetValue(botPlayerId, out var detail)) parts.Add(detail);
             return parts.Count == 0 ? "（无）" : string.Join("；", parts);
         }
 
@@ -378,6 +472,11 @@ namespace MiyakoCarryService.Client.Test.Harness
         {
             Reset();
             _raidStartTime = time;
+            McsSubsystemBootstrap.OnNavLanded = RecordLanding;
+            McsSubsystemBootstrap.OnNavTeleport = RecordTeleport;
+            McsSubsystemBootstrap.OnRouteReview = RecordRoute;
+            McsSubsystemBootstrap.OnRetarget = RecordRetarget;
+            McsSubsystemBootstrap.OnShot = RecordShot;
             IsRecording = true;
         }
 
@@ -393,7 +492,7 @@ namespace MiyakoCarryService.Client.Test.Harness
                 }
                 _actionCounts.TryGetValue("Mcs:Exception", out var errors);
                 McsLogger.LogInfo($"[McsBenchmark] 本局决策覆盖 {reasons.Count}/{McsBenchmarkBranchManifest.DecisionReasons.Length}，"
-                    + $"跨越规划 {_gapCount} 次，异常决策 {errors} 次。各决策切入次数：{string.Join(", ", reasons)}");
+                    + $"跨越规划 {_gapCount} 次，落地 {_landingCount} 次，开火 {ShotCount} 次，换敌 {RetargetCount} 次，恢复射击 {ResumedFireCount} 次，异常决策 {errors} 次。各决策切入次数：{string.Join(", ", reasons)}");
             }
             finally
             {
@@ -486,6 +585,12 @@ namespace MiyakoCarryService.Client.Test.Harness
         public static void Reset()
         {
             IsRecording = false;
+            McsSubsystemBootstrap.OnNavLanded = null;
+            McsSubsystemBootstrap.OnNavTeleport = null;
+            McsSubsystemBootstrap.OnRouteReview = null;
+            McsSubsystemBootstrap.OnRetarget = null;
+            McsSubsystemBootstrap.OnShot = null;
+            _landingCount = 0;
             _gapCount = 0;
             _actionCounts.Clear();
             OnDecision = null;
@@ -494,6 +599,13 @@ namespace MiyakoCarryService.Client.Test.Harness
             _lastSeenTimeByReason.Clear();
             _lastReasonByBotOwner.Clear();
             _navGaps.Clear();
+            _landings.Clear();
+            _teleports.Clear();
+            _routes.Clear();
+            _switches.Clear();
+            _firstShots.Clear();
+            LiveDamage = 0f;
+            ShotCount = RetargetCount = ResumedFireCount = 0;
             _reasonsActiveAtScenarioStart.Clear();
             _reasonsActiveAtTestItemStart.Clear();
             _reasonScenarioStartTime = 0f;

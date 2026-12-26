@@ -43,6 +43,9 @@ namespace MiyakoCarryService.Client.Test.Harness
 
         /// <summary>过境后那一局的接续是否已经启动（防止每帧重复起协程）。</summary>
         private bool _continuationStarted;
+        private bool _manualRaidReady;
+        internal bool CanSelectLiveCombat => IsIdle || _manualRaidReady && !IsRunningTest && Tools.IsHost
+            && McsBenchmarkSession.LocalRole != EMcsBenchmarkRole.Client && McsBenchmarkRaidDriver.IsRaidReady();
 
         /// <summary>发起过境时所在的那个 GameWorld —— 用它区分"还是这一局"与"已经换到下一局"。</summary>
         private EFT.GameWorld _transitSourceGameWorld;
@@ -85,6 +88,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         {
             if (Instance == this)
             {
+                McsBenchmarkEnvironment.EndLiveCombat();
                 Instance = null;
             }
         }
@@ -139,6 +143,7 @@ namespace MiyakoCarryService.Client.Test.Harness
 
         private void Update()
         {
+            if (McsBenchmarkEnvironment.LiveCombatExpired) McsBenchmarkEnvironment.EndLiveCombat();
             // 分支探针分批安装（L1b）：与"过境接续"无关，必须放在下面那个 early-return **之前**，
             // 否则没在等转移时这一批永远推不动。
             if (McsBenchmarkBranchAnchorPatch.IsInstalling)
@@ -318,6 +323,8 @@ namespace MiyakoCarryService.Client.Test.Harness
         public void ResetState()
         {
             StopAllCoroutines();
+            McsBenchmarkEnvironment.EndLiveCombat();
+            IsRunningTest = false;
 
             // 收尾前先把"过境接续"这件事掐掉：否则下一局一加载完就会自动接着跑转移相位
             _continuationStarted = false;
@@ -346,6 +353,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         /// </summary>
         private void BeginSession(EMcsBenchmarkPhase phase)
         {
+            _manualRaidReady = false;
             McsBenchmarkObservation.Reset();
             McsBenchmarkVaultProbe.Reset();
 
@@ -354,6 +362,8 @@ namespace MiyakoCarryService.Client.Test.Harness
 
             if (phase == EMcsBenchmarkPhase.FirstRound)
             {
+                McsBenchmarkRaidDriver.BenchmarkLocationId = McsBenchmarkRaidDriver.IsRaidReady()
+                    ? Comfort.Common.Singleton<EFT.GameWorld>.Instance.MainPlayer.Location : McsBenchmarkConfig.LocationId;
                 McsBenchmarkRunState.BeginFreshSession();
             }
             else
@@ -451,6 +461,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             var hasTransfer = McsBenchmarkTestRegistry.AnyEnabled(EMcsBenchmarkPhase.Transfer);
             if (!hasFirstRound && !hasTransfer)
             {
+                _manualRaidReady = true;
                 McsBenchmarkLog.Info("当前没有勾选任何测试项，基准战局保持就绪（计时器已冻结）。"
                                   + "要结束战局请点「立即撤离」或「停止并重置」；"
                                   + "也可以在配置管理器里给测试项勾上「首轮测试」，再点它的「直接测试」。");
@@ -466,7 +477,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             {
                 McsBenchmarkRunState.TransferTarget = Mathf.Clamp(McsBenchmarkConfig.TransferCount, 1, 5);
                 McsBenchmarkLog.Info($"勾选了转移测试：首轮跑完将连续转移 {McsBenchmarkRunState.TransferTarget} 次"
-                                   + "（每次转移后跑一遍这些转移测试项，目的地固定为储备站）");
+                                   + "（每次转移后跑一遍这些转移测试项，目的地为本轮基准地图）");
 
                 yield return WaitSeconds(McsBenchmarkConfig.PostTestWaitSeconds, "转移前等待");
                 yield return TransitCoroutine();
@@ -520,7 +531,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         {
             var nextRound = McsBenchmarkRunState.CompletedTransfers + 1;
             McsBenchmarkLog.Info($"准备第 {nextRound}/{McsBenchmarkRunState.TransferTarget} 次转移："
-                               + "目的地固定为基准地图（储备站，原地转移），下一局还是这张图，"
+                               + "目的地为本轮基准地图（原地转移），下一局还是这张图，"
                                + "锚点与测试起点保持有效");
 
             // 转移前把本局的痕迹收干净：合成任务会被服务端用 postRaidProfile 整体覆盖写回，必须在这里还原
@@ -591,7 +602,8 @@ namespace MiyakoCarryService.Client.Test.Harness
         /// </summary>
         public bool CanRunDirectTest(McsBenchmarkTestBase test)
         {
-            return test != null && IsBenchmarkRaid && !IsRunningTest && test.IsEnabledIn(CurrentPhase);
+            return test != null && IsBenchmarkRaid && !IsRunningTest && test.IsEnabledIn(CurrentPhase)
+                && (!test.IsLiveCombat || CanSelectLiveCombat);
         }
 
         /// <summary>立即执行单个测试项（供 CM 的「直接测试」按钮调用）。</summary>
@@ -614,7 +626,7 @@ namespace MiyakoCarryService.Client.Test.Harness
                 return;
             }
 
-            if (!test.IsEnabledIn(CurrentPhase))
+            if (!CanRunDirectTest(test))
             {
                 McsLogger.LogWarning($"[McsBenchmark]「{test.Title}」没有勾选当前相位（{CurrentPhase}），忽略本次请求");
                 return;
@@ -692,6 +704,12 @@ namespace MiyakoCarryService.Client.Test.Harness
                 return;
             }
 
+            _manualRaidReady = false;
+            if (McsBenchmarkTestRegistry.LiveCombatSelected || McsBenchmarkEnvironment.LiveCombat || McsBenchmarkEnvironment.LiveCombatExpired)
+            {
+                StopAllCoroutines();
+                IsRunningTest = false;
+            }
             StartCoroutine(ExfilCoroutine());
         }
 
@@ -705,6 +723,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         /// </summary>
         private IEnumerator ExfilCoroutine()
         {
+            McsBenchmarkEnvironment.EndLiveCombat();
             yield return McsBenchmarkRaidDriver.ExfilNow();
             FinishRun();
         }
@@ -718,7 +737,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         /// </summary>
         private IEnumerator MovePlayerToTestOriginCoroutine()
         {
-            if (!McsBenchmarkConfig.MovePlayerToTestOrigin)
+            if (McsBenchmarkRaidDriver.BenchmarkLocationId != "RezervBase" || !McsBenchmarkConfig.MovePlayerToTestOrigin)
             {
                 McsBenchmarkLog.Info("「把玩家传送到测试起点」已关闭，沿用当前出生点");
                 yield break;
@@ -761,6 +780,9 @@ namespace MiyakoCarryService.Client.Test.Harness
 
         private void FinishRun()
         {
+            _manualRaidReady = false;
+            McsBenchmarkEnvironment.EndLiveCombat();
+            McsBenchmarkTestRegistry.ClearLiveSelection();
             // 代理类测试会往真玩家档案里**注入合成任务**，收尾必须删掉 ——
             // 存档回写只认 `SessionResult` 里那份 profile，而它是在撤离前就序列化好的，
             // 所以这一步不能拖到战局结束事件里（幂等，正常路径下测试项的 finally 已经还原过）

@@ -134,7 +134,7 @@ namespace MiyakoCarryService.Client.Extensions
                 return null;
             }
 
-            private bool CanTreatEffect(Meds med, EDamageEffectType effect)
+            internal bool CanTreatEffect(Meds med, EDamageEffectType effect)
             {
                 if (!med.TryGetItemComponent(out HealthEffectsComponent healthComponent))
                 {
@@ -146,7 +146,7 @@ namespace MiyakoCarryService.Client.Extensions
                 }
                 if (med.TryGetItemComponent(out MedKitComponent medKit))
                 {
-                    return medKit.HpResource >= damageEffect.Cost;
+                    return medKit.HpResource > 0f && medKit.HpResource >= damageEffect.Cost;
                 }
                 return true;
             }

@@ -4,6 +4,8 @@ using EFT.ObstacleCollision;
 using HarmonyLib;
 using MiyakoCarryService.Client.Bots.Navigation;
 using MiyakoCarryService.Client.Extensibility;
+using MiyakoCarryService.Client.Mgrs;
+using MiyakoCarryService.Client.Extensions;
 using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
@@ -36,6 +38,7 @@ namespace MiyakoCarryService.Client.Patches.Bots
         [PatchPrefix]
         public static bool Prefix(Player __instance, Vector3 position)
         {
+            if (!__instance.IsAI) Utils.PlayerVaultHintRecorder.Forget(__instance.MovementContext);
             var botOwner = __instance.AIData?.BotOwner;
             if (botOwner == null)
             {
@@ -51,6 +54,7 @@ namespace MiyakoCarryService.Client.Patches.Bots
 
             if (NavGapExecutor.RescueInProgress)
             {
+                McsSubsystemBootstrap.OnNavTeleport?.Invoke(botOwner);
                 return true;
             }
 
@@ -65,6 +69,7 @@ namespace MiyakoCarryService.Client.Patches.Bots
                 return false;
             }
 
+            if (distance > 0.35f) McsSubsystemBootstrap.OnNavTeleport?.Invoke(botOwner);
             return true;
         }
     }
@@ -90,12 +95,6 @@ namespace MiyakoCarryService.Client.Patches.Bots
             if (NavGapExecutor.IsHopping(owner))
             {
                 __result = EBotLinkResult.superFail;
-                return false;
-            }
-
-            if (NavGapExecutor.RelinkInProgress && posiblePos.y - owner.Position.y > 0.5f)
-            {
-                __result = EBotLinkResult.fail;
                 return false;
             }
 
@@ -160,13 +159,18 @@ namespace MiyakoCarryService.Client.Patches.Bots
         [PatchPrefix]
         public static bool Prefix(ObstacleCollisionFacade __instance)
         {
-            var position = __instance._playerTransform.position;
-            if (!NavGapExecutor.IsHoppingNear(position))
-            {
-                return true;
-            }
+            return !NavGapExecutor.IsHoppingPlayer(__instance._playerTransform);
+        }
+    }
 
-            return false;
+    public class DamageTriggerStartPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(EFT.Interactive.DamageTrigger), nameof(EFT.Interactive.DamageTrigger.Start));
+
+        [PatchPostfix]
+        public static void Postfix(EFT.Interactive.DamageTrigger __instance)
+        {
+            if (TrapAvoidanceMgr.Current != null) Utils.MgrAccessor.Get<DamageTriggerDataMgr>()?.Register(__instance);
         }
     }
 
@@ -185,6 +189,15 @@ namespace MiyakoCarryService.Client.Patches.Bots
     public class BotMoverTickPatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(BotMover), nameof(BotMover.MovePlayer));
+
+        [PatchPrefix]
+        public static void Prefix(BotMover __instance)
+        {
+            var owner = __instance._owner;
+            var traps = TrapAvoidanceMgr.Current;
+            if (traps == null || owner == null || !owner.IsMcsBotPlayer || owner.IsDead || owner.GetPlayer == null) return;
+            traps.CheckPath(owner, __instance.ActualPathController);
+        }
 
         [PatchPostfix]
         public static void Postfix(BotMover __instance)

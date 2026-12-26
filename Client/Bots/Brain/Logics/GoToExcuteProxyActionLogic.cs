@@ -29,6 +29,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
         public override void Update(CustomLayer.ActionData data)
         {
+            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
             var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
             if (mcsBotPlayerData == null)
             {
@@ -37,6 +38,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
 
+            if (mcsBotPlayerData.ProxyDoor is { } proxy && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction))
+            {
+                UpdateDoor(mcsBotPlayerData, proxy);
+                return;
+            }
             var leadPlayer = mcsBotPlayerData.LeadPlayer;
             var botToLeaderSqrDistance = BotOwner.Position.McsSqrDistance(leadPlayer.Position);
             BotOwner.Steering.LookToMovingDirection();
@@ -49,13 +55,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             {
                 _baseLogic.ChecksWhileMoving(out _);;
                 BotOwner.BotLight?.TurnOff(false, true);
-                BotOwner.GoToSomePointData.UpdateToGo(false, 0f, leaderMovementContext.PoseLevel);
+                BotOwner.GoToSomePointData.UpdateToGo(false, 0.4f, leaderMovementContext.PoseLevel);
             }
             else if (!BotOwner.Memory.HaveEnemy && botWithin50 && (leaderMovementContext.PoseLevel < 1f || leaderMovementContext.PoseLevel == 1f && leaderRelativeSpeed < 1f))
             {
                 _baseLogic.ChecksWhileMoving(out _);;
                 BotOwner.BotLight?.TurnOff(false, true);
-                BotOwner.GoToSomePointData.UpdateToGo(false, leaderMovementContext.CharacterMovementSpeed, leaderMovementContext.PoseLevel);
+                BotOwner.GoToSomePointData.UpdateToGo(false, Mathf.Max(0.4f, leaderMovementContext.CharacterMovementSpeed), leaderMovementContext.PoseLevel);
             }
             else
             {
@@ -90,7 +96,20 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 var offset = BotOwner.Position - targetPos.Value;
                 var sqrDistance = BotOwner.Position.McsSqrDistance(targetPos.Value);
 
-                if (sqrDistance <= 9f && Math.Abs(offset.y) < 3f)
+                if (mcsBotPlayerData.Player.Location == "laboratory" && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction)
+                    && Singleton<GameWorld>.Instance.FindInteractableObjectData(mcsBotPlayerData.ProxyTargetId) is SwitchData { CabinButton: true } cabin
+                    && !cabin.CabinFloor(BotOwner.Position, out _, true))
+                {
+                    if (!cabin.CabinFloor(BotOwner.Position, out _))
+                    {
+                        BotOwner.StopMove();
+                        InteractionCallback(mcsBotPlayerData);
+                        mcsBotPlayerData.MoveResetRequested = true;
+                    }
+                    return;
+                }
+                if (sqrDistance <= 9f && Math.Abs(offset.y) < 3f
+                    && (mcsBotPlayerData.QuestZone == null || mcsBotPlayerData.QuestZone.Inside(BotOwner.Position)))
                 {
                     BotOwner.SetTargetMoveSpeed(0f);
                     BotOwner.Steering.LookToPoint(targetPos.Value);
@@ -105,6 +124,70 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     BotOwner.Mover.Sprint(false);
                 }
             }
+        }
+
+        private void UpdateDoor(McsBotPlayerData state, DoorData data)
+        {
+            var door = data.Door;
+            var now = Time.time;
+            if (door == null || !door.isActiveAndEnabled || !door.Operatable || !state.TargetPos.HasValue || door.DoorState == EDoorState.Open)
+            {
+                FinishDoor(state, door != null && door.DoorState == EDoorState.Open);
+                return;
+            }
+            if (state.DoorDeadline > 0f)
+            {
+                if (now < state.DoorDeadline) return;
+                data.Release(BotOwner);
+                if (++state.DoorAttempts >= 3 || !data.TryApproach(BotOwner, out var next, state.TargetPos))
+                {
+                    FinishDoor(state, false);
+                    return;
+                }
+                state.TargetPos = next;
+                state.DoorDeadline = 0f;
+                state.MoveResetRequested = true;
+                return;
+            }
+            var at = BotOwner.Position;
+            if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, 0.4f))
+            {
+                BotOwner.GoToSomePointData.UpdateToGo(false, 0.9f);
+                BotOwner.Steering.LookToMovingDirection();
+                if (BotOwner.Mover._lastTimePosChanged + 8f < now) state.DoorDeadline = now;
+                return;
+            }
+            BotOwner.StopMove();
+            var handle = door.GetViewDirection(at);
+            BotOwner.Steering.LookToPoint(handle);
+            if (door.DoorState is not (EDoorState.Locked or EDoorState.Shut) || state.Player.MovementContext.CanInteract != null
+                || !data.CanReachHandle(at) || Vector3.Angle(Vector3.ProjectOnPlane(handle - at, Vector3.up), state.Player.MovementContext.PlayerRealForward) > 35f
+                || !data.Reserve(BotOwner))
+            {
+                if (BotOwner.Mover._lastTimePosChanged + 5f < now) state.DoorDeadline = now;
+                return;
+            }
+            // 仅显式代理命令沿用 MCS 的免钥匙开门；后续按真实门状态确认，旧回调不改新命令。
+            state.DoorDeadline = now + 5f;
+            try
+            {
+                data.Open(BotOwner);
+            }
+            catch (Exception e)
+            {
+                McsLogger.LogError(e);
+                FinishDoor(state, false);
+            }
+        }
+
+        private void FinishDoor(McsBotPlayerData state, bool success)
+        {
+            BotOwner.StopMove();
+            state.RemoveIntent(Intents.ShouldInteractionProxyAction);
+            state.TargetPos = null;
+            state.ProxyTargetId = null;
+            state.MoveResetRequested = true;
+            BotOwner.TalkMsg(new McsMsg { PhraseTrigger = success ? EPhraseTrigger.OnPosition : EPhraseTrigger.Negative });
         }
 
         private async Task StartExcuteProxyAction()
@@ -141,12 +224,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     }
 
                     var interactionResult = new InteractionResult(EInteractionType.Open);
-                    if (interactableObjectData is DoorData doorData)
-                    {
-                        doorData.Door.DoorState = EDoorState.Shut;
-                        mcsBotPlayerData.Player.StartInteraction(doorData.Door, interactionResult, new Action(() => InteractionCallback(mcsBotPlayerData)));
-                    }
-                    else if (interactableObjectData is SwitchData switchData)
+                    if (interactableObjectData is SwitchData switchData)
                     {
                         mcsBotPlayerData.Player.ExecuteInteraction(switchData.Switch, interactionResult);
                         await Task.Delay(1000);

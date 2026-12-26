@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using EFT;
 using MiyakoCarryService.Client.Bots.Navigation;
 using MiyakoCarryService.Client.Enums;
+using MiyakoCarryService.Client.Models;
+using UnityEngine.AI;
 using MiyakoCarryService.Client.Test.Anchors;
 using MiyakoCarryService.Client.Test.Harness;
 using MiyakoCarryService.Client.Test.Model;
@@ -11,6 +13,140 @@ using UnityEngine;
 
 namespace MiyakoCarryService.Client.Test.Tests
 {
+    internal sealed class McsBenchmarkMapRoutesTest : McsBenchmarkTestBase
+    {
+        public override string Id => "Nav.MapRoutes";
+        public override string Title => "地图候选与通道边界";
+        public override string Description => "检查地图、楼层、通行方向和危险绕行的适用范围，不计入战局实走结果。";
+
+        public override IEnumerator Execute(McsBenchmarkContext context)
+        {
+            var map = McsBenchmarkRaidDriver.BenchmarkLocationId;
+            context.Check("nav.flare", "只对指定地图的同名信号弹出口复核放行",
+                Mgrs.TrapAvoidanceMgr.FlareExit("bigmap", "customs_sniper_exit")
+                && !Mgrs.TrapAvoidanceMgr.FlareExit("bigmap", "Old Gas Station")
+                && Mgrs.TrapAvoidanceMgr.FlareExit("Sandbox_high", "Sniper_exit")
+                && !Mgrs.TrapAvoidanceMgr.FlareExit("Woods", "Sniper_exit"));
+            context.Check("nav.map", "实际地图与本轮设置一致", GameLoop.Instance.MyPlayer?.Location == map, map);
+            var upper = new Vector3(115f, 33f, 270f);
+            context.Check("nav.waitRange", "区内剩余 17.23 米时分布五个区外候选，超出路程上限拒绝",
+                Mathf.Abs(Datas.TriggerData.ReviewDistance(17.23f, 0) - 20.23f) < 0.001f
+                && Datas.TriggerData.ReviewDistance(17.23f, 4) == 24f && Datas.TriggerData.ReviewDistance(21.1f, 0) < 0f);
+            var gateStart = new Vector3(70.34f, 0.23f, -70.09f);
+            var transitStart = new Vector3(18.65f, 8.58f, 37.21f);
+            context.Check("nav.officeApproach", "工厂远端和高层均可规划窗外接近，起翻仍需近侧同层",
+                NavBridge.OfficeTarget("factory4_day", gateStart, new(21.26f, 1.135f, 64.985f))
+                && NavBridge.OfficeTarget("factory4_day", transitStart, new(24.315f, 1.135f, 60.212f))
+                && !NavBridge.NearWindow(gateStart) && !NavBridge.NearWindow(transitStart)
+                && NavBridge.NearWindow(new(14.5f, 1.25f, 42.5f)));
+            context.Check("nav.handleSide", "地下室门外站位与另一侧分离",
+                Datas.DoorData.SameSide(new(66f, -2.61f, -28.47f), new(66.02f, -2.61f, -28.47f), new(66.82f, -1.61f, -28.47f))
+                && !Datas.DoorData.SameSide(new(67.62f, -2.61f, -28.47f), new(66.02f, -2.61f, -28.47f), new(66.82f, -1.61f, -28.47f)));
+            var stairs = new Vector3(218.225f, 17.992f, -38.507f);
+            context.Check("nav.stairs", "楼梯匹配包含起点高度和地图",
+                NavBridge.Road("Sandbox", upper, stairs, false)?.Length == 3
+                && NavBridge.Road("Sandbox", upper - Vector3.up * 3f, stairs, false) == null
+                && NavBridge.Road("Woods", upper, stairs, false) == null);
+            var exit = new Vector3(-16.011f, 14.48f, 335.182f);
+            context.Check("nav.wire", "中谷楼梯仅在危险绕行时提供两条候选",
+                NavBridge.Road("Sandbox", Vector3.zero, exit, true)?.Length == 3
+                && NavBridge.Road("Sandbox_high", Vector3.zero, exit, true, true)?.Length == 8
+                && NavBridge.Road("Sandbox", Vector3.zero, exit, false) == null);
+            var wire = Datas.ObstacleData.Area.FromWire(Vector3.left, Vector3.right);
+            context.Check("nav.wireBox", "绊雷阻挡同层穿越，其他楼层保持通行",
+                wire.Intersect(Vector3.back, Vector3.forward, out _, out _)
+                && !wire.Intersect(Vector3.back + Vector3.up * 3f, Vector3.forward + Vector3.up * 3f, out _, out _));
+            context.Check("nav.queue", "相向通道互斥，异层独立",
+                NavGapExecutor.SamePassage(Vector3.left, Vector3.right, Vector3.right, Vector3.left)
+                && !NavGapExecutor.SamePassage(Vector3.left, Vector3.right, Vector3.left + Vector3.up * 3f, Vector3.right + Vector3.up * 3f));
+            context.Check("nav.descent", "尚在桶上时不能结束下降", NavGapExecutor.DescentStep(4, -8f, 0f) == 4
+                && NavGapExecutor.DescentStep(4, -9.29f, 0f) == 5);
+            context.Check("nav.track", "排除突跳及断续移动", !PlayerVaultHintRecorder.Continuous(0.1f, 5f)
+                && !PlayerVaultHintRecorder.Continuous(0.8f, 0.3f) && PlayerVaultHintRecorder.Continuous(0.1f, 0.4f));
+            yield break;
+        }
+    }
+
+    internal sealed class McsBenchmarkSpawnPassageTest : McsBenchmarkTestBase
+    {
+        public override string Id => "Nav.SpawnPassage";
+        public override string Title => "双人出生脱困与续行";
+        public override string Description => "昼夜工厂测地下罐和办公室，街区测卧室；布置两名护航，逐人检查实际落地、原目标续行和传送。";
+
+        public override IEnumerator Execute(McsBenchmarkContext context)
+        {
+            var bots = context.BotPlayers;
+            if (bots.Count < 2)
+            {
+                context.Check("nav.pair", "至少两名可用护航", false);
+                yield break;
+            }
+            if (McsBenchmarkRaidDriver.BenchmarkLocationId == "TarkovStreets")
+                yield return Run(context, ENavPassage.Bedroom, new(274.053f, 4.782f, 518.326f), new(272.043f, 4.773f, 516.173f), new(278.8f, 3.681f, 508.704f));
+            else
+            {
+                yield return Run(context, ENavPassage.Cistern, new(-6.689f, -2.598f, 17.303f), new(-4.302f, -2.598f, 14.318f), new(2.2f, -2.66f, 15.5f));
+                yield return Run(context, ENavPassage.Office, new(10.23f, 1.14f, 58.76f), new(13.76f, 1.1f, 54.64f), new(14.5f, 1.25f, 40.5f));
+            }
+        }
+
+        private static IEnumerator Run(McsBenchmarkContext context, ENavPassage passage, Vector3 a, Vector3 b, Vector3 goal)
+        {
+            var bots = context.BotPlayers;
+            if (bots.Count < 2 || !NavMesh.SamplePosition(goal, out var target, 0.6f, -1)
+                || !context.Teleport(bots[0], a) || !context.Teleport(bots[1], b))
+            {
+                context.Check($"nav.{passage}.setup", "同层起点及目标可用", false);
+                yield break;
+            }
+            context.CommandHoldPosition(bots[0]);
+            context.CommandHoldPosition(bots[1]);
+            yield return context.Wait(0.4f);
+            for (var i = 0; i < 2; i++)
+            {
+                if (NavGapDetector.SpawnAt(bots[i].Location, bots[i].Position) != passage)
+                {
+                    context.Check($"nav.{passage}.spawn{i}", "实际位置仍在出生点范围", false);
+                    yield break;
+                }
+            }
+            var since = Time.time;
+            var arrived = new bool[2];
+            var goals = new[] { target.position, target.position + Vector3.forward * 1.2f };
+            if (!NavMesh.SamplePosition(goals[1], out var second, 0.5f, -1))
+            {
+                context.Check($"nav.{passage}.second", "第二落脚点可用", false);
+                yield break;
+            }
+            goals[1] = second.position;
+            for (var i = 0; i < 2; i++) context.CommandGoToPoint(bots[i], goals[i]);
+            var overlap = false;
+            var pending = new McsBenchmarkPending();
+            yield return context.WaitUntil(() =>
+            {
+                var active = 0;
+                for (var i = 0; i < 2; i++)
+                {
+                    var owner = bots[i]?.AIData?.BotOwner;
+                    if (owner == null || owner.IsDead) return true;
+                    if (NavGapExecutor.IsHopping(owner)) active++;
+                    if (!arrived[i] && McsBenchmarkObservation.Landed(owner, since, passage, out var landed)
+                        && Time.time > landed && NavBridge.Arrived(bots[i].Position, goals[i], 1f)
+                        && McsBenchmarkContext.GetMcsBotPlayerData(bots[i])?.TargetPos == goals[i]) arrived[i] = true;
+                }
+                overlap |= active > 1;
+                return arrived[0] && arrived[1];
+            }, 90f, pending, 0.05f);
+            for (var i = 0; i < 2; i++)
+            {
+                var owner = bots[i]?.AIData?.BotOwner;
+                context.Check($"nav.{passage}.bot{i}", $"护航 {i + 1} 真实落地并续行至原目标", arrived[i]
+                    && McsBenchmarkObservation.Walked(owner, since), McsBenchmarkObservation.DescribeNavGaps(owner, since));
+            }
+            context.Check($"nav.{passage}.queue", "两人依次通过", arrived[0] && arrived[1] && !overlap);
+        }
+    }
+
     internal sealed class McsBenchmarkVaultClearanceTest : McsBenchmarkTestBase
     {
         public override string Id => "Nav.VaultClearance";
@@ -22,6 +158,12 @@ namespace MiyakoCarryService.Client.Test.Tests
             var blocked = Vector3.zero;
             var left = Vector3.left * 2f;
             var right = Vector3.right * 2f;
+            context.Check("nav.arrival", "精确到达要求同层，拒绝垂直错层与水平超距",
+                NavBridge.Arrived(left, left + Vector3.up * 0.4f, 1f) && !NavBridge.Arrived(left, left + Vector3.up, 2f)
+                && !NavBridge.Arrived(left, right, 1f));
+            context.Check("nav.routeEnds", "接续路径两端都要接上，拒绝单点、倒序和跨层",
+                NavBridge.Connected([left, blocked, right], left, right) && !NavBridge.Connected([right], left, right)
+                && !NavBridge.Connected([right, left], left, right) && !NavBridge.Connected([left, right + Vector3.up], left, right));
             context.Check("nav.detourReturn", "绕行后半程穿过原卡点时拒绝路线",
                 NavBridge.ReturnsToBlockedPoint(blocked, [left, left, right]));
             context.Check("nav.detourClear", "绕开卡点的折线路线保留",
@@ -41,13 +183,28 @@ namespace MiyakoCarryService.Client.Test.Tests
                 var origin = new Vector3(0f, 2000f, 0f);
                 probe.transform.position = origin;
                 var floor = probe.AddComponent<BoxCollider>();
+                var volume = probe.AddComponent<BoxCollider>();
+                volume.isTrigger = true;
+                volume.center = Vector3.up;
+                volume.size = new Vector3(2f, 3f, 4f);
+                probe.transform.rotation = Quaternion.Euler(0f, 45f, 0f);
+                Physics.SyncTransforms();
+                var axis = probe.transform.right;
+                context.Check("nav.rotatedEntry", "旋转触发区按首次穿越计量，离开再进入仍保留后续路程",
+                    Datas.TriggerData.FirstEntry(volume, [origin - axis * 4f, origin + axis * 3f, origin], out var remaining)
+                    && Mathf.Abs(remaining - 7f) < 0.01f && Mgrs.TrapAvoidanceMgr.Contains(volume, Datas.TriggerData.Probe(volume, 0)));
+                volume.enabled = false;
+                probe.transform.rotation = Quaternion.identity;
                 floor.center = Vector3.down * 0.1f;
                 floor.size = new Vector3(4f, 0.2f, 4f);
                 bool CanWalk() => NavGapDetector.CanWalkToPoint(origin - Vector3.forward, origin + Vector3.forward);
                 Physics.SyncTransforms();
                 context.Check("nav.detourFloor", "有平地支撑时允许侧移", CanWalk());
+                bool Pass(float height) => NavGapDetector.Corridor(origin - Vector3.forward, origin + Vector3.forward, height);
+                context.Check("nav.bridge", "有地面支撑的断网通道允许直行", Pass(1.75f));
                 floor.enabled = false;
                 Physics.SyncTransforms();
+                context.Check("nav.bridgeVoid", "悬空通道拒绝匍匐", !Pass(0.7f));
                 context.Check("nav.detourGap", "缺少地面支撑时拒绝侧移", !CanWalk());
                 floor.enabled = true;
                 var wall = probe.AddComponent<BoxCollider>();
@@ -57,6 +214,14 @@ namespace MiyakoCarryService.Client.Test.Tests
                 bool Open() => NavGapDetector.CanCrossFace(origin, Vector3.forward, origin.y, 1.1f);
                 context.Check("nav.thinWall", "厚 10cm、高 3m 的实墙不能翻越", !Open());
                 context.Check("nav.detourWall", "侧移路径上的薄墙会阻挡移动", !CanWalk());
+                context.Check("nav.crawlWall", "匍匐不能穿过薄墙", !Pass(0.7f));
+                wall.center = Vector3.up * 1.45f;
+                wall.size = new Vector3(3f, 0.2f, 0.1f);
+                Physics.SyncTransforms();
+                context.Check("nav.crouch", "低梁只允许蹲姿或更低", !Pass(1.75f) && Pass(1.25f));
+                wall.center = Vector3.up * 0.95f;
+                Physics.SyncTransforms();
+                context.Check("nav.crawl", "矮洞只允许匍匐", !Pass(1.25f) && Pass(0.7f));
                 floor.enabled = false;
                 wall.center = Vector3.up * 0.45f;
                 wall.size = new Vector3(3f, 0.9f, 0.1f);
@@ -86,7 +251,7 @@ namespace MiyakoCarryService.Client.Test.Tests
     ///     只看位移分不出"走边缘下去"和"绕楼梯下去"，两者都能到目标点、位移甚至更大；
     ///     判定时用缺口的**落点**（`FarPoint`）锚定"跨的是不是我们标的那个缺口"，
     ///     时间必须在本项**下令之后**；
-    ///   · **结果**：最终真的到了目标点附近（按它自己的 `TargetPos` 判）。
+    ///   · **结果**：在同一层到达原指令点，全程没有归队传送。
     ///
     /// ⚠️ **不以"台阶够不够高 / 水平够不够近"作门槛**：
     /// 本类验的是「护航有没有做出跨缺口这个动作」。现实里的台阶大多不高，短边缘同样能让
@@ -123,23 +288,7 @@ namespace MiyakoCarryService.Client.Test.Tests
         /// <summary>"它真的动了"的最小水平位移（米）。</summary>
         private const float MinHorizontalMove = 3f;
 
-        /// <summary>
-        /// Mcs 自己认为"到了"的判据：到 **它自己的目标点** ≤2m（`McsBaseLayer.cs:522`
-        /// `Position.McsSqrDistance(TargetPos.Value) <= 2f * 2f`）。
-        /// </summary>
-        private const float OwnTargetArriveRadius = 2.5f;
-
-        /// <summary>
-        /// 只在"它自己的目标点被清空"时才用的**锚点兜底半径**放宽量（米）。
-        ///
-        /// 为什么不用"离锚点 ≤ InteractRadius + 4m"当主判据：`CommandMgr.GoToPointCommandAction`
-        /// 会先过 `Tools.GetPosNearTarget`，在 X/Z 上各加 1~4m 随机偏移（`Tools.cs:209-211`），
-        /// 所以"离锚点多远"本来就与它该停在哪无关。但那个上限宽到 6m（`InteractRadius`=2），
-        /// 一个只挪了 2.7m 的 bot 也能擦线通过（实测 5.9m / 上限 6.0m 的假绿）。
-        /// ⇒ 主判据一律用**它自己的 `TargetPos`**（这才是 Mcs 自认"到了"的依据，`McsBaseLayer.cs:522`），
-        /// 锚点半径只在 `TargetPos` 为空时兜底，且收紧到 +1.5m。
-        /// </summary>
-        private const float FallbackAnchorSlack = 1.5f;
+        private const float OwnTargetArriveRadius = 1f;
 
         /// <summary>已经记录到期望缺口后，再多等这么久就收尾（不必等满总超时）。</summary>
         private const float PostGapGraceSeconds = 15f;
@@ -177,18 +326,6 @@ namespace MiyakoCarryService.Client.Test.Tests
         /// ⇒ 把标记打上 + 把护航放在起翻位 + 朝标记方向下令，它就会主动选这扇窗翻。
         /// </summary>
         protected virtual McsBenchmarkVaultMark VaultMark => null;
-
-        /// <summary>
-        /// 本项是否把**移动目标点**钉到锚点的精确坐标上。
-        ///
-        /// 为什么要：`CommandMgr.GoToPointCommandAction` 会先过 `Tools.GetPosNearTarget`，在 X/Z 上各加
-        /// 1~4m 随机偏移（生产行为，玩家点菜单也一样）；而 `NavGapDetector` 的每一次探测**都拿
-        /// "起点→目标"的方向**去射线。目标只有 5~8m 时被抖掉 4m，方向会偏 ~40°，射线就打在窗框/
-        /// 旁边的墙上 —— 实测翻窗就是这么栽的：我们的锚点目标是 `(8.752,-24.546)`，
-        /// 它实际走的是 `(5.141,-28.257)`，翻越诊断随之报"墙上方 1.35m 处被挡"。
-        /// ⇒ "方向决定成败"的项（翻窗）必须钉住目标点；其他项保持生产的随机偏移（走下沿那项就这么过的）。
-        /// </summary>
-        protected virtual bool PinsExactMoveTarget => false;
 
         /// <summary>精确放置时"起点距目标"的余量：落点就是锚点本身，只要求比目标半径多 1m 即可。</summary>
         private const float ExactStartGapSlack = 1f;
@@ -493,21 +630,10 @@ namespace MiyakoCarryService.Client.Test.Tests
 
             var mcsBotPlayerData = McsBenchmarkContext.GetMcsBotPlayerData(botPlayer);
 
-            // ① 需要精确走向的项：把移动目标点钉回锚点（绕开 `Tools.GetPosNearTarget` 的 ±1~4m 抖动）。
-            //    `CommandMgr.GoToPointCommandAction` 正是把抖过的点写进 `TargetPos` 的（`CommandMgr.cs:626`），
-            //    而 `NavBridge.TryPlanStepDown(botOwner, targetPos, path)` 用的就是这个目标 ⇒ 钉住它，
-            //    探测方向才是"起点 → 锚点"这条精确方向。
-            if (PinsExactMoveTarget && mcsBotPlayerData != null)
-            {
-                mcsBotPlayerData.TargetPos = snappedTarget;
-                McsBenchmarkLog.Info($"[{Id}] 已把移动目标点钉到锚点精确坐标 "
-                                   + $"{McsBenchmarkLog.FormatVector(snappedTarget)}"
-                                   + "（绕开指令层的 ±1~4m 随机偏移 —— 本项的方向决定成败）");
-            }
+            context.Check("nav.commandTarget", "指令保留指定坐标", mcsBotPlayerData?.TargetPos == snappedTarget);
 
             // —— ⑤ 轮询轨迹：最低 Y、最大水平位移、是否到位 ——
             var botOwner = botPlayer.AIData?.BotOwner;
-            var anchorArriveRadius = targetAnchor.InteractRadius + FallbackAnchorSlack;
 
             var minY = startPosition.y;
             var maxHorizontal = 0f;
@@ -548,17 +674,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                         lastProgressSampleTime = Time.time;
                     }
 
-                    // ① 到位：以**它自己的（被随机偏移过的）目标点**为主判据（Mcs 自认"到了"就是它）；
-                    //    只有目标点被清空时才退回锚点兜底（半径很紧，见 FallbackAnchorSlack 的说明）
-                    var ownTarget = mcsBotPlayerData?.TargetPos;
-                    var reachedOwnTarget = ownTarget.HasValue
-                                           && Vector3.Distance(position, ownTarget.Value) <= OwnTargetArriveRadius;
-                    var reachedAnchorFallback = !ownTarget.HasValue
-                                                && Vector3.Distance(position, snappedTarget) <= anchorArriveRadius;
-                    if (reachedOwnTarget || reachedAnchorFallback)
-                    {
-                        return true;
-                    }
+                    if (!NavGapExecutor.IsHopping(botOwner) && NavBridge.Arrived(position, snappedTarget, OwnTargetArriveRadius)) return true;
 
                     // ② 已经记录到期望缺口后，就不必再无谓地等满总超时（实测两个 Nav 项都白等了 70s）
                     if (gapSeenTime < 0f
@@ -613,34 +729,22 @@ namespace MiyakoCarryService.Client.Test.Tests
             }
 
             var finalDistance = Vector3.Distance(botPlayer.Position, snappedTarget);
-            var ownTargetFinal = mcsBotPlayerData?.TargetPos;
-            var finalOwnTargetDistance = ownTargetFinal.HasValue
-                ? Vector3.Distance(botPlayer.Position, ownTargetFinal.Value)
-                : -1f;
-
-            // ⚠️ 这一项只是"确认它没有原地不动"的**兜底**，不能拿去和 `nav.gap` 打架：
-            //   · 本项总路程可能只有 4~5m（翻窗"起点→目标"实测 4.9m），翻越又发生在下令后 0.0s，
-            //     之后它走 2.4m 就到位 —— **退出条件（距自己的目标点 ≤2.5m）恰好在翻越落地那一刻成立**，
-            //     于是 `maxHorizontal` 只采到 2.9m。用固定 3m 或 ×0.6 卡，都会把
-            //     "已经翻过去了、也走到了"误判成"没动"（实测 2.9m vs 2.94m，差 4cm 判红）。
-            //   · 而"记录到了跨缺口事件"本身就是**它移动过**的铁证（`NavGapExecutor.Begin` 只在真的
-            //     决定跨缺口时触发，且要求落点在目标一侧）。所以它成立时这一项直接算通过。
             var requiredHorizontalMove = Mathf.Min(MinHorizontalMove, Mathf.Max(1.5f, startDistanceToTarget * 0.5f));
-            var moved = maxHorizontal >= requiredHorizontalMove || gapRecorded;
+            var moved = maxHorizontal >= requiredHorizontalMove;
+            context.Check("nav.noTeleport", "开始移动后没有通过传送完成路线", McsBenchmarkObservation.Walked(botOwner, commandTime));
             context.Check(
                 "nav.moved",
                 "护航真的移动了（不走就无从谈跨缺口）",
                 moved,
                 $"过程中最大水平位移 {maxHorizontal:F1}m（要求 ≥ {requiredHorizontalMove:F1}m"
-                + $"，= min({MinHorizontalMove:F1}m, max(1.5m, 起点距目标 {startDistanceToTarget:F1}m × 0.5))）"
-                + (gapRecorded ? "；但已记录到跨缺口事件 ⇒ 直接判通过" : string.Empty));
+                + $"，= min({MinHorizontalMove:F1}m, max(1.5m, 起点距目标 {startDistanceToTarget:F1}m × 0.5))）");
 
             context.Check(
                 $"nav.gap.{ExpectedGapType}",
                 $"它真的做出了「{GapLabel}」（跨缺口）这个动作，而不是绕路过去",
                 gapRecorded,
                 gapRecorded
-                    ? $"跨缺口事件：{gapRecord.Type}，开始规划于 {McsBenchmarkLog.FormatVector(gapRecord.Position)}，"
+                    ? $"跨缺口事件：{gapRecord.Type}，实际落地于 {McsBenchmarkLog.FormatVector(gapRecord.Position)}，"
                       + $"落点 {McsBenchmarkLog.FormatVector(gapRecord.FarPoint)}，"
                       + $"判定依据：{gapMatchedBy}，下令后 {gapRecord.Time - commandTime:F1}s"
                     : $"没有在下令之后记录到 {ExpectedGapType}。"
@@ -648,8 +752,6 @@ namespace MiyakoCarryService.Client.Test.Tests
                       + $"（场景参数：落差 {anchorDrop:F2}m / 水平偏移 {anchorHorizontal:F1}m）"
                       + $"；过程参考：起点 Y={startPosition.y:F2}，最低 Y={minY:F2}，"
                       + $"落差 {startPosition.y - minY:F2}m，最大水平位移 {maxHorizontal:F1}m。"
-                      + $"若全程一条 {ExpectedGapType} 都没有，说明这段路在 NavMesh 上是**连通的**（坡道 / 楼梯 / 缓坡），"
-                      + "压根没有「边缘」可走 —— 换一处有明确边缘的位置即可；**边缘不必高**，短台阶同样有效"
                       + "\n      跨缺口规划诊断（每一道闸门的实测结果）："
                       + McsBenchmarkVaultProbe.Describe(botOwner, commandTime));
 
@@ -659,20 +761,9 @@ namespace MiyakoCarryService.Client.Test.Tests
                                + $"（落差 {startPosition.y - minY:F2}m，锚点落差 {anchorDrop:F2}m），"
                                + $"最大水平位移 {maxHorizontal:F1}m，起点距目标 {startDistanceToTarget:F1}m");
 
-            // 判据与上面的轮询一致：`TargetPos` 为主，它为空时才退回紧的锚点兜底半径
-            var arrived = finalOwnTargetDistance >= 0f
-                ? finalOwnTargetDistance <= OwnTargetArriveRadius
-                : finalDistance <= anchorArriveRadius;
-
-            context.Check(
-                "nav.arrived",
-                "最终到达目标（按它自己的目标点判定 —— 指令目标点带 ±1~4m 随机偏移）",
-                arrived,
-                (finalOwnTargetDistance >= 0f
-                    ? $"距它自己的目标点 {finalOwnTargetDistance:F1}m（上限 {OwnTargetArriveRadius:F1}m）"
-                    : $"它自己的目标点已清空（TargetPos=<null>）⇒ 退回锚点兜底：距锚点 {finalDistance:F1}m"
-                      + $"（上限 {anchorArriveRadius:F1}m）")
-                + $"，距锚点 {finalDistance:F1}m，起点距目标 {startDistanceToTarget:F1}m，"
+            context.Check("nav.arrived", "同层到达原指令坐标",
+                NavBridge.Arrived(botPlayer.Position, snappedTarget, OwnTargetArriveRadius),
+                $"距锚点 {finalDistance:F1}m，起点距目标 {startDistanceToTarget:F1}m，"
                 + $"用时 {pending.ElapsedSeconds:F1}s" + (pending.TimedOut ? "，超时" : string.Empty));
 
             // —— 本项账本（L2 / Wave 2）：通用层 + 兜底的候选，**只记录、不判红** ——
@@ -776,10 +867,5 @@ namespace MiyakoCarryService.Client.Test.Tests
         /// </summary>
         protected override McsBenchmarkVaultMark VaultMark => McsBenchmarkAnchors.VaultWindowMark;
 
-        /// <summary>
-        /// 翻窗必须钉住移动目标点：`NavGapDetector` 用"起点→目标"的**方向**做射线探测，
-        /// 目标被随机偏移时方向会偏 ~40°，射线就打在窗框/旁边的墙上（实测就是这么误判成"翻不过去"的）。
-        /// </summary>
-        protected override bool PinsExactMoveTarget => true;
     }
 }

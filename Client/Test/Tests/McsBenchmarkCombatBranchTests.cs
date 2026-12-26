@@ -122,6 +122,7 @@ namespace MiyakoCarryService.Client.Test.Tests
         private static readonly string[] VisibleEngagementFamily =
         {
             "Mcs:AttackMovingClose",
+            "Mcs:TurnCover",
             "Mcs:AttackMoving",
             "Mcs:StandAndShoot",
             "Mcs:SeekCover",
@@ -139,7 +140,7 @@ namespace MiyakoCarryService.Client.Test.Tests
             "Mcs:FightNoEnemy", "Mcs:ReactToHit", "Mcs:ShiftCover", "Mcs:CoverPeak", "Mcs:MeleeAttack", "Mcs:SmokeGrenad",
             "Mcs:DogFight", "Mcs:AttackMovingClose", "Mcs:SuppressedSeekCover", "Mcs:SeekCover",
             "Mcs:AttackMoving", "Mcs:StandAndShoot", "Mcs:RushEnemyNear", "Mcs:SuppressFire",
-            "Mcs:RushEnemy1", "Mcs:RushEnemy2", "Mcs:MonitorBlockedLine", "Mcs:MoveOutFriend", "Mcs:FlankForClearShot",
+            "Mcs:RushEnemy1", "Mcs:RushEnemy2", "Mcs:MonitorBlockedLine", "Mcs:TurnCover", "Mcs:MoveOutFriend", "Mcs:FlankForClearShot",
             "Mcs:BlindFireBlockedLine", "Mcs:ReloadInCover",
             "Mcs:TooClose1", "Mcs:TooFar1", "Mcs:Partoling1",
             "Mcs:TooClose2", "Mcs:TooFar2", "Mcs:Partoling2",
@@ -199,6 +200,12 @@ namespace MiyakoCarryService.Client.Test.Tests
 
         public override IEnumerator Execute(McsBenchmarkContext context)
         {
+            context.Check("combat.woundRisk", "出血、要害低血量和持续失血均阻止普通搜刮",
+                Datas.McsBotPlayerData.CriticalWound(true, 1f, 1f, false)
+                && Datas.McsBotPlayerData.CriticalWound(false, 0.64f, 1f, false)
+                && Datas.McsBotPlayerData.CriticalWound(false, 1f, 0.64f, false)
+                && Datas.McsBotPlayerData.CriticalWound(false, 1f, 1f, true)
+                && !Datas.McsBotPlayerData.CriticalWound(false, 0.65f, 1f, false));
             var leadPlayer = context.LeadPlayer;
             var botPlayers = context.BotPlayers;
 

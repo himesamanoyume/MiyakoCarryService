@@ -38,7 +38,7 @@ namespace MiyakoCarryService.Client.Mgrs
                     continue;
                 }
 
-                if (trap.TrapType == ETrapType.BarbedWire && trap.gameObject.activeSelf)
+                if (trap.TrapType == ETrapType.BarbedWire && trap.transform.childCount > 0)
                 {
                     var data = trap.GetData();
                     if (data != null)

@@ -4,8 +4,18 @@ using UnityEngine;
 
 namespace MiyakoCarryService.Client.Models
 {
+    internal enum ENavPassage
+    {
+        None, Cistern, Office, Crate, Bedroom, OfficeEntry, Descent, Sewer
+    }
+
     public class NavGapInfo
     {
+        internal ENavPassage Passage;
+        internal Collider Sill;
+        internal EFT.Interactive.Door Door;
+        internal BoxCollider Trigger;
+        internal Vector3[] Steps;
         public ENavGapType Type;
         public Vector3 NearPoint;
         public Vector3 FarPoint;
