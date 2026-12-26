@@ -1086,6 +1086,10 @@ namespace MiyakoCarryService.Client.Mgrs
                         mcsBotPlayerData.ProxyDoor = door;
                         mcsBotPlayerData.TargetPos = stance;
                     }
+                    else if (interactableObjectData is SwitchData power && power.PowerStance(mcsBotPlayer.Location, out var powerStance))
+                    {
+                        mcsBotPlayerData.TargetPos = powerStance;
+                    }
                     else if (mcsBotPlayer.Location == "laboratory" && interactableObjectData is SwitchData { CabinButton: true } cabin)
                     {
                         if (!cabin.CabinFloor(botOwner.Position, out var floor))

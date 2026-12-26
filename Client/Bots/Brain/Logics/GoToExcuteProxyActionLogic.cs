@@ -95,6 +95,18 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 var offset = BotOwner.Position - targetPos.Value;
                 var sqrDistance = BotOwner.Position.McsSqrDistance(targetPos.Value);
 
+                if (mcsBotPlayerData.Player.Location == "RezervBase" && mcsBotPlayerData.ProxyTargetId == Navigation.NavBridge.PowerSwitchId
+                    && Navigation.NavBridge.Arrived(targetPos.Value, Navigation.NavBridge.PowerSwitch, 0.5f))
+                {
+                    if (!Navigation.NavBridge.InPowerRoom(BotOwner.Position) || !Navigation.NavBridge.Arrived(BotOwner.Position, targetPos.Value, 0.65f)) return;
+                    if (Singleton<GameWorld>.Instance.FindInteractableObjectData(mcsBotPlayerData.ProxyTargetId) is not SwitchData power
+                        || !power.PowerStance(mcsBotPlayerData.Player.Location, out _) || power.Switch.DoorState != EDoorState.Shut)
+                    {
+                        InteractionCallback(mcsBotPlayerData);
+                        mcsBotPlayerData.MoveResetRequested = true;
+                        return;
+                    }
+                }
                 if (mcsBotPlayerData.Player.Location == "laboratory" && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction)
                     && Singleton<GameWorld>.Instance.FindInteractableObjectData(mcsBotPlayerData.ProxyTargetId) is SwitchData { CabinButton: true } cabin
                     && !cabin.CabinFloor(BotOwner.Position, out _, true))
@@ -225,9 +237,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     var interactionResult = new InteractionResult(EInteractionType.Open);
                     if (interactableObjectData is SwitchData switchData)
                     {
+                        var version = mcsBotPlayerData.IntentVersion;
                         mcsBotPlayerData.Player.ExecuteInteraction(switchData.Switch, interactionResult);
                         await Task.Delay(1000);
-                        InteractionCallback(mcsBotPlayerData);
+                        if (mcsBotPlayerData.IntentVersion == version) InteractionCallback(mcsBotPlayerData);
                     }
                 }
                 else if (mcsBotPlayerData.HasIntent(Intents.ShouldStationaryWeaponProxyAction))

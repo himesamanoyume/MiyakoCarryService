@@ -29,6 +29,20 @@ namespace MiyakoCarryService.Client.Datas
             _switchRef = null;
         }
 
+        internal bool PowerStance(string map, out Vector3 stance)
+        {
+            stance = default;
+            var button = Switch;
+            var point = Bots.Navigation.NavBridge.PowerSwitch;
+            if (map != "RezervBase" || button == null || button.Id != Bots.Navigation.NavBridge.PowerSwitchId
+                || button.ExfiltrationPoint?.Settings.Name != "EXFIL_Bunker" || !button.isActiveAndEnabled || !button.Operatable
+                || (button.GetInteractionPosition(point) - point).sqrMagnitude > 2.56f
+                || !NavMesh.SamplePosition(point, out var mesh, 0.4f, -1) || !Bots.Navigation.NavBridge.InPowerRoom(mesh.position)
+                || !NavGapDetector.Supported(mesh.position, out _) || !NavGapDetector.CanStand(mesh.position)) return false;
+            stance = mesh.position;
+            return true;
+        }
+
         internal bool CabinButton => Switch != null && Switch.ExfiltrationPoint is { } exit && exit.Switch == Switch
             && exit.Settings.ExfiltrationType == EExfiltrationType.Manual && Switch.TargetStatus == EExfiltrationStatus.Countdown;
 

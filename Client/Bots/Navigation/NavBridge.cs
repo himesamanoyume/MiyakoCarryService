@@ -154,7 +154,18 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         {
             corners = path.corners;
             var approaching = false;
+            var powerApproach = false;
             var complete = path.status == NavMeshPathStatus.PathComplete && Connected(corners, start, target);
+            if (!complete && travel && owner.GetPlayer.Location == "RezervBase" && Arrived(target, PowerSwitch, 0.5f)
+                && owner.GetMcsBotPlayerData()?.ProxyTargetId == PowerSwitchId && (start - PowerOutside).sqrMagnitude > 100f)
+            {
+                powerApproach = true;
+                target = PowerOutside;
+                path = new NavMeshPath();
+                NavMesh.CalculatePath(start, target, -1, path);
+                corners = path.corners;
+                complete = path.status == NavMeshPathStatus.PathComplete && Connected(corners, start, target);
+            }
             if (!complete && Arrived(start, target, 0.4f) && !TrapAvoidanceMgr.Blocked(target, target, owner)
                 && !Physics.Linecast(start + Vector3.up, target + Vector3.up, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
             {
@@ -190,7 +201,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
             if (!complete) return false;
             _routeFailure = null;
-            if (corners != null && corners.Length > 1 && (path.status != NavMeshPathStatus.PathComplete || _recoveryQueries > 0)
+            if (corners != null && corners.Length > 1 && (powerApproach || path.status != NavMeshPathStatus.PathComplete || _recoveryQueries > 0)
                 && TrapAvoidanceMgr.Current is { } current
                 && !current.ClearDetour(owner, corners, null, out var issue)) return RejectLeg(issue, 0, 1, start, target, corners[^1]);
             var traps = TrapAvoidanceMgr.Current;
@@ -201,29 +212,97 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return true;
             }
             _routeFailure = "hazardBlocked";
-            if (!travel || approaching || !traps.HitsWire(owner, start, corners)) return false;
+            if (!travel || !traps.FirstBarrier(owner, start, corners, out var obstacle) || !obstacle.Wire) return false;
+            var goal = approaching ? corners[^1] : target;
+            var site = owner.GetMcsBotPlayerData();
+            var name = site?.EscortZone is TransitData transit ? transit.TransitPoint?.parameters.name : site?.EscortExit ?? site?.ProxyTargetId;
             var map = owner.GetPlayer.Location;
-            var bypass = Road(map, start, target, true);
-            if (bypass == null) return false;
-            for (var attempt = 0; attempt < 2; attempt++)
+            var rail = ReserveTransit(map, name, goal);
+            var limit = NavGapDetector.PathLength(corners) + 180f;
+            var tries = 0;
+            string first = null;
+            var central = false;
+            var triedCentral = false;
+            bool Try(Vector3[] via, out Vector3[] route)
             {
+                route = null;
+                if (via == null || tries >= 5) return false;
+                tries++;
                 _routeFailure = null;
-                if (TryVia(start, target, bypass, out corners))
+                if (TryVia(start, goal, via, out var candidate))
                 {
-                    if (!traps.ClearDetour(owner, corners, null, out var barrier)) _routeFailure = barrier;
-                    else if (traps.TryRoute(owner, start, ref corners, 1))
+                    if (NavGapDetector.PathLength(candidate) > limit) _routeFailure = "detourLimit";
+                    else if (!Arrived(candidate[^1], goal, 0.4f)) _routeFailure = "detourEndpoint";
+                    else if (traps.FirstBarrier(owner, start, candidate, out var hit))
                     {
+                        central |= rail != 0 && hit.Wire && ReserveWire(hit.Center) == 2;
+                        _routeFailure = hit.Wire ? "wireBlocked" : "hazardBlocked";
+#if DEBUG
+                        _routeFailure += $"@{hit.Center:F2}";
+#endif
+                    }
+                    else if (!traps.ClearDetour(owner, candidate, null, out var barrier)) _routeFailure = barrier;
+                    else
+                    {
+                        route = candidate;
                         _detours++;
-                        Trace(owner, "wireBypass", start, target);
+                        Trace(owner, $"wireBypass site={name} tries={tries}", start, goal);
                         return true;
                     }
-                    else _routeFailure = "wireBlocked";
                 }
-                var other = Road(map, start, target, true, true);
-                if (other == null || other[0] == bypass[0]) break;
-                bypass = other;
+                first ??= _routeFailure;
+                return false;
             }
+
+            if (rail != 0)
+            {
+                var region = ReserveWire(obstacle.Center);
+                triedCentral = region == 2;
+                if (Try(RailRoad(rail, region), out corners)
+                    || region == 3 && rail == 20 && Try(RailRoad(rail, region, true), out corners)) return true;
+            }
+            var power = map == "RezervBase" && (Arrived(goal, PowerOutside, 0.5f) || Arrived(goal, PowerSwitch, 0.5f));
+            var bunker = map == "RezervBase" && Arrived(goal, new(62.1f, -6.914f, -189.6f), 0.5f);
+            var road = power && name != PowerSwitchId || bunker && name != "EXFIL_Bunker" ? null : Road(map, start, goal, true);
+            if (road != null)
+            {
+                if (Try(road, out corners)) return true;
+                var other = Road(map, start, goal, true, true);
+                if (other != null && other[0] != road[0] && Try(other, out corners)) return true;
+            }
+            if (central && !triedCentral && Try(RailRoad(rail, 2), out corners)) return true;
+#if DEBUG
+            _routeFailure = $"wire@{obstacle.Center:F2} site={name} tries={tries} first={first} last={_routeFailure}";
+#endif
             return false;
+        }
+
+        internal static int ReserveTransit(string map, string name, Vector3 target) => map != "RezervBase" ? 0 : name switch
+        {
+            "REZ_TRANSIT_19" when Arrived(target, new(215.985f, -6.789f, -202.36f), 0.5f) => 19,
+            "REZ_TRANSIT_20" when Arrived(target, new(238.746f, -7.064f, -124.282f), 0.5f) => 20,
+            _ => 0
+        };
+
+        internal static int ReserveWire(Vector3 center)
+        {
+            if (Arrived(center, new(42.87f, -5.75f, 85.83f), 0.5f)) return 1;
+            if (Arrived(center, new(27.28f, -5.90f, -48.41f), 0.5f) || Arrived(center, new(-12.83f, -5.90f, -37.66f), 0.5f)) return 2;
+            return Arrived(center, new(74.12f, -5.90f, -60.97f), 0.5f) ? 3 : 0;
+        }
+
+        internal static Vector3[] RailRoad(int transit, int region, bool east = false)
+        {
+            if (transit is not (19 or 20) || region is < 1 or > 3) return null;
+            Vector3[] approach = region switch
+            {
+                1 => [new(-77.60f, -6.62f, 119.13f), new(-16.62f, -6.89f, 49.62f)],
+                2 => [new(-43.78f, -7f, -47.69f), new(-15.43f, -6.95f, -55.87f), new(19.21f, -6.95f, -65.87f)],
+                _ => [east ? new(62.36f, -6.95f, -79.52f) : new(53.55f, -6.87f, -77.38f)]
+            };
+            return transit == 19
+                ? [.. approach, new(61.82f, -6.88f, -149.65f), new(161.1f, -5.21f, -167.76f), new(203.37f, -6.86f, -197.09f)]
+                : [.. approach, new(88.8f, -6.93f, -85.94f), new(186.15f, -6.9f, -117.65f), new(232.38f, -7f, -139.74f)];
         }
 
         internal static int SouthRoadStart(Vector3 start) => start.z < 0f ? 0 : start.z < 180f ? 1
@@ -237,7 +316,15 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 "RezervBase" when Near(new(238.746f, -7.064f, -124.282f)) => alternate
                     ? [new(186.15f, -6.9f, -117.65f), new(232.38f, -7f, -139.74f)]
                     : [new(224.5f, -6.69f, -166.2f), new(215f, -6.815f, -150f), new(233.5f, -7.06f, -138f)],
-                "RezervBase" when Near(new(215.985f, -6.789f, -202.36f)) => [new(161.1f, -5.21f, -167.76f), new(203.37f, -6.86f, -197.09f)],
+                "RezervBase" when Near(new(215.985f, -6.789f, -202.36f)) => alternate
+                    ? [new(203.37f, -6.86f, -197.09f), new(211.1f, -6.95f, -219.52f), new(213.51f, -6.89f, -211.13f)]
+                    : [new(161.1f, -5.21f, -167.76f), new(203.37f, -6.86f, -197.09f)],
+                "RezervBase" when Near(PowerOutside, 0.5f) || Near(PowerSwitch, 0.5f) =>
+                    [new(65.43f, -4.99f, -100.92f), new(3f, -5.11f, -81.07f), new(-16.63f, -6.92f, -55.97f),
+                        new(-25.61f, -6.81f, -24.52f), new(-22.81f, -6.83f, 2.73f), new(-54.49f, -6.94f, 63.58f)],
+                "RezervBase" when Near(new(62.1f, -6.914f, -189.6f), 0.5f) =>
+                    [new(-22.81f, -6.83f, 2.73f), new(-25.61f, -6.81f, -24.52f), new(-16.63f, -6.92f, -55.97f),
+                        new(3f, -5.11f, -81.07f), new(65.43f, -4.99f, -100.92f), new(82.28f, -6.81f, -153.25f)],
                 "RezervBase" when Near(new(40.18f, -6.664f, 76.45f)) => [new(65.55f, -6.86f, 17.75f), new(49.6f, -6.82f, 45.91f)],
                 "bigmap" when Near(new(650.645f, 0.488f, 124.937f)) => [new(587.86f, 8.82f, 141.96f), new(627.59f, 2.68f, 123.66f)],
                 "Interchange" when Near(new(-201.52f, 21.358f, -357.829f)) => [new(122.89f, 21.37f, -298.37f), new(-66.64f, 21.42f, -322.68f)],
@@ -273,7 +360,10 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     [new(74.46f, 2.68f, 246.25f), new(-109.1f, 2.32f, 217.83f), new(-200.73f, 2.29f, 218.66f)],
                 "TarkovStreets" when start.x > -230f && Near(new(-263.41f, 2.9f, 43.19f)) => [new(-243.97f, 2.25f, 124.54f), new(-258.17f, 2.27f, 104.61f)],
                 "Woods" when start.x < 300f && Near(new(573.986f, -1.749f, -85.26f)) => [new(418.45f, -6.15f, 9.01f)],
-                "RezervBase" when Near(new(-60.883f, -6.822f, 77.927f), 1.5f) => [new(3f, -5.11f, -81.07f), new(-22.81f, -6.83f, 2.73f), new(-54.49f, -6.94f, 63.58f)],
+                "RezervBase" when Near(new(62.1f, -6.914f, -189.6f), 0.5f) && NearPowerRoom(start) =>
+                    [new(-22.81f, -6.83f, 2.73f), new(-25.61f, -6.81f, -24.52f), new(-16.63f, -6.92f, -55.97f),
+                        new(3f, -5.11f, -81.07f), new(65.43f, -4.99f, -100.92f), new(82.28f, -6.81f, -153.25f)],
+                "RezervBase" when Near(PowerSwitch, 1.5f) || Near(PowerOutside, 0.5f) => [new(3f, -5.11f, -81.07f), new(-22.81f, -6.83f, 2.73f), new(-54.49f, -6.94f, 63.58f)],
                 _ => null
             };
         }
@@ -525,7 +615,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return false;
         }
 
-        private static bool TryThreshold(BotOwner owner, string map, Vector3 start, Vector3 target, out NavGapInfo gap)
+        internal const string PowerSwitchId = "autoId_00632_EXFIL";
+        internal static readonly Vector3 PowerSwitch = new(-60.883f, -6.822f, 77.927f);
+        private static readonly Vector3 PowerOutside = new(-62.413f, -7.048f, 74.322f);
+        private static bool NearPowerRoom(Vector3 point) => (point - PowerOutside).sqrMagnitude <= 144f;
+        internal static bool InPowerRoom(Vector3 p) => p.x is >= -63.6f and <= -60f && p.y is >= -7.3f and <= -6.4f
+            && p.z is >= 75.85f and <= 78.8f;
+
+        private bool TryThreshold(BotOwner owner, string map, Vector3 start, Vector3 target, out NavGapInfo gap)
         {
             gap = null;
             if (map == "Labyrinth" && Mathf.Abs(start.z - 67.5f) < 6f && Mathf.Abs(start.y - 0.08f) < 0.55f)
@@ -542,11 +639,26 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
             if (map != "RezervBase") return false;
             var inside = new Vector3(-63.30f, -6.864f, 75.90f);
-            var outside = new Vector3(-62.413f, -7.048f, 74.322f);
-            static bool InRoom(Vector3 p) => p.x is >= -63.6f and <= -60f && p.y is >= -7.3f and <= -6.4f && p.z is >= 75.85f and <= 78.8f;
-            if (InRoom(start) == InRoom(target) || (start - inside).sqrMagnitude > 144f) return false;
-            return InRoom(start) ? NavGapDetector.TryPassage(owner, start, inside, outside, target, out gap)
-                : NavGapDetector.TryPassage(owner, start, outside, inside, target, out gap);
+            var leaving = InPowerRoom(start);
+            if (leaving == InPowerRoom(target) || (start - inside).sqrMagnitude > 144f) return false;
+            var near = leaving ? inside : PowerOutside;
+            var far = leaving ? new Vector3(-62.445f, -7.048f, 74.332f) : inside;
+            if (!NavMesh.SamplePosition(near, out var aMesh, 0.35f, -1) || !NavMesh.SamplePosition(far, out var bMesh, 0.35f, -1)
+                || !NavGapDetector.Supported(aMesh.position, out near) || !NavGapDetector.Supported(bMesh.position, out far)
+                || !NavGapDetector.BridgeSpan(near, far) || NavGapExecutor.IsVaultBlacklisted(near)
+                || !NavGapDetector.CanStand(far) || !NavGapDetector.Corridor(near, far, 1.25f, owner)) return false;
+            Vector3[] first = [start];
+            if (!Arrived(start, near, 0.28f) && (!TryLeg(start, near, out first)
+                || !TriggerData.ClearLeg(owner, start, near, string.Empty, 18f))) return false;
+            if (!leaving && !TriggerData.ClearLeg(owner, far, target, string.Empty, 8f)) return false;
+            if (leaving && !Arrived(far, target, 0.4f) && !TryLeg(far, target, out _))
+            {
+                if (owner.GetMcsBotPlayerData()?.EscortExit != "EXFIL_Bunker" || Road(map, far, target, false) is not { } via) return false;
+                if (!TryVia(far, target, via, out var tail) || TrapAvoidanceMgr.Current is not { } traps
+                    || traps.FirstBarrier(owner, far, tail, out _) || !traps.ClearDetour(owner, tail, "EXFIL_Bunker")) return false;
+            }
+            gap = new NavGapInfo { NearPoint = near, FarPoint = far, Way = [.. first, far], Type = ENavGapType.Crouch };
+            return true;
         }
 
         private static bool TryTransit(BotOwner owner, string map, Vector3 start, Vector3 target, out NavGapInfo gap)

@@ -2033,7 +2033,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     if (!blocked && !NavBridge.IsCrossing && zone.CanAdvanceOutside(corners, 15f))
                     {
                         var step = GetPointAlongPathAtDistance(corners, 15f);
-                        if (zone.Outside(step, 2f))
+                        if (zone.Outside(step, 2f) && (escortPos.Value - step).sqrMagnitude > 625f)
                         {
                             McsBotPlayerData.EscortStop = _currentMoveTarget = step;
                             McsBotPlayerData.RetryEscortStop = false;
@@ -2416,7 +2416,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             if (!McsBotPlayerData.IsTaskRunning && BotOwner.GoToSomePointData.IsCome() && McsBotPlayerData.TargetPos.HasValue
-                && (BotOwner.Position.McsSqrDistance(McsBotPlayerData.TargetPos.Value) > 9f || McsBotPlayerData.QuestZone?.Inside(BotOwner.Position) == false))
+                && (BotOwner.Position.McsSqrDistance(McsBotPlayerData.TargetPos.Value) > 9f || McsBotPlayerData.QuestZone?.Inside(BotOwner.Position) == false
+                    || McsBotPlayerData.ProxyTargetId == NavBridge.PowerSwitchId && NavBridge.Arrived(McsBotPlayerData.TargetPos.Value, NavBridge.PowerSwitch, 0.5f)
+                        && (!NavBridge.InPowerRoom(BotOwner.Position) || !NavBridge.Arrived(BotOwner.Position, McsBotPlayerData.TargetPos.Value, 0.65f))))
             {
                 _nextUpdatePosTime = 0f;
                 return true;
