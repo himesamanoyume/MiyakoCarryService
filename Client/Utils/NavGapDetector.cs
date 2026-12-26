@@ -308,7 +308,7 @@ namespace MiyakoCarryService.Client.Utils
             }
 
             var dir = toTarget / targetDistance;
-            if (!PlayerVaultHints.TryFind(startPos, dir, out var hint, 10f))
+            if (!PlayerVaultHints.TryFind(startPos, dir, out var hint, 10f, path.status != NavMeshPathStatus.PathComplete))
             {
                 return false;
             }
@@ -328,6 +328,8 @@ namespace MiyakoCarryService.Client.Utils
                 return false;
             }
 
+            if (hint.Type is ENavGapType.Crawl or ENavGapType.Crouch or ENavGapType.Bridge)
+                return TryPassage(startPos, nearSample.position, farSample.position, targetPos, out gap);
             var toNearPath = new NavMeshPath();
             if (!NavMesh.CalculatePath(startPos, nearSample.position, -1, toNearPath) || toNearPath.status != NavMeshPathStatus.PathComplete)
             {

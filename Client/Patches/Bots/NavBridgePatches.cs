@@ -38,6 +38,7 @@ namespace MiyakoCarryService.Client.Patches.Bots
         [PatchPrefix]
         public static bool Prefix(Player __instance, Vector3 position)
         {
+            if (!__instance.IsAI) Utils.PlayerVaultHintRecorder.Forget(__instance.MovementContext);
             var botOwner = __instance.AIData?.BotOwner;
             if (botOwner == null)
             {

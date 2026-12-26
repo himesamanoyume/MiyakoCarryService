@@ -12,23 +12,26 @@ namespace MiyakoCarryService.Client.Utils
 
         public static void Add(VaultHint hint)
         {
+            if (hint == null || (hint.EndPos - hint.StartPos).sqrMagnitude < 0.09f) return;
             var start = hint.StartPos;
             start.y = 0f;
             for (var i = 0; i < _hints.Count; i++)
             {
                 var existing = _hints[i].StartPos;
                 existing.y = 0f;
-                if (Mathf.Abs(hint.StartPos.y - _hints[i].StartPos.y) < 0.75f && Vector3.Distance(start, existing) <= 1.5f)
+                if (hint.Type == _hints[i].Type && Vector3.Dot(hint.Forward, _hints[i].Forward) > 0f
+                    && Mathf.Abs(hint.StartPos.y - _hints[i].StartPos.y) < 0.75f && Vector3.Distance(start, existing) <= 1.5f)
                 {
                     _hints[i] = hint;
                     return;
                 }
             }
 
+            if (_hints.Count >= 128) _hints.RemoveAt(0);
             _hints.Add(hint);
         }
 
-        public static bool TryFind(Vector3 anchor, Vector3 dir, out VaultHint hint, float maxDistance = 3f)
+        public static bool TryFind(Vector3 anchor, Vector3 dir, out VaultHint hint, float maxDistance = 3f, bool includePassages = false)
         {
             hint = null;
             dir.y = 0f;
@@ -41,6 +44,7 @@ namespace MiyakoCarryService.Client.Utils
             var best = float.MaxValue;
             foreach (var candidate in _hints)
             {
+                if (candidate.Expires > 0f && Time.time > candidate.Expires || !includePassages && candidate.Type is not (Enums.ENavGapType.Vault or Enums.ENavGapType.StepUp)) continue;
                 var toStart = candidate.StartPos - anchor;
                 if (Mathf.Abs(toStart.y) > 0.75f) continue;
                 toStart.y = 0f;
@@ -74,6 +78,7 @@ namespace MiyakoCarryService.Client.Utils
 
         public static void Clear()
         {
+            PlayerVaultHintRecorder.Clear();
             _hints.Clear();
         }
     }

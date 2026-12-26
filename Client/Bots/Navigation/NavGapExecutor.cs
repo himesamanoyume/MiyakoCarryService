@@ -22,6 +22,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private const float ABORT_GUARD_DURATION = 1.5f;
         private const float VAULT_BLACKLIST_RADIUS = 1.5f;
         private const float VAULT_BLACKLIST_DURATION = 60f;
+        private static long _sequence;
+        private long _order;
+        private float _lastTick;
+        private float _queuedAt;
+        private bool _waiting;
         private ENavPassage _passage;
         private Collider _sill;
         private Vector3[] _approach;
@@ -58,7 +63,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         public bool IsHoppingNow => _hopping;
 
         internal static bool ControlsMovement(BotOwner owner) => owner != null && _crossingBots.TryGetValue(owner, out var active)
-            && (active._hopping || active._lowPass || active._passage != ENavPassage.None);
+            && (active._waiting || active._hopping || active._lowPass || active._passage != ENavPassage.None);
 
         public static bool IsHopping(BotOwner botOwner)
         {
@@ -67,6 +72,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
         internal static void ClearRaidState()
         {
+            _sequence = 0;
             _crossingBots.Clear();
             _recentAborts.Clear();
             _recentHopEnds.Clear();
@@ -180,6 +186,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return;
             }
 
+            PlayerVaultHintRecorder.Observe(botOwner.GetMcsBotPlayerData()?.LeadPlayer);
             if (!_rescueWatches.TryGetValue(botOwner, out var watch))
             {
                 watch = new RescueWatch();
@@ -198,6 +205,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         {
             var sameGap = _hasGap && _botOwner == botOwner && Vector3.Distance(gap.NearPoint, _lastGapNear) <= 1f;
 
+            _order = ++_sequence;
+            _lastTick = _queuedAt = Time.time;
+            _waiting = false;
             _passage = gap.Passage;
             _stage = 0;
             _sill = gap.Sill;
@@ -230,9 +240,41 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _crossingBots[botOwner] = this;
         }
 
+        internal static bool SamePassage(Vector3 a, Vector3 b, Vector3 c, Vector3 d)
+        {
+            return (a - c).sqrMagnitude <= 2.25f || (b - d).sqrMagnitude <= 2.25f
+                || (a - d).sqrMagnitude <= 2.25f && (b - c).sqrMagnitude <= 2.25f;
+        }
+
+        private bool WaitForTurn()
+        {
+            foreach (var other in _crossingBots.Values)
+            {
+                if (other == this || other._botOwner == null || other._botOwner.IsDead || other._botOwner.GetPlayer == null
+                    || Time.time - other._lastTick > 2f || !SamePassage(_edge, _destination, other._edge, other._destination)) continue;
+                if (other._hopping || other._order < _order) return true;
+            }
+            return false;
+        }
+
         private void Tick(BotOwner botOwner)
         {
             var pos = botOwner.Position;
+            _lastTick = Time.time;
+            if (!_hopping && WaitForTurn())
+            {
+                if (!_waiting) botOwner.Mover.Stop();
+                _waiting = true;
+                botOwner.Mover._lastTimePosChanged = Time.time;
+                if (Time.time - _queuedAt > 45f) { NextPlanCooldownUntil = Time.time + 1f; Cancel(); }
+                return;
+            }
+            if (_waiting)
+            {
+                _waiting = false;
+                _startTime = Time.time;
+                if (IsVaultBlacklisted(_edge) || IsVaultBlacklisted(_face)) { Cancel(); return; }
+            }
             if (!_hopping && TrapAvoidanceMgr.Blocked(_edge, _destination))
             {
                 NextPlanCooldownUntil = Time.time + 3f;
@@ -670,6 +712,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var pos = botOwner.Position;
             if (!botOwner.GetPlayer.MovementContext.IsGrounded || !NavMesh.SamplePosition(pos, out var sample, 0.3f, -1)
                 || TrapAvoidanceMgr.Blocked(pos, sample.position)) return;
+            if (_passage == ENavPassage.None && _hopping && _type != ENavGapType.StepDown)
+                PlayerVaultHints.Add(new VaultHint { StartPos = _edge, EndPos = sample.position, Forward = (sample.position - _edge).normalized,
+                    Type = _type, Expires = Time.time + 90f });
             botOwner.Mover._lastGoodCastPoint = sample.position;
             botOwner.Mover._lastGoodCastPointTime = Time.time;
             NextPlanCooldownUntil = Time.time + 0.35f;
