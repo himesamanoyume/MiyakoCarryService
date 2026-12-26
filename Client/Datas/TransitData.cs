@@ -22,6 +22,35 @@ namespace MiyakoCarryService.Client.Datas
             _colliders = transitPoint.transform.GetComponentsInChildren<Collider>().ToList();
         }
 
+        internal bool TryWoodsLanding(BotOwner owner, Vector3 start, Vector3 target, float limit, out Vector3[] route)
+        {
+            route = null;
+            var point = TransitPoint;
+            if (point == null || !point.IsActive || point.parameters.id != 19 || point.parameters.location != "Woods"
+                || NavBridge.ReserveTransit(owner.GetPlayer.Location, point.parameters.name, target) != 19
+                || point.GetComponent<BoxCollider>() is not { enabled: true, isTrigger: true } box || !box.gameObject.activeInHierarchy
+                || !TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.75f) || TrapAvoidanceMgr.Current is not { } traps) return false;
+
+            var best = float.PositiveInfinity;
+            for (var i = 0; i < 9; i++)
+            {
+                if (i == 4) continue;
+                var probe = Probe(box, i);
+                probe.y = target.y;
+                if (!NavMesh.SamplePosition(probe, out var mesh, 0.45f, -1) || !NavGapDetector.Supported(mesh.position, out var floor)
+                    || !NavBridge.Arrived(mesh.position, floor, 0.25f) || !NavGapDetector.CanStand(floor)
+                    || (floor - target).sqrMagnitude <= 1f || !TrapAvoidanceMgr.Contains(box, floor + Vector3.up * 0.75f)
+                    || !NavBridge.TryLeg(start, mesh.position, out var leg) || !TrapAvoidanceMgr.Contains(box, leg[^1] + Vector3.up * 0.75f)
+                    || !NavBridge.Arrived(leg[^1], floor, 0.25f) || !NavGapDetector.CanStand(leg[^1])) continue;
+                var length = NavGapDetector.PathLength(leg);
+                if (length > limit || length >= best || traps.FirstBarrier(owner, start, leg, out _)
+                    || !traps.ClearDetour(owner, leg, string.Empty)) continue;
+                route = leg;
+                best = length;
+            }
+            return route != null;
+        }
+
         internal static bool CustomsBus(string map, string name, int id, string destination, Vector3 center) =>
             map == "bigmap" && name == "CUS_TRANSIT_42" && id == 42 && destination == "Shoreline"
             && NavBridge.Arrived(center, new(20.944f, -0.578f, 139.606f), 0.5f);

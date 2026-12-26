@@ -221,6 +221,19 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 && TrapAvoidanceMgr.Current is { } current
                 && !current.ClearDetour(owner, corners, null, out var issue)) return RejectLeg(issue, 0, 1, start, target, corners[^1]);
             var traps = TrapAvoidanceMgr.Current;
+            var site = owner.GetMcsBotPlayerData();
+            var map = owner.GetPlayer.Location;
+            if (travel && !approaching && map == "RezervBase" && site?.EscortZone is TransitData woods && site.EscortStop == null
+                && site.TargetPos == target && ReserveTransit(map, woods.TransitPoint?.parameters.name, target) == 19
+                && traps != null && traps.FirstBarrier(owner, start, corners, out var wire) && wire.Wire && WoodsLandingWire(wire.Center)
+                && woods.TryWoodsLanding(owner, start, target, NavGapDetector.PathLength(corners) + 30f, out var landing))
+            {
+                corners = landing;
+                site.TargetPos = landing[^1];
+                _detours++;
+                Trace(owner, "transitInterior site=REZ_TRANSIT_19", start, landing[^1]);
+                return true;
+            }
             var before = corners;
             if (traps == null || traps.TryRoute(owner, start, ref corners, corners.Length > 1 ? 1 : 0))
             {
@@ -230,9 +243,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _routeFailure = "hazardBlocked";
             if (!travel || !traps.FirstBarrier(owner, start, corners, out var obstacle) || !obstacle.Wire) return false;
             var goal = approaching ? corners[^1] : target;
-            var site = owner.GetMcsBotPlayerData();
             var name = site?.EscortZone is TransitData transit ? transit.TransitPoint?.parameters.name : site?.EscortExit ?? site?.ProxyTargetId;
-            var map = owner.GetPlayer.Location;
             var rail = ReserveTransit(map, name, goal);
             var limit = NavGapDetector.PathLength(corners) + 180f;
             var tries = 0;
@@ -251,7 +262,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     else if (!Arrived(candidate[^1], goal, 0.4f)) _routeFailure = "detourEndpoint";
                     else if (traps.FirstBarrier(owner, start, candidate, out var hit))
                     {
-                        central |= rail != 0 && hit.Wire && ReserveWire(hit.Center) == 2;
+                        central |= rail != 0 && hit.Wire && ReserveWire(hit.Center, rail) == 2;
                         _routeFailure = hit.Wire ? "wireBlocked" : "hazardBlocked";
 #if DEBUG
                         _routeFailure += $"@{hit.Center:F2}";
@@ -272,12 +283,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
             if (rail != 0)
             {
-                var region = ReserveWire(obstacle.Center);
+                var region = ReserveWire(obstacle.Center, rail);
                 triedCentral = region == 2;
                 if (Try(RailRoad(rail, region), out corners)
                     || region == 3 && rail == 20 && Try(RailRoad(rail, region, true), out corners)) return true;
             }
             var power = map == "RezervBase" && (Arrived(goal, PowerOutside, 0.5f) || Arrived(goal, PowerSwitch, 0.5f));
+            if (power && name == PowerSwitchId && Arrived(obstacle.Center, new(-11.96f, -5.71f, 60.58f), 0.5f)
+                && (Try(NorthPowerRoad(false), out corners) || Try(NorthPowerRoad(true), out corners))) return true;
             var bunker = map == "RezervBase" && Arrived(goal, new(62.1f, -6.914f, -189.6f), 0.5f);
             var road = power && name != PowerSwitchId || bunker && name != "EXFIL_Bunker" ? null : Road(map, start, goal, true);
             if (road != null)
@@ -300,8 +313,20 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _ => 0
         };
 
-        internal static int ReserveWire(Vector3 center)
+        internal static bool WoodsLandingWire(Vector3 center) => Arrived(center, new(214.77f, -5.93f, -200.46f), 0.5f)
+            || Arrived(center, new(210.87f, -5.95f, -215.52f), 0.5f);
+
+        internal static Vector3[] NorthPowerRoad(bool alternate) => alternate
+            ? [new(-20.61f, -6.87f, 22.70f), new(-28.93f, -6.89f, 41.54f), new(-54.49f, -6.94f, 63.58f)]
+            : [new(-28.93f, -6.89f, 41.54f), new(-54.49f, -6.94f, 63.58f)];
+
+        internal static int ReserveWire(Vector3 center, int transit = 0)
         {
+            if (transit == 19)
+            {
+                if (Arrived(center, new(21.18f, -5.71f, 91.70f), 0.5f)) return 1;
+                if (Arrived(center, new(53.25f, -5.90f, -58.41f), 0.5f) || Arrived(center, new(54.06f, -5.90f, -55.59f), 0.5f)) return 2;
+            }
             if (Arrived(center, new(42.87f, -5.75f, 85.83f), 0.5f)) return 1;
             if (Arrived(center, new(27.28f, -5.90f, -48.41f), 0.5f) || Arrived(center, new(-12.83f, -5.90f, -37.66f), 0.5f)) return 2;
             return Arrived(center, new(74.12f, -5.90f, -60.97f), 0.5f) ? 3 : 0;
