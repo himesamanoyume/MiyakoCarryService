@@ -51,6 +51,23 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             BotPathFinderCorePoints.FindPath(start, end, out corners) && Connected(corners, start, end);
 
         private string _routeFailure;
+        private string _firstFailure;
+        private int _failedIntent;
+        private Vector3 _failedTarget;
+
+        internal static float EscortRetryDelay(int failures) => failures switch
+        {
+            1 => 0.8f,
+            2 => 1.2f,
+            3 => 1.5f,
+            _ => 2f
+        };
+
+        internal void ReportAbandoned(BotOwner owner, Vector3 target)
+        {
+            Trace(owner, $"abandoned first={_firstFailure}", owner.Position, target, true);
+            _firstFailure = null;
+        }
 #if DEBUG
         private float _nextRouteLog;
 #endif
@@ -105,6 +122,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         {
             _routeFailure = null;
             _recoveryQueries = 0;
+            var intent = owner.GetMcsBotPlayerData()?.IntentVersion ?? -1;
+            if (_failedIntent != intent || !Arrived(target, _failedTarget, 0.4f)) _firstFailure = null;
             var detours = _detours;
             var result = PlanRoute(owner, start, target, path, travel, out corners);
             if (!result)
@@ -112,12 +131,20 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 var original = path.corners;
                 RejectLeg(path.status == NavMeshPathStatus.PathComplete ? "endpointMismatch" : path.status.ToString(),
                     0, 1, start, target, original.Length > 0 ? original[^1] : null);
+                _failedIntent = intent;
+                _failedTarget = target;
+                _firstFailure ??= _routeFailure;
                 Trace(owner, "failed", start, target);
             }
             else
             {
                 _routeFailure = null;
-                if (_recoveryQueries > 0 && detours == _detours)
+                if (_firstFailure != null)
+                {
+                    Trace(owner, $"resumed first={_firstFailure}", start, target, true);
+                    _firstFailure = null;
+                }
+                else if (_recoveryQueries > 0 && detours == _detours)
                     Trace(owner, Connected(corners, start, target) ? "reconnected" : "approach", start, target);
             }
             return result;
@@ -199,6 +226,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return false;
         }
 
+        internal static int SouthRoadStart(Vector3 start) => start.z < 0f ? 0 : start.z < 180f ? 1
+            : start.z < 370f ? 2 : start.x > -80f ? 3 : -1;
+
         internal static Vector3[] Road(string map, Vector3 start, Vector3 end, bool wire, bool alternate = false)
         {
             bool Near(Vector3 p, float radius = 5f) => Mathf.Abs(end.y - p.y) <= 1.8f && (p - end).sqrMagnitude <= radius * radius;
@@ -219,6 +249,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             };
             return map switch
             {
+                "Lighthouse" when Near(new(-282.1f, 6.02f, 422.2f), 0.75f) && SouthRoadStart(start) is var index && index >= 0 =>
+                    new Vector3[] { new(36.75f, 5.4f, 62.41f), new(12.47f, 5.52f, 254.68f), new(-0.32f, 5.93f, 413.75f),
+                        new(-137.64f, 5.95f, 480.88f) }[index..],
                 "Labyrinth" when (start - new Vector3(-9.8f, 3.78f, -34.7f)).sqrMagnitude < 6.25f && end.x > -6f && end.y < 1.5f =>
                     [new(-7.15f, 1.28f, -35.42f), new(-6f, 1.1f, -35.45f), new(-1.5f, 0.7f, -33.96f), new(-0.25f, 0.5f, -34.23f)],
                 "Labyrinth" when start.z > 59f && start.x is > -40f and < -31f && Near(new(-38.5f, 0.4f, 48f), 6f) =>

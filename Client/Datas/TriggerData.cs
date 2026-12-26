@@ -110,6 +110,16 @@ namespace MiyakoCarryService.Client.Datas
             return false;
         }
 
+        internal bool CanAdvanceOutside(Vector3[] route, float distance)
+        {
+            if (_colliders == null || route == null || route.Length < 2 || Inside(route[0])) return false;
+            var length = NavGapDetector.PathLength(route);
+            var first = float.PositiveInfinity;
+            foreach (var shape in _colliders)
+                if (ValidTrigger(shape) && FirstEntry(shape, route, out var rest)) first = Mathf.Min(first, length - rest);
+            return first < float.PositiveInfinity && first > distance + 10f;
+        }
+
         internal bool TryWaitPoint(McsBotPlayerData state, Vector3[] route, out Vector3 stop)
         {
             stop = default;
