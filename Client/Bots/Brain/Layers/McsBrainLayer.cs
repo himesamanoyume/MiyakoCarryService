@@ -415,20 +415,19 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         var botToEnemySqrDist = BotOwner.Position.McsSqrDistance(enemyPosition);
                         var enemyToLeadSqrDist = mcsLeadPlayerPos.McsSqrDistance(enemyPosition);
 
-                        if (haveBullets && canShootNow
-                            && botToEnemySqrDist <= (15f * 15f)
-                            && !McsBotPlayerData.HasAnyIntent(Intents.ShouldHoldPosition, Intents.ShouldFollowMe, Intents.ShouldKeepFormation, Intents.ShouldUseStationaryWeapon))
+                        var closestFriend = BotOwner.Covers.GetClosestFriend(out var sqrDist);
+                        var safeFire = canShootNow && (sqrDist >= 1f || closestFriend == null || closestFriend.Id > BotOwner.Id);
+                        var canMove = !hasTravelTask && !McsBotPlayerData.HasAnyIntent(Intents.ShouldHoldPosition,
+                            Intents.ShouldFollowMe, Intents.ShouldKeepFormation, Intents.ShouldUseStationaryWeapon);
+                        if (haveBullets && goalEnemy.IsVisible && canMove && closestFriend != null && sqrDist < 1.7f * 1.7f
+                            && (!safeFire || sqrDist < 0.5f * 0.5f) && TryMoveOutFriend(closestFriend, goalEnemy, time))
                         {
-                            return new Action(typeof(DogFightLogic), "Mcs:DogFight");
+                            return new Action(typeof(GoToPointLogic), "Mcs:MoveOutFriend");
                         }
 
-                        var safeFire = false;
-                        BotOwner closestFriend = null;
-                        var sqrDist = float.MaxValue;
-                        if (canShootNow)
+                        if (haveBullets && safeFire && canMove && botToEnemySqrDist <= 15f * 15f)
                         {
-                            closestFriend = BotOwner.Covers.GetClosestFriend(out sqrDist);
-                            safeFire = sqrDist >= 1f || closestFriend == null || closestFriend.Id > BotOwner.Id;
+                            return new Action(typeof(DogFightLogic), "Mcs:DogFight");
                         }
 
                         if (haveBullets && (safeFire || !goalEnemy.IsVisible))
@@ -473,19 +472,23 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                             {
                                 _holdGroundEnemyId = null;
 
-                                if (!hasTravelTask && time - _lastSuppressTime > SUPPRESS_COOLDOWN && CanSuppressEnemy(goalEnemy, time))
+                                var canRush = canMove && ShallRushEnemy(enemyToLeadSqrDist, goalEnemy, hasTravelTask, botToEnemySqrDist);
+                                if (!hasTravelTask && time - _lastSuppressTime > SUPPRESS_COOLDOWN && CanSuppressEnemy(goalEnemy, time)
+                                    && (!canRush || botToEnemySqrDist > RUSH_NEAR_ENEMY_SQUARE_DIST))
                                 {
                                     _lastSuppressTime = time;
                                     return new Action(typeof(SuppressFireLogic), "Mcs:SuppressFire");
                                 }
 
-                                if (botToEnemySqrDist <= RUSH_NEAR_ENEMY_SQUARE_DIST && ShallRushEnemy(enemyToLeadSqrDist, goalEnemy, hasTravelTask, botToEnemySqrDist))
+                                if (canRush && botToEnemySqrDist <= RUSH_NEAR_ENEMY_SQUARE_DIST)
                                 {
+                                    McsBotPlayerData.McsAILeadPlayer?.RegisterAttackEnemy(BotOwner, goalEnemy, false);
                                     return new Action(typeof(RunToEnemyLogic), "Mcs:RushEnemyNear");
                                 }
 
-                                if (ShallRushEnemy(enemyToLeadSqrDist, goalEnemy, hasTravelTask))
+                                if (canRush)
                                 {
+                                    McsBotPlayerData.McsAILeadPlayer?.RegisterAttackEnemy(BotOwner, goalEnemy, false);
                                     return new Action(typeof(RunToEnemyLogic), "Mcs:RushEnemy1");
                                 }
 
@@ -558,14 +561,19 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                 return new Action(typeof(HoldPositionLogic), "Mcs:MonitorBlockedLine");
                             }
 
-                            if (TryGetCombatCoverTarget(mcsLeadPlayerPos, out var flankCoverPos))
+                            if (canMove && !canShootNow && TryFlankEnemy(mcsLeadPlayerPos, goalEnemy, time))
                             {
-                                UpdateCommonMoveTarget(flankCoverPos, out var flankNextTime);
-                                if (_currentMoveTarget.HasValue)
-                                {
-                                    ApplyMovePoint();
-                                    return new Action(typeof(GoToPointLogic), "Mcs:FlankForClearShot");
-                                }
+                                return new Action(typeof(GoToPointLogic), "Mcs:FlankForClearShot");
+                            }
+
+                            if (canMove && !canShootNow && !McsBotPlayerData.IsHeavySuppressed
+                                && goalEnemy.Person.AIData?.BotOwner is BotOwner enemyBot
+                                && (enemyBot.WeaponManager?.Reload?.Reloading == true || enemyBot.Medecine?.Using == true)
+                                && ShallRushEnemy(enemyToLeadSqrDist, goalEnemy, hasTravelTask, botToEnemySqrDist))
+                            {
+                                McsBotPlayerData.McsAILeadPlayer?.RegisterAttackEnemy(BotOwner, goalEnemy, false);
+                                TryRushJump(goalEnemy, time);
+                                return new Action(typeof(RunToEnemyLogic), "Mcs:RushEnemy2");
                             }
 
                             _blockedFireStartTime = time;
@@ -581,12 +589,6 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                     ApplyMovePoint();
                                     return new Action(typeof(GoToPointLogic), "Mcs:ReloadInCover");
                                 }
-                            }
-
-                            if (ShallRushEnemy(enemyToLeadSqrDist, goalEnemy, hasTravelTask, botToEnemySqrDist))
-                            {
-                                TryRushJump(goalEnemy, time);
-                                return new Action(typeof(RunToEnemyLogic), "Mcs:RushEnemy2");
                             }
 
                             if (McsBotPlayerData.HasIntent(Intents.ShouldGoToPoint))

@@ -7,18 +7,18 @@ namespace MiyakoCarryService.Client.Test.Harness
     /// ① 决策层（`McsBrainLayer.GetNextAction`）的**分支全集**。
     ///
     /// 为什么这份清单是"手写常量"而不是运行时枚举：决策层的每条 `return` 都带一条**唯一的 reason 串**
-    ///（2026-10-08 已把全部重复名加数字后缀唯一化），所以"分母"就是这 76 条 reason；
+    ///（2026-10-08 已把全部重复名加数字后缀唯一化），所以"分母"就是这些 reason；
     /// 运行时只需要拿 `McsBenchmarkObservation.UsedReasons` 与它对账，就能得出"哪些决策分支从未被走到"。
     ///
-    /// 记法：76 条 = `McsBrainLayer.GetNextAction` try 块里的全部唯一 reason（catch 里的 `Mcs:Exception` 按定义不计），
+    /// 记法：`McsBrainLayer.GetNextAction` try 块里的全部唯一 reason（catch 里的 `Mcs:Exception` 按定义不计），
     /// 另外 3 条 `Mcs:GoToBtr` / `Mcs:BtrStay` / `Mcs:LeaveBtr` 由 `McsBaseLayer.TryGetBtrFollowAction` 产出、
-    /// 经 `return btrAction` 间接返回，也是决策层出口，一并计入 ⇒ **共 79 条**。
+    /// 经 `return btrAction` 间接返回，也是决策层出口，一并计入。
     ///
     /// ⚠️ 生产源码里改/加 reason 之后，这份清单要同步更新，否则"从未触发"列表会失真。
     /// </summary>
     internal static class McsBenchmarkBranchManifest
     {
-        /// <summary>决策层的全部出口 reason（79 条）。</summary>
+        /// <summary>决策层的全部出口 reason。</summary>
         public static readonly string[] DecisionReasons =
         {
             "Mcs:Flashed",
@@ -68,6 +68,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             "Mcs:Partoling1",
             "Mcs:FightHealing3",
             "Mcs:MonitorBlockedLine",
+            "Mcs:MoveOutFriend",
             "Mcs:FlankForClearShot",
             "Mcs:BlindFireBlockedLine",
             "Mcs:ReloadInCover",
@@ -166,7 +167,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             "Mcs:ScanSector",
         };
 
-        /// <summary>交战线（38 条）：需要 `fightActive`。</summary>
+        /// <summary>交战线：需要 `fightActive`。</summary>
         public static readonly string[] FightReasons =
         {
             "Mcs:FightNoEnemy", "Mcs:ReactToHit", "Mcs:ShiftCover", "Mcs:CoverPeak", "Mcs:MeleeAttack", "Mcs:SmokeGrenad",
@@ -178,7 +179,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             "Mcs:FightHealing1", "Mcs:FightHealing2", "Mcs:FightHealing3",
             "Mcs:FightHealing4", "Mcs:FightHealing5", "Mcs:FightHealing6",
             "Mcs:HoldPositionCommand1", "Mcs:HoldPositionCommand2",
-            "Mcs:MonitorBlockedLine", "Mcs:FlankForClearShot", "Mcs:BlindFireBlockedLine",
+            "Mcs:MonitorBlockedLine", "Mcs:MoveOutFriend", "Mcs:FlankForClearShot", "Mcs:BlindFireBlockedLine",
             "Mcs:ReloadInCover",
             "Mcs:TooClose1", "Mcs:TooFar1", "Mcs:Partoling1",
             "Mcs:TooClose2", "Mcs:TooFar2", "Mcs:Partoling2",

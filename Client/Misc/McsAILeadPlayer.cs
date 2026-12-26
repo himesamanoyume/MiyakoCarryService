@@ -61,6 +61,41 @@ namespace MiyakoCarryService.Client.Misc
         public List<Player> LeadVisibleEnemies = new();
         public float LastLeadShotReportTime = -999f;
         public float NextEnemyCleanupTime = -999f;
+        private const float SQUAD_ATTACK_COOLDOWN = 10f;
+        private readonly Dictionary<string, (BotOwner BotOwner, float StartTime)> _flankEnemies = new();
+        private readonly Dictionary<string, (BotOwner BotOwner, float StartTime)> _rushEnemies = new();
+
+        internal bool CanAttackEnemy(BotOwner botOwner, EnemyInfo goalEnemy, bool flank)
+        {
+            var enemyId = goalEnemy.Person.ProfileId;
+            var enemies = flank ? _flankEnemies : _rushEnemies;
+            if (!enemies.TryGetValue(enemyId, out var attack))
+            {
+                return true;
+            }
+
+            var member = attack.BotOwner;
+            if (member == null || member.IsDead || member.BotState != EBotState.Active
+                || member.Memory?.GoalEnemy?.Person?.ProfileId != enemyId
+                || Time.time - attack.StartTime >= SQUAD_ATTACK_COOLDOWN)
+            {
+                enemies.Remove(enemyId);
+                return true;
+            }
+            return !flank && member == botOwner;
+        }
+
+        internal void RegisterAttackEnemy(BotOwner botOwner, EnemyInfo goalEnemy, bool flank)
+        {
+            var enemies = flank ? _flankEnemies : _rushEnemies;
+            var enemyId = goalEnemy.Person.ProfileId;
+            if (enemies.TryGetValue(enemyId, out var attack) && attack.BotOwner == botOwner
+                && Time.time - attack.StartTime < SQUAD_ATTACK_COOLDOWN)
+            {
+                return;
+            }
+            enemies[enemyId] = (botOwner, Time.time);
+        }
 
         public bool IsLeadThreatEnemy(IPlayer enemy)
         {
@@ -155,6 +190,11 @@ namespace MiyakoCarryService.Client.Misc
 
                 foreach (var deadEnemy in deadEnemies)
                 {
+                    if (deadEnemy != null)
+                    {
+                        _flankEnemies.Remove(deadEnemy.ProfileId);
+                        _rushEnemies.Remove(deadEnemy.ProfileId);
+                    }
                     if (botOwner.Memory.GoalEnemy?.Person == deadEnemy)
                     {
                         botOwner.Memory.GoalEnemy = null;

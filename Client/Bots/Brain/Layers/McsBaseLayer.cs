@@ -70,6 +70,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
         protected float _holdGroundDuration = 0f;
         protected float _lastSuppressTime = -999f;
         protected float _blockedFireStartTime;
+        private float _combatMoveEndTime;
+        private float _nextMoveOutTime;
+        private float _nextFlankCheckTime;
         protected float _coverEnterTime = 0f;
         protected string _lastAcceptedGoalEnemyId = null;
         protected float _lastAcceptedGoalSetTime = -999f;
@@ -547,6 +550,20 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool EndGoToPoint()
         {
+            if (CurrentAction?.Reason is "Mcs:MoveOutFriend" or "Mcs:FlankForClearShot")
+            {
+                var goalEnemy = BotOwner.Memory.GoalEnemy;
+                if (goalEnemy != _decisionEnemy || !IsValidEnemy(goalEnemy) || McsBotPlayerData.LastHitTime > _evaluatedHitTime
+                    || Time.time >= _combatMoveEndTime || BotOwner.GoToSomePointData.IsCome()
+                    || (CurrentAction.Reason == "Mcs:FlankForClearShot" && CanShootNow()))
+                {
+                    BotOwner.StopMove();
+                    _currentMoveTarget = null;
+                    _nextUpdatePosTime = 0f;
+                    return true;
+                }
+                return false;
+            }
             if (IsApproachingThreat())
             {
                 return true;
@@ -777,6 +794,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool EndAttackMoving()
         {
+            if (!CanShootNow())
+            {
+                return true;
+            }
             if (BotOwner.Mover._lastTimePosChanged + 1f < Time.time)
             {
                 CheckStuck();
@@ -2718,6 +2739,75 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             return mcsAILeadPlayer.IsLeadThreatEnemy(enemyPerson);
         }
 
+        protected bool TryMoveOutFriend(BotOwner friend, EnemyInfo goalEnemy, float time)
+        {
+            if (time < _nextMoveOutTime || friend == null || friend.IsDead || friend.Id > BotOwner.Id
+                || NavBridge.IsCrossing || BotOwner.Memory.IsInCover || BotOwner.DoorOpener.Interacting || BotOwner.Mover.CurrentState == EBotMoverState.NearDoor)
+            {
+                return false;
+            }
+            _nextMoveOutTime = time + 2f;
+            var position = BotOwner.Position;
+            var fromFriend = position - friend.Position;
+            var direction = Vector3.Cross(Vector3.up, goalEnemy.CurrPosition - position);
+            if (Vector3.Dot(direction, fromFriend) < 0f)
+            {
+                direction = -direction;
+            }
+            if (!(direction.sqrMagnitude > 0.0001f) || float.IsInfinity(direction.sqrMagnitude))
+            {
+                direction = new Vector3(fromFriend.x, 0f, fromFriend.z);
+            }
+            if (!(direction.sqrMagnitude > 0.0001f) || float.IsInfinity(direction.sqrMagnitude))
+            {
+                direction = BotOwner.Transform.forward;
+            }
+            direction.Normalize();
+
+            for (var i = 0; i < 2; i++)
+            {
+                var offset = direction * (i == 0 ? 0.7f : -0.7f);
+                if (!NavMesh.SamplePosition(position + offset, out var hit, 0.3f, NavMesh.AllAreas)
+                    || hit.position.McsSqrDistance(friend.Position) <= fromFriend.sqrMagnitude
+                    || hit.position.McsSqrDistance(position) < 0.4f * 0.4f
+                    || hit.position.McsSqrDistance(McsBotPlayerData.LeadPlayer.Position) < 0.6f * 0.6f
+                    || NavMesh.Raycast(position, hit.position, out _, NavMesh.AllAreas)
+                    || !NavGapDetector.CanStand(hit.position))
+                {
+                    continue;
+                }
+                _combatMoveEndTime = time + 1.5f;
+                BotOwner.ShootData.EndShoot();
+                BotOwner.GoToSomePointData.SetPoint(hit.position);
+                return true;
+            }
+            return false;
+        }
+
+        protected bool TryFlankEnemy(Vector3 leadPos, EnemyInfo goalEnemy, float time)
+        {
+            var lead = McsBotPlayerData.McsAILeadPlayer;
+            if (time < _nextFlankCheckTime || NavBridge.IsCrossing || lead == null || !lead.CanAttackEnemy(BotOwner, goalEnemy, true))
+            {
+                return false;
+            }
+            _nextFlankCheckTime = time + 1f;
+            if (!TryGetCombatCoverTarget(leadPos, out var position) || !AIUtility.CanShoot(position, goalEnemy))
+            {
+                return false;
+            }
+            var path = new NavMeshPath();
+            if (!NavMesh.CalculatePath(BotOwner.Position, position, NavMesh.AllAreas, path) || path.status != NavMeshPathStatus.PathComplete)
+            {
+                return false;
+            }
+            _combatMoveEndTime = time + 5f;
+            BotOwner.ShootData.EndShoot();
+            BotOwner.GoToSomePointData.SetPoint(position);
+            lead.RegisterAttackEnemy(BotOwner, goalEnemy, true);
+            return true;
+        }
+
         public virtual bool TryGetCombatCoverTarget(Vector3 mcsLeadPlayerPos, out Vector3 coverPos)
         {
             coverPos = Vector3.zero;
@@ -2885,6 +2975,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return false;
             }
 
+            if (McsBotPlayerData.McsAILeadPlayer?.CanAttackEnemy(BotOwner, goalEnemy, false) == false)
+            {
+                return false;
+            }
             if (enemyToLeadSqrDist <= 50f * 50f || botToEnemySqrDist <= RUSH_NEAR_ENEMY_SQUARE_DIST)
             {
                 return true;

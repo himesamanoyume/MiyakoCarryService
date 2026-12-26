@@ -468,7 +468,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                     "Mcs:FightHealing1", "Mcs:FightHealing2", "Mcs:FightHealing3",
                     "Mcs:FightHealing4", "Mcs:FightHealing5", "Mcs:FightHealing6",
                     "Mcs:HoldPositionCommand1", "Mcs:HoldPositionCommand2",
-                    "Mcs:MonitorBlockedLine", "Mcs:FlankForClearShot", "Mcs:BlindFireBlockedLine",
+                    "Mcs:MonitorBlockedLine", "Mcs:MoveOutFriend", "Mcs:FlankForClearShot", "Mcs:BlindFireBlockedLine",
                     "Mcs:ReloadInCover", "Mcs:TooClose2", "Mcs:TooFar2", "Mcs:Partoling2"));
 
             // —— 收尾：把靶子收掉，别影响后面的测试项 ——
