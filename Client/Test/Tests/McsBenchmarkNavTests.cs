@@ -24,6 +24,16 @@ namespace MiyakoCarryService.Client.Test.Tests
             var map = McsBenchmarkRaidDriver.BenchmarkLocationId;
             context.Check("nav.map", "实际地图与本轮设置一致", GameLoop.Instance.MyPlayer?.Location == map, map);
             var upper = new Vector3(115f, 33f, 270f);
+            var gateStart = new Vector3(70.34f, 0.23f, -70.09f);
+            var transitStart = new Vector3(18.65f, 8.58f, 37.21f);
+            context.Check("nav.officeApproach", "工厂远端和高层均可规划窗外接近，起翻仍需近侧同层",
+                NavBridge.OfficeTarget("factory4_day", gateStart, new(21.26f, 1.135f, 64.985f))
+                && NavBridge.OfficeTarget("factory4_day", transitStart, new(24.315f, 1.135f, 60.212f))
+                && !NavBridge.NearWindow(gateStart) && !NavBridge.NearWindow(transitStart)
+                && NavBridge.NearWindow(new(14.5f, 1.25f, 42.5f)));
+            context.Check("nav.handleSide", "地下室门外站位与另一侧分离",
+                Datas.DoorData.SameSide(new(66f, -2.61f, -28.47f), new(66.02f, -2.61f, -28.47f), new(66.82f, -1.61f, -28.47f))
+                && !Datas.DoorData.SameSide(new(67.62f, -2.61f, -28.47f), new(66.02f, -2.61f, -28.47f), new(66.82f, -1.61f, -28.47f)));
             var stairs = new Vector3(218.225f, 17.992f, -38.507f);
             context.Check("nav.stairs", "楼梯匹配包含起点高度和地图",
                 NavBridge.Road("Sandbox", upper, stairs, false)?.Length == 3

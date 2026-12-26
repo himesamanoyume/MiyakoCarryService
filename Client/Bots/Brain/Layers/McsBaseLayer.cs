@@ -139,7 +139,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 if (CurrentAction?.Type == typeof(GoToLootTargetLogic)) McsBotPlayerData.FinishLoot(false);
                 return true;
             }
-            if (McsBotPlayerData?.IsTaskRunning != true) UpdateFastOpenDoor();
+            if (McsBotPlayerData?.IsTaskRunning != true && McsBotPlayerData?.ProxyDoor == null) UpdateFastOpenDoor();
 
             if (CurrentAction == null)
             {

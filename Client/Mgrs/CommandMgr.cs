@@ -1013,10 +1013,24 @@ namespace MiyakoCarryService.Client.Mgrs
                 mcsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldInteractionProxyAction);
                 mcsBotPlayerData.MoveResetRequested = true;
                 var interactableObjectData = Singleton<GameWorld>.Instance.FindInteractableObjectData(ctx.TargetId);
+                var stance = Vector3.zero;
+                if (interactableObjectData == null || interactableObjectData is DoorData candidate && !candidate.TryApproach(botOwner, out stance))
+                {
+                    mcsBotPlayerData.RemoveIntent(Intents.ShouldInteractionProxyAction);
+                    mcsBotPlayerData.TargetPos = null;
+                    mcsBotPlayerData.ProxyTargetId = null;
+                    botOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.Negative });
+                    return;
+                }
                 if (interactableObjectData != null)
                 {
                     mcsBotPlayerData.ProxyTargetId = interactableObjectData.Id();
-                    if (mcsBotPlayer.Location == "laboratory" && interactableObjectData is SwitchData { CabinButton: true } cabin)
+                    if (interactableObjectData is DoorData door)
+                    {
+                        mcsBotPlayerData.ProxyDoor = door;
+                        mcsBotPlayerData.TargetPos = stance;
+                    }
+                    else if (mcsBotPlayer.Location == "laboratory" && interactableObjectData is SwitchData { CabinButton: true } cabin)
                     {
                         if (!cabin.CabinFloor(botOwner.Position, out var floor))
                         {

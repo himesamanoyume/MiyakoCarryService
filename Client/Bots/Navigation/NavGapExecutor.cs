@@ -30,6 +30,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private NavGapInfo _transit;
         private ENavPassage _passage;
         private Collider _sill;
+        private Collider _lastProbe;
+        private EVaultingStrategy _lastStrategy;
+        private int _probeFrame;
         private Vector3[] _approach;
         private int _stage;
         internal bool FailedOffice { get; private set; }
@@ -215,6 +218,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _passage = gap.Passage;
             _stage = 0;
             _sill = gap.Sill;
+            _lastProbe = null;
+            _probeFrame = -1;
             _approach = gap.Way;
             _settledSince = _nextProbe = 0f;
             _initialPose = botOwner.GetPlayer.MovementContext.PoseLevel;
@@ -520,13 +525,21 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                         VaultAim.FaceYaw(owner, aim - pos);
                         Direct(owner, aim);
                         if (Time.time < _nextVaultTryTime) return;
-                        _nextVaultTryTime = Time.time + 0.3f;
                         var component = player.VaultingComponent as VaultingComponent;
-                        component?.Tick();
-                        var obstacle = component?.VaultingModelDebug?.ObstacleCalculatorModelDebug;
-                        if (obstacle?.TargetCollider == null || obstacle.DistanceToMainObstacle > 0.5f
-                            || (obstacle.TargetCollider != _obstacle && obstacle.TargetCollider != _sill)
-                            || !VaultAim.TryAlign(owner, component, aim - pos)) return;
+                        if (component == null || !VaultAim.TryAlign(owner, component, aim - pos) || _probeFrame == Time.frameCount) return;
+                        component.Tick();
+                        var strategy = component.GetVaultingStrategy();
+                        var obstacle = component.VaultingModelDebug?.ObstacleCalculatorModelDebug;
+                        var hit = obstacle?.TargetCollider;
+                        var stable = hit != null && hit == _lastProbe && _lastStrategy == strategy && Time.frameCount - _probeFrame <= 3;
+                        _lastProbe = hit;
+                        _lastStrategy = strategy;
+                        _probeFrame = Time.frameCount;
+                        if (!stable || strategy == EVaultingStrategy.None || obstacle.DistanceToMainObstacle > 0.5f
+                            || player.VaultingGameplayRestrictions?.CanVaulting() != true || !player.IsForwardInputDirection) return;
+                        if (!crate && (strategy == EVaultingStrategy.Climb || !WindowClear(hit, component.MaxWeightPointPosition))
+                            || crate && hit != _obstacle) { FailPassage(); return; }
+                        _nextVaultTryTime = Time.time + 0.3f;
                         if (++_vaultTryCount > 3) { FailPassage(); return; }
                         if (!StartVault(owner)) return;
                         _stage = 1;
@@ -544,6 +557,19 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (TrapAvoidanceMgr.Blocked(pos, point)) { FailPassage(); return; }
             if (!PreparePose(owner, pose)) { owner.Mover.Stop(); return; }
             Direct(owner, point);
+        }
+
+        private bool WindowClear(Collider selected, Vector3 point)
+        {
+            if (_obstacle == null || !NavGapDetector.Supported(_destination, out _) || !NavGapDetector.CanStand(_destination)) return false;
+            var axis = Vector3.ProjectOnPlane(_destination - _edge, Vector3.up).normalized;
+            if (!Physics.Raycast(_face - axis * 0.35f, axis, out var face, 0.45f, LayersMaskController.PlayerStaticCollisionsMask,
+                QueryTriggerInteraction.Ignore) || face.collider != _obstacle || (face.point - _face).sqrMagnitude > 0.0025f) return false;
+            if (selected == _obstacle) return true;
+            return selected == _sill && point.x is >= 14.16f and <= 14.55f && point.y is >= 1.94f and <= 2.04f
+                && point.z is >= 44.47f and <= 44.65f && Physics.Raycast(point + Vector3.up * 0.2f, Vector3.down, out var top,
+                    0.3f, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)
+                && top.collider == selected && top.normal.y >= 0.75f && (top.point - point).sqrMagnitude <= 0.0025f;
         }
 
         private bool StartVault(BotOwner owner)
@@ -831,6 +857,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _arrived = false;
             _transit = null;
             _obstacle = _sill = null;
+            _lastProbe = null;
             _approach = null;
             if (_botOwner != null)
             {

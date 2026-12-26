@@ -83,6 +83,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 _reconnectTarget = target;
                 complete = TryReconnect(owner, start, target, corners, out corners);
             }
+            if (!complete && travel && OfficeTarget(owner.GetPlayer.Location, start, target) && !NearWindow(start)
+                && NavGapDetector.TryExit(ENavPassage.OfficeEntry, start, target, out var window))
+            {
+                // 只下发窗外这一段，保留原指令。到达近侧后再占用通道并重验窗沿。
+                corners = new Vector3[window.Way.Length - 1];
+                System.Array.Copy(window.Way, corners, corners.Length);
+                approaching = complete = Connected(corners, start, window.NearPoint);
+            }
             if (!complete && Tools.BetterDestination(1.25f, target, out var nearby) && Arrived(nearby, target, 0.85f)
                 && NavGapDetector.CanStand(nearby) && !TrapAvoidanceMgr.Blocked(nearby, nearby)
                 && !Physics.Linecast(nearby + Vector3.up, target + Vector3.up, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
@@ -455,6 +463,13 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return false;
         }
 
+        internal static bool NearWindow(Vector3 start) => start.z < 44f && start.y is > 0.65f and < 1.9f
+            && (start - new Vector3(14.5f, 1.25f, 42.5f)).sqrMagnitude < 144f;
+
+        internal static bool OfficeTarget(string map, Vector3 start, Vector3 target) => map == "factory4_day"
+            && !NavGapDetector.Inside(ENavPassage.Office, start) && !NavGapDetector.Beyond(ENavPassage.OfficeEntry, start)
+            && (NavGapDetector.Inside(ENavPassage.Office, target) || (target - new Vector3(23.764f, 1.362f, 68.938f)).sqrMagnitude < 4f);
+
         private bool TrySpawnExit(BotOwner owner, Vector3 target, out NavGapInfo gap)
         {
             gap = null;
@@ -484,9 +499,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     return true;
                 }
             }
-            return map == "factory4_day" && start.z < 44f && start.y is > 0.65f and < 1.9f
-                && (start - new Vector3(14.5f, 1.25f, 42.5f)).sqrMagnitude < 144f
-                && (NavGapDetector.Inside(ENavPassage.Office, target) || (target - new Vector3(23.764f, 1.362f, 68.938f)).sqrMagnitude < 4f)
+            return NearWindow(start) && OfficeTarget(map, start, target)
                 && NavGapDetector.TryExit(ENavPassage.OfficeEntry, start, target, out gap);
         }
 

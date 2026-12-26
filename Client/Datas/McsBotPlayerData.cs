@@ -55,6 +55,9 @@ namespace MiyakoCarryService.Client.Datas
         internal Vector3 ActivationPosition;
         public bool MoveResetRequested = false;
         public string ProxyTargetId = null;
+        internal DoorData ProxyDoor;
+        internal int DoorAttempts;
+        internal float DoorDeadline;
         public LootData LootingTarget = null;
         private Transform _reservedLootRoot;
         private float _bestLootDistance;
@@ -355,6 +358,10 @@ namespace MiyakoCarryService.Client.Datas
 
         public void SetIntent(string[] exclude = null, params string[] intents)
         {
+            ProxyDoor?.Release(BotOwner);
+            ProxyDoor = null;
+            DoorAttempts = 0;
+            DoorDeadline = 0f;
             IntentVersion++;
             TrainExit = null;
             BoardingTrain = false;
@@ -432,6 +439,11 @@ namespace MiyakoCarryService.Client.Datas
         {
             foreach (var intent in intents)
             {
+                if (intent == Intents.ShouldInteractionProxyAction)
+                {
+                    ProxyDoor?.Release(BotOwner);
+                    ProxyDoor = null;
+                }
                 if (intent == Intents.ShouldEscort)
                 {
                     TrainExit = null;
@@ -971,6 +983,8 @@ namespace MiyakoCarryService.Client.Datas
 
         public override void Dispose()
         {
+            ProxyDoor?.Release(BotOwner);
+            ProxyDoor = null;
             IsLooting = false;
             base.Dispose();
             _botOwnerRef = null;
