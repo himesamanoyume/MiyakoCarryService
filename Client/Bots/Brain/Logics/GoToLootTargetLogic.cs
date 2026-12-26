@@ -64,7 +64,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     return;
                 }
 
-                if (state.LootApproachStalled(BotOwner.Position, distance, now))
+                if (state.LootApproachStalled(BotOwner.Position, distance, now, Navigation.NavBridge.GetRemainingDistance(BotOwner, position)))
                 {
                     state.FinishLoot(true);
                     return;

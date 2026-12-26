@@ -53,10 +53,15 @@ namespace MiyakoCarryService.Client.Datas
         public LootData LootingTarget = null;
         private Transform _reservedLootRoot;
         private float _bestLootDistance;
+        private float _bestLootPathDistance;
         private Vector3 _lootProgressAnchor;
         private float _lootMovementTime;
         private float _lootProgressTime;
         private CancellationTokenSource _lootInteraction;
+        public bool NeedRestoreLootWeapon { get; private set; }
+        private int _restoreLootWeaponRetries;
+        private float _nextRestoreLootWeaponTime;
+        private float _restoreLootWeaponEndTime;
 
         internal bool TryReserveLoot(LootData target)
         {
@@ -69,6 +74,7 @@ namespace MiyakoCarryService.Client.Datas
             _reservedLootRoot = root;
             LootingTarget = target;
             _bestLootDistance = float.PositiveInfinity;
+            _bestLootPathDistance = float.PositiveInfinity;
             return true;
         }
 
@@ -83,7 +89,7 @@ namespace MiyakoCarryService.Client.Datas
             return true;
         }
 
-        internal bool LootApproachStalled(Vector3 position, float distance, float now)
+        internal bool LootApproachStalled(Vector3 position, float distance, float now, float remaining)
         {
             if (float.IsPositiveInfinity(_bestLootDistance) || (position - _lootProgressAnchor).sqrMagnitude >= 1f)
             {
@@ -93,6 +99,12 @@ namespace MiyakoCarryService.Client.Datas
             if (distance < _bestLootDistance - 0.5f)
             {
                 _bestLootDistance = distance;
+                _bestLootPathDistance = Mathf.Min(_bestLootPathDistance, remaining);
+                _lootProgressTime = now;
+            }
+            else if (remaining > 0f && remaining < _bestLootPathDistance - 2f)
+            {
+                _bestLootPathDistance = remaining;
                 _lootProgressTime = now;
             }
             return now - _lootMovementTime >= 12f || now - _lootProgressTime >= 30f;
@@ -113,6 +125,7 @@ namespace MiyakoCarryService.Client.Datas
 
         internal CancellationTokenSource BeginLootInteraction()
         {
+            NeedRestoreLootWeapon |= Player?.HandsController is Player.FirearmController;
             IsTaskRunning = true;
             return _lootInteraction = new CancellationTokenSource();
         }
@@ -122,7 +135,52 @@ namespace MiyakoCarryService.Client.Datas
             if (_lootInteraction != interaction) return;
             _lootInteraction = null;
             IsTaskRunning = false;
+            _restoreLootWeaponRetries = 0;
+            _nextRestoreLootWeaponTime = Time.time;
+            _restoreLootWeaponEndTime = Time.time + 15f;
             if (!interaction.IsCancellationRequested) FinishLoot(true);
+        }
+
+        public void TryRestoreLootWeapon()
+        {
+            var time = Time.time;
+            if (!NeedRestoreLootWeapon || IsTaskRunning)
+            {
+                return;
+            }
+            var player = Player;
+            if (player?.HandsController is Player.FirearmController or Player.MedsController)
+            {
+                NeedRestoreLootWeapon = false;
+                return;
+            }
+            if (time < _nextRestoreLootWeaponTime) return;
+            _nextRestoreLootWeaponTime = time + 0.5f;
+            var botOwner = BotOwner;
+            if (player == null || botOwner == null || botOwner.IsDead || botOwner.WeaponManager.IsMelee
+                || time >= _restoreLootWeaponEndTime || _restoreLootWeaponRetries >= 3)
+            {
+                NeedRestoreLootWeapon = false;
+                return;
+            }
+
+            var selector = botOwner.WeaponManager.Selector;
+            if (selector == null || selector.IsChanging || botOwner.Medecine.Using || botOwner.WeaponManager.Reload.Reloading
+                || botOwner.WeaponManager.Grenades?.ThrowindNow == true || botOwner.ShootData.Shooting
+                || player.ProcessStatus != Player.EProcessStatus.None || player.InventoryController.ActiveEvents.Count > 0)
+            {
+                return;
+            }
+            var hands = player.HandsController;
+            if (hands is not Player.EmptyHandsController and not Player.KnifeController
+                || hands.IsInInteractionStrictCheck() || hands.IsHandsProcessing() || hands.IsInventoryOpen())
+            {
+                return;
+            }
+            _restoreLootWeaponRetries++;
+            _nextRestoreLootWeaponTime = time + 5f;
+            selector.UpdateWeaponsList();
+            botOwner.McsReturnWeapon();
         }
         public List<Vector3> ClearAreaPoints = null;
         public int ClearAreaIndex = 0;

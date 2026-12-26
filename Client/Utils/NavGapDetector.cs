@@ -18,6 +18,27 @@ namespace MiyakoCarryService.Client.Utils
                 BodyRadius, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore);
         }
 
+        internal static bool CanWalkToPoint(Vector3 start, Vector3 end)
+        {
+            var mask = LayersMaskController.PlayerStaticCollisionsMask;
+            var direction = end - start;
+            if (direction.sqrMagnitude < 0.01f || Physics.CapsuleCast(start + Vector3.up * 0.4f, start + Vector3.up * 1.45f,
+                BodyRadius, direction.normalized, direction.magnitude, mask, QueryTriggerInteraction.Ignore))
+            {
+                return false;
+            }
+            for (var i = 1; i <= 3; i++)
+            {
+                var position = Vector3.Lerp(start, end, i / 3f);
+                if (!Physics.Raycast(position + Vector3.up * 0.45f, Vector3.down, out var hit, 0.9f, mask, QueryTriggerInteraction.Ignore)
+                    || hit.normal.y < 0.7f)
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         // Sweep across the front plane. A point sampled behind a thin wall misses the wall entirely.
         internal static bool HasOpening(Vector3 start, Vector3 end, float maxHeight)
         {
@@ -385,7 +406,7 @@ namespace MiyakoCarryService.Client.Utils
             return found;
         }
 
-        private static float PathLength(Vector3[] corners)
+        internal static float PathLength(Vector3[] corners)
         {
             var total = 0f;
             for (var i = 0; i < corners.Length - 1; i++)

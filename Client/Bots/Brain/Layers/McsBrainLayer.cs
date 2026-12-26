@@ -31,6 +31,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     _lastCalcCorners = null;
                     _lastCanRunResult = false;
                     _currentMoveRetries = 0;
+                    _nextJumpCheckTime = float.MaxValue;
+                    _nextVaultCheckTime = 0f;
                     _nextUpdatePosTime = 0f;
                 }
 

@@ -427,7 +427,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
                 var sampled = NavMesh.SamplePosition(hit.point, out var sample, 0.8f, -1);
                 var drop = pos.y - hit.point.y;
-                if (drop < 0.3f || !sampled || pos.y - sample.position.y < 0.3f)
+                if (drop < 0.3f || !sampled || pos.y - sample.position.y < 0.3f || hit.normal.y < 0.7f
+                    || Mathf.Abs(sample.position.y - hit.point.y) > 0.25f
+                    || !RescueWatch.IsWithinRescueDistance(_edge, sample.position, 1)
+                    || !NavGapDetector.CanStand(sample.position)
+                    || Physics.Linecast(pos + Vector3.up * 0.6f, probe, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
                 {
                     continue;
                 }
