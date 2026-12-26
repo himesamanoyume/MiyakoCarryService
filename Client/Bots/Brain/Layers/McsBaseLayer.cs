@@ -844,8 +844,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
             if (NavBridge.Arrived(BotOwner.Position, targetPos.Value, McsBotPlayerData.BoardingTrain ? 0.5f : 2f)
                 && (McsBotPlayerData.EscortZone == null || McsBotPlayerData.EscortZone.Inside(BotOwner.Position))
-                && (McsBotPlayerData.EscortZone is not TransitData transit || transit.BusTrigger(BotOwner.GetPlayer.Location) is not { } busBox
-                    || BotOwner.GetPlayer.MovementContext.IsGrounded && transit.OnBusFloor(BotOwner, busBox, BotOwner.Position))
+                && (McsBotPlayerData.EscortZone is not TransitData transit || !transit.IsCustomsBus(BotOwner.GetPlayer.Location)
+                    || transit.BusTrigger(BotOwner.GetPlayer.Location) is { } busBox && transit.ReadyToFollow(McsBotPlayerData)
+                        && BotOwner.GetPlayer.MovementContext.IsGrounded && transit.OnBusFloor(BotOwner, busBox, BotOwner.Position))
                 && (!McsBotPlayerData.BoardingTrain || ExfilData.FloorInBox(McsBotPlayerData.TrainExit.GetComponent<BoxCollider>(), BotOwner.Position, out _)))
             {
                 McsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
@@ -2142,15 +2143,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             var travel = !CanShootNow() && !IsApproachingThreat();
             var bus = !_followingLead && mcsBotPlayerData?.EscortStop == null && mcsBotPlayerData?.TargetPos == targetPos
                 ? mcsBotPlayerData.EscortZone as TransitData : null;
+            if (bus?.IsCustomsBus(BotOwner.GetPlayer.Location) != true) bus = null;
             var box = bus?.BusTrigger(BotOwner.GetPlayer.Location);
-            if (box != null && BotOwner.GetPlayer.MovementContext.IsGrounded && bus.OnBusFloor(BotOwner, box, startPos))
+            if (box != null && bus.ReadyToFollow(mcsBotPlayerData) && BotOwner.GetPlayer.MovementContext.IsGrounded
+                && bus.OnBusFloor(BotOwner, box, startPos))
             {
                 mcsBotPlayerData.TargetPos = startPos;
                 _lastCalcCorners = corners = [startPos];
                 _currentMoveRetries = 0;
                 return true;
             }
-            if (box == null && travel && NavBridge.TryPlanStepDown(BotOwner, targetPos, path))
+            if (bus == null && travel && NavBridge.TryPlanStepDown(BotOwner, targetPos, path))
             {
                 _currentMoveRetries = 0;
                 _lastCalcCorners = null;
@@ -2158,15 +2161,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return true;
             }
 
-            if (NavBridge.TryRoute(BotOwner, startPos, targetPos, path, travel, out corners)
-                && (box == null || bus.OnBusFloor(BotOwner, box, corners[^1])))
-            {
-                _currentMoveRetries = 0;
-                _lastCalcCorners = corners;
-                return true;
-            }
-
-            if (box != null && travel && NavBridge.TryBus(BotOwner, mcsBotPlayerData, bus, box, out corners))
+            if (NavBridge.TryRoute(BotOwner, startPos, targetPos, path, travel, out corners, bus, box))
             {
                 _currentMoveRetries = 0;
                 _lastCalcCorners = NavBridge.IsCrossing ? null : corners;

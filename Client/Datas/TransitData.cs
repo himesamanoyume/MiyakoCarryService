@@ -26,6 +26,8 @@ namespace MiyakoCarryService.Client.Datas
             map == "bigmap" && name == "CUS_TRANSIT_42" && id == 42 && destination == "Shoreline"
             && NavBridge.Arrived(center, new(20.944f, -0.578f, 139.606f), 0.5f);
 
+        internal bool IsCustomsBus(string map) => map == "bigmap" && TransitPoint?.parameters.name == "CUS_TRANSIT_42";
+
         internal BoxCollider BusTrigger(string map)
         {
             var point = TransitPoint;
@@ -50,6 +52,9 @@ namespace MiyakoCarryService.Client.Datas
             return (index % 2 == 0 ? 1f : -1f, (row + 1) / 2 * (row % 2 == 0 ? -0.4f : 0.4f));
         }
 
+        // T142 车内平台约 -0.33m；排除触发盒内的车底公路和车顶。
+        internal static bool BusLevel(float y) => Mathf.Abs(y + 0.33f) <= 0.4f;
+
         private bool BusFloor(BotOwner owner, BoxCollider box, Vector3 probe, out Vector3 floor)
         {
             floor = default;
@@ -57,7 +62,8 @@ namespace MiyakoCarryService.Client.Datas
             probe.y = bounds.max.y;
             if (!Physics.Raycast(probe, Vector3.down, out var hit, bounds.size.y, LayersMaskController.PlayerStaticCollisionsMask,
                 QueryTriggerInteraction.Ignore) || hit.normal.y < 0.75f || hit.collider.GetComponentInParent<Door>() != null
-                || !Inside(hit.point) || !NavGapDetector.CanStand(hit.point) || TrapAvoidanceMgr.Blocked(hit.point, hit.point, owner)) return false;
+                || !BusLevel(hit.point.y) || !TrapAvoidanceMgr.Contains(box, hit.point + Vector3.up * 0.75f)
+                || !NavGapDetector.CanStand(hit.point) || TrapAvoidanceMgr.Blocked(hit.point, hit.point, owner)) return false;
             floor = hit.point;
             return true;
         }

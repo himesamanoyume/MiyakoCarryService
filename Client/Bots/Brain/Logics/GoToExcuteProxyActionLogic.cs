@@ -96,11 +96,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 var sqrDistance = BotOwner.Position.McsSqrDistance(targetPos.Value);
 
                 if (mcsBotPlayerData.Player.Location == "RezervBase" && mcsBotPlayerData.ProxyTargetId == Navigation.NavBridge.PowerSwitchId
-                    && Navigation.NavBridge.Arrived(targetPos.Value, Navigation.NavBridge.PowerSwitch, 0.5f))
+                    && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction))
                 {
                     if (!Navigation.NavBridge.InPowerRoom(BotOwner.Position) || !Navigation.NavBridge.Arrived(BotOwner.Position, targetPos.Value, 0.65f)) return;
                     if (Singleton<GameWorld>.Instance.FindInteractableObjectData(mcsBotPlayerData.ProxyTargetId) is not SwitchData power
-                        || !power.PowerStance(mcsBotPlayerData.Player.Location, out _) || power.Switch.DoorState != EDoorState.Shut)
+                        || !power.PowerStance(mcsBotPlayerData.Player.Location, out var stance) || power.Switch.DoorState != EDoorState.Shut
+                        || !Navigation.NavBridge.Arrived(BotOwner.Position, stance, 0.65f) || !mcsBotPlayerData.Player.MovementContext.IsGrounded
+                        || TrapAvoidanceMgr.Blocked(BotOwner.Position, BotOwner.Position, BotOwner))
                     {
                         InteractionCallback(mcsBotPlayerData);
                         mcsBotPlayerData.MoveResetRequested = true;

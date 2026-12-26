@@ -688,10 +688,10 @@ namespace MiyakoCarryService.Client.Mgrs
                         TriggerData zone = exit;
                         zone ??= Gameloop.GetDatas<TransitData, TransitDataMgr>().FirstOrDefault(x => x.TransitPoint?.parameters.name == ctx.TargetId);
                         zone ??= MgrAccessor.Get<QuestDataMgr>().FindQuestData(ctx.TargetId);
-                        if (zone is TransitData bus && bus.BusTrigger(mcsBotPlayer.Location) != null)
+                        if (mcsBotPlayer.Location == "bigmap" && ctx.TargetId == "CUS_TRANSIT_42")
                         {
-                            ctx.Position = bus.TryBusFloor(botOwner, out var landing) ? landing : null;
-                            mcsBotPlayerData.EscortZone = bus;
+                            ctx.Position = zone is TransitData bus && bus.TryBusFloor(botOwner, out var landing) ? landing : null;
+                            mcsBotPlayerData.EscortZone = zone;
                         }
                         else if (zone != null && zone.TryFloor(botOwner, ctx.Position, out var actual))
                         {
@@ -1075,7 +1075,10 @@ namespace MiyakoCarryService.Client.Mgrs
                 mcsBotPlayerData.MoveResetRequested = true;
                 var interactableObjectData = Singleton<GameWorld>.Instance.FindInteractableObjectData(ctx.TargetId);
                 var stance = Vector3.zero;
-                if (interactableObjectData == null || interactableObjectData is DoorData candidate && !candidate.TryApproach(botOwner, out stance))
+                var power = mcsBotPlayer.Location == "RezervBase" && ctx.TargetId == Bots.Navigation.NavBridge.PowerSwitchId;
+                if (interactableObjectData == null || interactableObjectData is DoorData candidate && !candidate.TryApproach(botOwner, out stance)
+                    || power && (interactableObjectData is not SwitchData button || !button.PowerStance(mcsBotPlayer.Location, out stance)
+                        || TrapAvoidanceMgr.Blocked(stance, stance, botOwner)))
                 {
                     mcsBotPlayerData.RemoveIntent(Intents.ShouldInteractionProxyAction);
                     mcsBotPlayerData.TargetPos = null;
@@ -1091,10 +1094,7 @@ namespace MiyakoCarryService.Client.Mgrs
                         mcsBotPlayerData.ProxyDoor = door;
                         mcsBotPlayerData.TargetPos = stance;
                     }
-                    else if (interactableObjectData is SwitchData power && power.PowerStance(mcsBotPlayer.Location, out var powerStance))
-                    {
-                        mcsBotPlayerData.TargetPos = powerStance;
-                    }
+                    else if (power) mcsBotPlayerData.TargetPos = stance;
                     else if (mcsBotPlayer.Location == "laboratory" && interactableObjectData is SwitchData { CabinButton: true } cabin)
                     {
                         if (!cabin.CabinFloor(botOwner.Position, out var floor))

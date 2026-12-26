@@ -118,14 +118,30 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 || RejectLeg("lengthLimit", via.Length, via.Length + 1, start, target, points[^1]);
         }
 
-        internal bool TryRoute(BotOwner owner, Vector3 start, Vector3 target, NavMeshPath path, bool travel, out Vector3[] corners)
+        internal bool TryRoute(BotOwner owner, Vector3 start, Vector3 target, NavMeshPath path, bool travel, out Vector3[] corners,
+            TransitData bus = null, BoxCollider box = null)
         {
             _routeFailure = null;
             _recoveryQueries = 0;
             var intent = owner.GetMcsBotPlayerData()?.IntentVersion ?? -1;
             if (_failedIntent != intent || !Arrived(target, _failedTarget, 0.4f)) _firstFailure = null;
             var detours = _detours;
-            var result = PlanRoute(owner, start, target, path, travel, out corners);
+            corners = null;
+            var result = bus == null || box != null;
+            if (result) result = PlanRoute(owner, start, target, path, travel, out corners);
+            if (bus != null)
+            {
+                if (box == null) _routeFailure = "busUnavailable";
+                else
+                {
+                    if (result && !bus.OnBusFloor(owner, box, corners[^1]))
+                    {
+                        _routeFailure = "busFloor";
+                        result = false;
+                    }
+                    if (!result && travel) result = TryBus(owner, owner.GetMcsBotPlayerData(), bus, box, out corners);
+                }
+            }
             if (!result)
             {
                 var original = path.corners;
@@ -665,11 +681,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (!Arrived(start, near, 0.28f) && (!TryLeg(start, near, out first)
                 || !TriggerData.ClearLeg(owner, start, near, string.Empty, 18f))) return false;
             if (!leaving && !TriggerData.ClearLeg(owner, far, target, string.Empty, 8f)) return false;
-            if (leaving && !Arrived(far, target, 0.4f) && !TryLeg(far, target, out _))
+            if (leaving && !Arrived(far, target, 0.4f))
             {
-                if (owner.GetMcsBotPlayerData()?.EscortExit != "EXFIL_Bunker" || Road(map, far, target, false) is not { } via) return false;
-                if (!TryVia(far, target, via, out var tail) || TrapAvoidanceMgr.Current is not { } traps
-                    || traps.FirstBarrier(owner, far, tail, out _) || !traps.ClearDetour(owner, tail, "EXFIL_Bunker")) return false;
+                if (TrapAvoidanceMgr.Current is not { } traps) return false;
+                var allowed = owner.GetMcsBotPlayerData()?.EscortExit ?? string.Empty;
+                bool Clear(Vector3[] route) => !traps.FirstBarrier(owner, far, route, out _) && traps.ClearDetour(owner, route, allowed);
+                if ((!TryLeg(far, target, out var tail) || !Clear(tail))
+                    && (allowed != "EXFIL_Bunker" || Road(map, far, target, false) is not { } via
+                        || !TryVia(far, target, via, out tail) || !Clear(tail))) return false;
             }
             gap = new NavGapInfo { NearPoint = near, FarPoint = far, Way = [.. first, far], Type = ENavGapType.Crouch };
             return true;
@@ -764,7 +783,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
         private float _nextBusProbe;
 
-        internal bool TryBus(BotOwner owner, McsBotPlayerData state, TransitData bus, BoxCollider box, out Vector3[] corners)
+        private bool TryBus(BotOwner owner, McsBotPlayerData state, TransitData bus, BoxCollider box, out Vector3[] corners)
         {
             corners = null;
             if (Time.time < _nextBusProbe || CoolingDown || IsCrossing) return false;
@@ -826,7 +845,6 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return true;
             }
             _routeFailure = $"bus edges={edges} openings={openings} first={first} {_routeFailure}";
-            _firstFailure ??= _routeFailure;
             Trace(owner, "busRejected", start, box.bounds.center, true);
             return false;
         }
