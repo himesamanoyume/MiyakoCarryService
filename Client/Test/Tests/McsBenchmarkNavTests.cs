@@ -111,6 +111,43 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && !Datas.DoorData.WoodsGate("Woods", "other", gate + Vector3.up)
                 && (gate + Datas.DoorData.GateOffset(0)).z >= 66.45f && (gate + Datas.DoorData.GateOffset(1)).z >= 66.45f
                 && (gate + Datas.DoorData.GateOffset(2)).z >= 66.45f);
+            var hill = new Vector3(21.18f, -5.71f, 91.70f);
+            var fence = new Vector3(53.25f, -5.90f, -58.41f);
+            context.Check("nav.woodsRail", "转森林山侧与东侧围栏仅对对应目标启用",
+                NavBridge.ReserveWire(hill, 19) == 1 && NavBridge.ReserveWire(hill, 20) == 0
+                && NavBridge.ReserveWire(fence, 19) == 2 && NavBridge.ReserveWire(fence, 20) == 0
+                && NavBridge.ReserveWire(new(54.06f, -5.90f, -55.59f), 19) == 2);
+            context.Check("nav.woodsInterior", "区内两处铁丝网允许复查其他落脚点，异层和远端围栏不触发",
+                NavBridge.WoodsLandingWire(new(214.77f, -5.93f, -200.46f)) && NavBridge.WoodsLandingWire(new(210.87f, -5.95f, -215.52f))
+                && !NavBridge.WoodsLandingWire(new(210.87f, -4.95f, -215.52f)) && !NavBridge.WoodsLandingWire(fence));
+            var north = NavBridge.NorthPowerRoad(false);
+            var otherNorth = NavBridge.NorthPowerRoad(true);
+            context.Check("nav.northPower", "北侧短路与备选均接入供电房前最后一弯",
+                north.Length == 2 && otherNorth.Length == 3 && otherNorth[1] == north[0] && north[1] == otherNorth[2]);
+            var low = new Vector3(-98.44f, -15.24f, 7.15f);
+            var pinch = new Vector3(-98.90f, -15.26f, 7.30f);
+            context.Check("nav.d2Turn", "D2 门扇窄角按方向和楼层识别，跳过起点",
+                NavBridge.D2Corner(low, [low, pinch]) && !NavBridge.D2Corner(low, [pinch, low + Vector3.up])
+                && !NavBridge.D2Corner(low + Vector3.up, [low, pinch]) && !NavBridge.D2Corner(low, NavBridge.D2Road(true, false))
+                && !NavBridge.D2Corner(low, NavBridge.D2Road(true, true)));
+            var reverse = NavBridge.D2Road(false, false);
+            var central = NavBridge.RailRoad(19, 2);
+            context.Check("nav.d2Rail", "D2 复用西侧铁路反向节点并接到楼梯",
+                reverse.Length == 4 && reverse[0] == central[2] && reverse[2] == central[0]
+                && NavBridge.D2Road(false, true)[1] == reverse[0] && reverse[3].y < -9f);
+            context.Check("nav.d2Level", "拒绝 T161 高出 22.70 米的终点及同坐标地上落点",
+                !NavBridge.Connected([low, new(-116.40f, 4.34f, 155f)], low, NavBridge.D2ButtonFloor)
+                && !NavBridge.Arrived(NavBridge.D2ButtonFloor + Vector3.up * 22.70f, NavBridge.D2ButtonFloor, 0.6f)
+                && NavBridge.Arrived(new(-117.38f, -14.49f, 22.36f), NavBridge.D2LeverFloor, 0.6f));
+            context.Check("nav.d2Pair", "拉杆只联动储备站 D2 实际大门按钮，不操作下游继电器",
+                Datas.SwitchData.D2Pair("RezervBase", "autoId_00000_D2_LEVER", "00453", "EXFIL_Bunker_D2")
+                && !Datas.SwitchData.D2Pair("RezervBase", "autoId_00000_D2_LEVER", "00454", "EXFIL_Bunker_D2")
+                && !Datas.SwitchData.D2Pair("RezervBase", "autoId_00632_EXFIL", "00453", "EXFIL_Bunker_D2")
+                && !Datas.SwitchData.D2Pair("Woods", "autoId_00000_D2_LEVER", "00453", "EXFIL_Bunker_D2"));
+            context.Check("nav.missingExit", "未注册、重名、入口不符、概率关闭与不符合资格分开记录",
+                Datas.ExfilData.MissingExit(0, false, 0f) == "notRegistered" && Datas.ExfilData.MissingExit(2, true, 100f) == "ambiguous"
+                && Datas.ExfilData.MissingExit(1, false, 0f) == "otherEntryPoint" && Datas.ExfilData.MissingExit(1, true, 0f) == "disabledChance"
+                && Datas.ExfilData.MissingExit(1, true, 50f) == "notEligible");
             var wire = Datas.ObstacleData.Area.FromWire(Vector3.left, Vector3.right);
             context.Check("nav.wireBox", "绊雷阻挡同层穿越，其他楼层保持通行",
                 !wire.Wire && wire.Intersect(Vector3.back, Vector3.forward, out _, out _)
