@@ -38,6 +38,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
         public override void Update(CustomLayer.ActionData data)
         {
+            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
             var state = BotOwner.GetMcsBotPlayerData();
             if (state == null || !state.IsLooting || state.IsTaskRunning) return;
 

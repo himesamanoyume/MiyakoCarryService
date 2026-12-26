@@ -7,5 +7,7 @@ namespace MiyakoCarryService.Client.Enums
         StepUp,
         Vault,
         Bridge,
+        Crouch,
+        Crawl,
     }
 }

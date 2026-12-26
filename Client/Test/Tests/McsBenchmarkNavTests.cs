@@ -52,8 +52,11 @@ namespace MiyakoCarryService.Client.Test.Tests
                 bool CanWalk() => NavGapDetector.CanWalkToPoint(origin - Vector3.forward, origin + Vector3.forward);
                 Physics.SyncTransforms();
                 context.Check("nav.detourFloor", "有平地支撑时允许侧移", CanWalk());
+                bool Pass(float height) => NavGapDetector.Corridor(origin - Vector3.forward, origin + Vector3.forward, height);
+                context.Check("nav.bridge", "有地面支撑的断网通道允许直行", Pass(1.75f));
                 floor.enabled = false;
                 Physics.SyncTransforms();
+                context.Check("nav.bridgeVoid", "悬空通道拒绝匍匐", !Pass(0.7f));
                 context.Check("nav.detourGap", "缺少地面支撑时拒绝侧移", !CanWalk());
                 floor.enabled = true;
                 var wall = probe.AddComponent<BoxCollider>();
@@ -63,6 +66,14 @@ namespace MiyakoCarryService.Client.Test.Tests
                 bool Open() => NavGapDetector.CanCrossFace(origin, Vector3.forward, origin.y, 1.1f);
                 context.Check("nav.thinWall", "厚 10cm、高 3m 的实墙不能翻越", !Open());
                 context.Check("nav.detourWall", "侧移路径上的薄墙会阻挡移动", !CanWalk());
+                context.Check("nav.crawlWall", "匍匐不能穿过薄墙", !Pass(0.7f));
+                wall.center = Vector3.up * 1.45f;
+                wall.size = new Vector3(3f, 0.2f, 0.1f);
+                Physics.SyncTransforms();
+                context.Check("nav.crouch", "低梁只允许蹲姿或更低", !Pass(1.75f) && Pass(1.25f));
+                wall.center = Vector3.up * 0.95f;
+                Physics.SyncTransforms();
+                context.Check("nav.crawl", "矮洞只允许匍匐", !Pass(1.25f) && Pass(0.7f));
                 floor.enabled = false;
                 wall.center = Vector3.up * 0.45f;
                 wall.size = new Vector3(3f, 0.9f, 0.1f);

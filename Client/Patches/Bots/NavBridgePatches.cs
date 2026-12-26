@@ -95,12 +95,6 @@ namespace MiyakoCarryService.Client.Patches.Bots
                 return false;
             }
 
-            if (NavGapExecutor.RelinkInProgress && posiblePos.y - owner.Position.y > 0.5f)
-            {
-                __result = EBotLinkResult.fail;
-                return false;
-            }
-
             if (NavGapExecutor.IsApproaching(owner) && (posiblePos - owner.Position).magnitude > 0.6f)
             {
                 __result = EBotLinkResult.fail;

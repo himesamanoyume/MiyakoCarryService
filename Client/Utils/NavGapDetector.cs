@@ -3,6 +3,7 @@ using EFT;
 using MiyakoCarryService.Client.Bots.Navigation;
 using MiyakoCarryService.Client.Enums;
 using MiyakoCarryService.Client.Models;
+using MiyakoCarryService.Client.Mgrs;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -110,7 +111,8 @@ namespace MiyakoCarryService.Client.Utils
 
             if (path.status == NavMeshPathStatus.PathPartial)
             {
-                return TryDetectStepDownOnPartial(targetPos, path, out gap);
+                return TryBridge(startPos, targetPos, path.corners, out gap)
+                    || TryDetectStepDownOnPartial(targetPos, path, out gap);
             }
 
             if (path.status is NavMeshPathStatus.PathInvalid or NavMeshPathStatus.PathComplete)
@@ -120,6 +122,69 @@ namespace MiyakoCarryService.Client.Utils
 
             gap = null;
             return false;
+        }
+
+        internal static bool Supported(Vector3 point, out Vector3 floor)
+        {
+            floor = default;
+            if (!Physics.Raycast(point + Vector3.up * 0.38f, Vector3.down, out var hit, 0.78f,
+                LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)
+                || hit.normal.y < 0.75f || hit.collider.GetComponentInParent<EFT.Interactive.Door>() != null) return false;
+            floor = hit.point;
+            return true;
+        }
+
+        internal static bool Corridor(Vector3 from, Vector3 to, float height)
+        {
+            const float radius = 0.24f;
+            var mask = LayersMaskController.PlayerStaticCollisionsMask;
+            var steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(from, to) / 0.25f));
+            if (steps > 24 || TrapAvoidanceMgr.Blocked(from, to)) return false;
+            var last = from;
+            for (var i = 0; i <= steps; i++)
+            {
+                if (!Supported(Vector3.Lerp(from, to, (float)i / steps), out var floor) || Mathf.Abs(floor.y - last.y) > 0.3f) return false;
+                var bottom = floor + Vector3.up * (radius + 0.09f);
+                var top = floor + Vector3.up * (height - radius);
+                var delta = last - floor;
+                if (Physics.CheckCapsule(bottom, top, radius, mask, QueryTriggerInteraction.Ignore)
+                    || (i > 0 && Physics.CapsuleCast(bottom, top, radius, delta.normalized, delta.magnitude, mask, QueryTriggerInteraction.Ignore))) return false;
+                last = floor;
+            }
+            return Mathf.Abs(last.y - to.y) <= 0.3f;
+        }
+
+        internal static bool BridgeSpan(Vector3 near, Vector3 far)
+        {
+            var delta = far - near;
+            return Mathf.Abs(delta.y) <= 0.5f && delta.x * delta.x + delta.z * delta.z is >= 0.01f and <= 6.25f;
+        }
+
+        private static bool TryBridge(Vector3 start, Vector3 target, Vector3[] approach, out NavGapInfo gap)
+        {
+            gap = null;
+            if (approach.Length == 0 || (approach[0] - start).sqrMagnitude > 0.16f) return false;
+            var near = approach[^1];
+            var reverse = new NavMeshPath();
+            if ((start - near).sqrMagnitude > 144f || !NavMesh.CalculatePath(target, start, -1, reverse)
+                || reverse.status != NavMeshPathStatus.PathPartial || reverse.corners.Length == 0) return false;
+            return TryPassage(start, near, reverse.corners[^1], target, out gap);
+        }
+
+        internal static bool TryPassage(Vector3 start, Vector3 near, Vector3 far, Vector3 target, out NavGapInfo gap)
+        {
+            gap = null;
+            if (!BridgeSpan(near, far) || NavGapExecutor.IsVaultBlacklisted(near) || !CanStand(far)
+                || Vector3.Dot(far - near, target - near) <= 0f) return false;
+            Vector3[] approach = [start];
+            if (!NavBridge.Arrived(start, near, 0.28f) && !NavBridge.TryLeg(start, near, out approach)) return false;
+            if (!NavBridge.Arrived(far, target, 0.4f) && !NavBridge.TryLeg(far, target, out _)) return false;
+            var type = Corridor(near, far, 1.75f) ? ENavGapType.Bridge
+                : Corridor(near, far, 1.25f) ? ENavGapType.Crouch
+                : Corridor(near, far, 0.7f) ? ENavGapType.Crawl : ENavGapType.None;
+            if (type == ENavGapType.None) return false;
+            gap = new NavGapInfo { Type = type, NearPoint = near, FarPoint = far, Way = BuildWay(approach, far) };
+            return true;
         }
 
         private static bool TryDetectPlayerHint(Vector3 startPos, Vector3 targetPos, NavMeshPath path, out NavGapInfo gap)

@@ -148,11 +148,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
             if (CurrentAction.Type != typeof(RunAwayGrenadeLogic) && BotOwner.BewareGrenade.McsShallRunAway())
             {
-                if (NavBridge.IsApproaching) NavBridge.Cancel();
+                if (NavBridge.IsCrossing) NavBridge.Cancel();
                 if (CurrentAction.Type == typeof(GoToLootTargetLogic)) McsBotPlayerData?.FinishLoot(false);
                 return true;
             }
 
+            if (NavBridge.IsCrossing) return false;
             var type = CurrentAction.Type;
             if ((type == typeof(GoToPointLogic) || type == typeof(RunToPointLogic)
                 || type == typeof(EscortToPointByWayLogic) || type == typeof(GoToExcuteProxyActionLogic))

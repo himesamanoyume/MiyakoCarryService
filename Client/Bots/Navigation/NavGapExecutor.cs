@@ -22,6 +22,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private const float ABORT_GUARD_DURATION = 1.5f;
         private const float VAULT_BLACKLIST_RADIUS = 1.5f;
         private const float VAULT_BLACKLIST_DURATION = 60f;
+        private float _settledSince;
+        private float _nextProbe;
+        private float _initialPose;
+        private bool _initialProne;
+        private bool _lowPass => _type is ENavGapType.Bridge or ENavGapType.Crouch or ENavGapType.Crawl;
         private Vector3 _edge;
         private Vector3 _destination;
         private Collider _obstacle;
@@ -43,10 +48,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         public bool IsCrossing { get; private set; }
         public float NextPlanCooldownUntil { get; private set; }
         public BotOwner BotOwner => _botOwner;
-        public static bool RelinkInProgress;
         public static bool RescueInProgress;
         public static bool McsVaultScope;
         public bool IsHoppingNow => _hopping;
+
+        internal static bool ControlsMovement(BotOwner owner) => owner != null && _crossingBots.TryGetValue(owner, out var active)
+            && (active._hopping || active._lowPass);
 
         public static bool IsHopping(BotOwner botOwner)
         {
@@ -86,7 +93,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         {
             foreach (var executor in _crossingBots.Values)
             {
-                if (executor._hopping && root != null && executor._botOwner?.GetPlayer?.gameObject == root.gameObject)
+                if (executor._hopping && !executor._lowPass && root != null && executor._botOwner?.GetPlayer?.gameObject == root.gameObject)
                 {
                     return true;
                 }
@@ -161,8 +168,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return;
             }
 
-            if (botOwner.GetPlayer == null)
+            if (botOwner.GetPlayer == null || botOwner.IsDead)
             {
+                _crossingBots.Remove(botOwner);
                 _rescueWatches.Remove(botOwner);
                 return;
             }
@@ -185,6 +193,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         {
             var sameGap = _hasGap && _botOwner == botOwner && Vector3.Distance(gap.NearPoint, _lastGapNear) <= 1f;
 
+            _settledSince = _nextProbe = 0f;
+            _initialPose = botOwner.GetPlayer.MovementContext.PoseLevel;
+            _initialProne = botOwner.GetPlayer.MovementContext.IsInPronePose;
             _lastGapNear = gap.NearPoint;
             _hasGap = true;
             _edge = gap.NearPoint;
@@ -217,6 +228,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             {
                 NextPlanCooldownUntil = Time.time + 3f;
                 Cancel();
+                return;
+            }
+            if (_lowPass)
+            {
+                TickPassage(botOwner, pos);
                 return;
             }
             if (_type is ENavGapType.Vault or ENavGapType.StepUp)
@@ -259,11 +275,93 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             botOwner.GoToSomePointData._lastPosibleRecalc = Time.time;
             botOwner.GoToSomePointData._pointhRefreshed = false;
 
-            if (Time.time - _hopStartTime > 1f && !NavMesh.SamplePosition(pos, out _, 0.5f, -1) && IsPressed(pos)
-                && TryWarpToGround(botOwner, pos))
+        }
+
+        private bool Approach(BotOwner owner, Vector3 pos)
+        {
+            if (NavBridge.Arrived(pos, _edge, 0.32f)) return true;
+            if (Time.time >= _nextPressTime)
             {
-                FinishAndRelink(botOwner);
+                _nextPressTime = Time.time + 0.6f;
+                owner.GoToSomePointData.SetPoint(_edge);
+                owner.GoToSomePointData.UpdateToGo(false, 0.8f);
             }
+            return false;
+        }
+
+        private bool PreparePose(BotOwner owner, ENavGapType type)
+        {
+            var context = owner.GetPlayer.MovementContext;
+            owner.Mover.Sprint(false);
+            var prone = type == ENavGapType.Crawl;
+            if (context.IsInPronePose != prone) owner.Mover.DoProne(prone);
+            if (!prone) owner.SetPose(type == ENavGapType.Crouch ? 0f : 1f);
+            owner.SetTargetMoveSpeed(prone ? 0.5f : 0.7f);
+            return context.IsInPronePose == prone && (prone ? context.CharacterController.height <= 0.7f
+                : type == ENavGapType.Crouch ? context.PoseLevel <= 0.15f && context.CharacterController.height <= 1.25f
+                : context.PoseLevel >= 0.8f);
+        }
+
+        private void Direct(BotOwner owner, Vector3 point)
+        {
+            owner.Steering.LookToPoint(point + Vector3.up);
+            owner.GoToSomePointData.Point = point;
+            owner.GoToSomePointData._pointhRefreshed = false;
+            owner.GoToSomePointData._lastPosibleRecalc = Time.time;
+            if (Time.time < _nextPressTime) return;
+            _nextPressTime = Time.time + 0.15f;
+            owner.Mover.GoToPointNoWay(point);
+        }
+
+        private void FailPassage()
+        {
+            NextPlanCooldownUntil = Time.time + 3f;
+            BlacklistVault(_edge, false);
+            Cancel();
+        }
+
+        private void TickPassage(BotOwner owner, Vector3 pos)
+        {
+            if (Time.time - _startTime > 18f || TrapAvoidanceMgr.Blocked(_hopping ? pos : _edge, _destination))
+            {
+                FailPassage();
+                return;
+            }
+            if (!_hopping)
+            {
+                if (!Approach(owner, pos)) return;
+                owner.Mover.Stop();
+                _hopping = true;
+                _hopStartTime = Time.time;
+                _nextPressTime = 0f;
+            }
+            var dir = _destination - _edge;
+            dir.y = 0f;
+            if (NavBridge.Arrived(pos, _destination, 0.35f) && Vector3.Dot(pos - _edge, dir) >= dir.sqrMagnitude * 0.8f
+                && owner.GetPlayer.MovementContext.IsGrounded && NavGapDetector.CanStand(pos) && NavMesh.SamplePosition(pos, out _, 0.22f, -1))
+            {
+                owner.Mover.Stop();
+                if (_settledSince == 0f) _settledSince = Time.time;
+                if (Time.time - _settledSince >= 0.25f) FinishAndRelink(owner);
+                return;
+            }
+            _settledSince = 0f;
+            if (!PreparePose(owner, _type))
+            {
+                owner.Mover.Stop();
+                if (Time.time - _hopStartTime > 3f) FailPassage();
+                return;
+            }
+            if (Time.time >= _nextProbe)
+            {
+                _nextProbe = Time.time + 0.25f;
+                if (!NavGapDetector.Corridor(pos, _destination, _type == ENavGapType.Bridge ? 1.75f : _type == ENavGapType.Crouch ? 1.25f : 0.7f))
+                {
+                    FailPassage();
+                    return;
+                }
+            }
+            Direct(owner, _destination);
         }
 
         private void TickVault(BotOwner botOwner, Vector3 pos)
@@ -277,13 +375,6 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (_hopping)
             {
                 if (IsAcrossObstacle(pos))
-                {
-                    FinishAndRelink(botOwner);
-                    return;
-                }
-
-                if (Time.time - _hopStartTime > 1f && IsPressed(pos) && !NavMesh.SamplePosition(pos, out _, 0.5f, -1)
-                    && TryWarpToGround(botOwner, pos))
                 {
                     FinishAndRelink(botOwner);
                     return;
@@ -418,48 +509,6 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
         }
 
-        private bool TryWarpToGround(BotOwner botOwner, Vector3 pos)
-        {
-            var dir = _destination - _edge;
-            dir.y = 0f;
-            dir = dir.sqrMagnitude > 0.001f ? dir.normalized : Vector3.zero;
-
-            for (var offset = 0f; offset <= 3.5f; offset += 0.5f)
-            {
-                var probe = pos + dir * offset + Vector3.up * 0.6f;
-                if (!Physics.Raycast(probe, Vector3.down, out var hit, 12f, LayersMaskController.PlayerStaticCollisionsMask))
-                {
-                    continue;
-                }
-
-                var sampled = NavMesh.SamplePosition(hit.point, out var sample, 0.8f, -1);
-                var drop = pos.y - hit.point.y;
-                if (drop < 0.3f || !sampled || pos.y - sample.position.y < 0.3f || hit.normal.y < 0.7f
-                    || Mathf.Abs(sample.position.y - hit.point.y) > 0.25f
-                    || !RescueWatch.IsWithinRescueDistance(_edge, sample.position, 1)
-                    || TrapAvoidanceMgr.Blocked(pos, sample.position)
-                    || !NavGapDetector.CanStand(sample.position)
-                    || Physics.Linecast(pos + Vector3.up * 0.6f, probe, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
-                {
-                    continue;
-                }
-
-                RescueInProgress = true;
-                try
-                {
-                    botOwner.Mover.SetPlayerToNavMesh(sample.position);
-                }
-                finally
-                {
-                    RescueInProgress = false;
-                }
-
-                return true;
-            }
-
-            return false;
-        }
-
         private void PressInto(BotOwner botOwner)
         {
             if (Time.time < _nextPressTime)
@@ -510,27 +559,13 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
         private void FinishAndRelink(BotOwner botOwner)
         {
-            Cancel();
-
-            var mover = botOwner.Mover;
             var pos = botOwner.Position;
-            if (NavMesh.SamplePosition(pos, out var sample, 0.5f, -1))
-            {
-                pos = sample.position;
-            }
-
-            mover._lastGoodCastPoint = pos;
-            mover._lastGoodCastPointTime = Time.time;
-
-            RelinkInProgress = true;
-            try
-            {
-                mover.SetPlayerToNavMesh(pos);
-            }
-            finally
-            {
-                RelinkInProgress = false;
-            }
+            if (!botOwner.GetPlayer.MovementContext.IsGrounded || !NavMesh.SamplePosition(pos, out var sample, 0.3f, -1)
+                || TrapAvoidanceMgr.Blocked(pos, sample.position)) return;
+            botOwner.Mover._lastGoodCastPoint = sample.position;
+            botOwner.Mover._lastGoodCastPointTime = Time.time;
+            NextPlanCooldownUntil = Time.time + 0.35f;
+            Cancel();
         }
 
         private bool ShouldFinish(BotOwner botOwner)
@@ -547,6 +582,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             {
                 if (_hopping)
                 {
+                    _botOwner.Mover.Stop();
+                    if (_lowPass && _botOwner.GetPlayer != null && NavGapDetector.CanStand(_botOwner.Position))
+                    {
+                        if (_botOwner.GetPlayer.MovementContext.IsInPronePose != _initialProne) _botOwner.Mover.DoProne(_initialProne);
+                        _botOwner.SetPose(_initialPose);
+                    }
                     _recentHopEnds[_botOwner] = Time.time;
                 }
                 else

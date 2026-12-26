@@ -14,6 +14,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
     {
         private readonly NavGapExecutor _executor = new NavGapExecutor();
         private NavGapInfo _gap;
+        private Vector3 _gapTarget;
         private readonly NavMeshPath _detourPath = new NavMeshPath();
         private Vector3 _detourTarget;
         private Vector3 _detourPoint;
@@ -337,12 +338,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 NavMesh.CalculatePath(start, targetPos, -1, path);
             }
             if (!NavGapDetector.TryDetectGap(start, targetPos, path, out var gap)
-                || (gap.Type != ENavGapType.StepDown && gap.Type != ENavGapType.StepUp && gap.Type != ENavGapType.Vault)
                 || TrapAvoidanceMgr.Blocked(gap.NearPoint, gap.FarPoint))
             {
                 return false;
             }
 
+            _gapTarget = targetPos;
             _gap = gap;
             _executor.Begin(gap, botOwner);
             return true;
@@ -355,7 +356,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return true;
             }
 
-            if (_executor.IsHoppingNow)
+            if (_executor.IsHoppingNow || (targetPos - _gapTarget).sqrMagnitude < 1f)
             {
                 return false;
             }
