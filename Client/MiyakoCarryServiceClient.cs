@@ -229,6 +229,7 @@ namespace MiyakoCarryService.Client
             _patches.Add(new ClimbInteractDistancePatch());
             _patches.Add(new ClimbAutoInteractDistancePatch());
             _patches.Add(new BotMoverHopGuardPatch());
+            _patches.Add(new DamageTriggerStartPatch());
             _patches.Add(new BotMoverFixedUpdatePatch());
             _patches.Add(new NavBridgeObstaclePatch());
             _patches.Add(new CastFromPosPatch());

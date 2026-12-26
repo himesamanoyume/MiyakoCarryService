@@ -15,11 +15,13 @@ namespace MiyakoCarryService.Client.Datas
             private readonly Vector3 _half, _x, _y, _z, _extent;
             internal readonly Vector3 Center;
             internal readonly bool Wire;
+            internal readonly EFT.Interactive.SniperFiringZone Sniper;
 
-            internal Area(Matrix4x4 matrix, Vector3 center, Vector3 size, bool wire)
+            internal Area(Matrix4x4 matrix, Vector3 center, Vector3 size, bool wire, EFT.Interactive.SniperFiringZone sniper = null)
             {
                 Center = center;
                 Wire = wire;
+                Sniper = sniper;
                 _half = (size + new Vector3(0.6f, 0.1f, 0.1f)) * 0.5f;
                 _inverse = matrix.inverse;
                 _x = matrix.MultiplyVector(Vector3.right * _half.x);

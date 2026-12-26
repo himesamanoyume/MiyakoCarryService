@@ -50,6 +50,9 @@ namespace MiyakoCarryService.Client.Datas
             set => field = value;
         }
 
+        internal string EscortExit;
+        internal Vector3? ClearanceStop;
+        internal float NextClearanceCheck;
         internal ExfiltrationPoint TrainExit;
         internal bool BoardingTrain;
         internal float TrainWaitUntil;
@@ -377,6 +380,9 @@ namespace MiyakoCarryService.Client.Datas
             ProxyDoor = null;
             DoorAttempts = 0;
             DoorDeadline = 0f;
+            EscortExit = null;
+            ClearanceStop = null;
+            NextClearanceCheck = 0f;
             IntentVersion++;
             TrainExit = null;
             BoardingTrain = false;
@@ -461,6 +467,8 @@ namespace MiyakoCarryService.Client.Datas
                 }
                 if (intent == Intents.ShouldEscort)
                 {
+                    EscortExit = null;
+                    ClearanceStop = null;
                     TrainExit = null;
                     BoardingTrain = false;
                 }
@@ -628,13 +636,14 @@ namespace MiyakoCarryService.Client.Datas
             var from = BotOwner.Position;
             if ((at - from).sqrMagnitude > 64f || Mathf.Abs(at.y - from.y) > 1.8f
                 || !NavMesh.SamplePosition(at, out var floor, 1.6f, -1) || Mathf.Abs(floor.position.y - from.y) > 0.65f
-                || TrapAvoidanceMgr.Blocked(floor.position, floor.position) || !NavGapDetector.CanStand(floor.position)) return false;
+                || TrapAvoidanceMgr.Blocked(floor.position, floor.position, BotOwner) || !NavGapDetector.CanStand(floor.position)) return false;
             if (Physics.Linecast(floor.position + Vector3.up, at + Vector3.up * 0.1f, out var barrier,
                 LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore) && (barrier.point - at).sqrMagnitude > 0.25f) return false;
             if (NavBridge.Arrived(from, floor.position, 0.35f)) return true;
-            if (!NavBridge.TryLeg(from, floor.position, out var path) || NavGapDetector.PathLength(path) > 10f) return false;
+            if (!NavBridge.TryLeg(from, floor.position, out var path) || NavGapDetector.PathLength(path) > 10f
+                || TrapAvoidanceMgr.Current?.ClearDetour(BotOwner, path) == false) return false;
             for (var i = 1; i < path.Length; i++)
-                if (TrapAvoidanceMgr.Blocked(path[i - 1], path[i])) return false;
+                if (TrapAvoidanceMgr.Blocked(path[i - 1], path[i], BotOwner)) return false;
             return true;
         }
 

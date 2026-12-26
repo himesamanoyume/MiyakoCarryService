@@ -71,7 +71,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             corners = path.corners;
             var approaching = false;
             var complete = path.status == NavMeshPathStatus.PathComplete && Connected(corners, start, target);
-            if (!complete && Arrived(start, target, 0.4f) && !TrapAvoidanceMgr.Blocked(target, target)
+            if (!complete && Arrived(start, target, 0.4f) && !TrapAvoidanceMgr.Blocked(target, target, owner)
                 && !Physics.Linecast(start + Vector3.up, target + Vector3.up, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
             {
                 corners = [start];
@@ -84,7 +84,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 complete = TryReconnect(owner, start, target, corners, out corners);
             }
             if (!complete && travel && OfficeTarget(owner.GetPlayer.Location, start, target) && !NearWindow(start)
-                && NavGapDetector.TryExit(ENavPassage.OfficeEntry, start, target, out var window))
+                && NavGapDetector.TryExit(owner, ENavPassage.OfficeEntry, start, target, out var window))
             {
                 // 只下发窗外这一段，保留原指令。到达近侧后再占用通道并重验窗沿。
                 corners = new Vector3[window.Way.Length - 1];
@@ -92,28 +92,30 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 approaching = complete = Connected(corners, start, window.NearPoint);
             }
             if (!complete && Tools.BetterDestination(1.25f, target, out var nearby) && Arrived(nearby, target, 0.85f)
-                && NavGapDetector.CanStand(nearby) && !TrapAvoidanceMgr.Blocked(nearby, nearby)
+                && NavGapDetector.CanStand(nearby) && !TrapAvoidanceMgr.Blocked(nearby, nearby, owner)
                 && !Physics.Linecast(nearby + Vector3.up, target + Vector3.up, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
                 complete = TryLeg(start, nearby, out corners);
             // 远端缺口先走到入口前，再用近距离碰撞检测复核，不能把断路边缘当成最终目标。
             if (!complete && travel && path.status == NavMeshPathStatus.PathPartial && path.corners is { Length: > 1 } partial
                 && (partial[^1] - start).sqrMagnitude > 100f && Connected(partial, start, partial[^1])
-                && NavGapDetector.HasPassageAhead(start, partial[^1], target))
+                && NavGapDetector.HasPassageAhead(owner, start, partial[^1], target))
             {
                 approaching = true;
                 corners = partial;
                 complete = true;
             }
             if (!complete) return false;
+            if (path.status != NavMeshPathStatus.PathComplete && corners.Length > 1 && TrapAvoidanceMgr.Current?.ClearDetour(owner, corners) == false) return false;
             var traps = TrapAvoidanceMgr.Current;
-            if (traps == null || traps.TryRoute(start, ref corners, corners.Length > 1 ? 1 : 0)) return true;
-            if (!travel || approaching || !traps.HitsWire(start, corners)) return false;
+            if (traps == null || traps.TryRoute(owner, start, ref corners, corners.Length > 1 ? 1 : 0)) return true;
+            if (!travel || approaching || !traps.HitsWire(owner, start, corners)) return false;
             var map = owner.GetPlayer.Location;
             var bypass = Road(map, start, target, true);
             if (bypass == null) return false;
             for (var attempt = 0; attempt < 2; attempt++)
             {
-                if (TryVia(start, target, bypass, out corners) && traps.TryRoute(start, ref corners, 1)) return true;
+                if (TryVia(start, target, bypass, out corners) && traps.ClearDetour(owner, corners)
+                    && traps.TryRoute(owner, start, ref corners, 1)) return true;
                 var other = Road(map, start, target, true, true);
                 if (other == null || other[0] == bypass[0]) break;
                 bypass = other;
@@ -339,7 +341,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     || Mathf.Abs(hit.position.y - start.y) > 0.5f || !NavGapDetector.CanStand(hit.position)
                     || (time < _avoidUntil && (hit.position - _lastBlockedPoint).sqrMagnitude < 2.25f)
                     || NavMesh.Raycast(start, hit.position, out _, NavMesh.AllAreas)
-                    || TrapAvoidanceMgr.Blocked(start, hit.position)
+                    || TrapAvoidanceMgr.Blocked(start, hit.position, botOwner)
                     || !NavGapDetector.CanWalkToPoint(start, hit.position)
                     || !NavMesh.CalculatePath(hit.position, end.position, NavMesh.AllAreas, _detourPath)
                     || _detourPath.status != NavMeshPathStatus.PathComplete)
@@ -347,7 +349,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     continue;
                 }
                 var corners = _detourPath.corners;
-                if (corners.Length < 2 || ReturnsToBlockedPoint(start, corners))
+                if (corners.Length < 2 || ReturnsToBlockedPoint(start, corners) || TrapAvoidanceMgr.Current?.ClearDetour(botOwner, [start, .. corners]) == false)
                 {
                     continue;
                 }
@@ -406,7 +408,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return false;
         }
 
-        private static bool TryThreshold(string map, Vector3 start, Vector3 target, out NavGapInfo gap)
+        private static bool TryThreshold(BotOwner owner, string map, Vector3 start, Vector3 target, out NavGapInfo gap)
         {
             gap = null;
             if (map == "Labyrinth" && Mathf.Abs(start.z - 67.5f) < 6f && Mathf.Abs(start.y - 0.08f) < 0.55f)
@@ -415,7 +417,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 var b = new Vector3(27.32f, 0.08f, 67.5f);
                 if (start.x > 26f && target.x < 24.5f) (a, b) = (b, a);
                 if ((start - a).sqrMagnitude > 49f || (target - b).sqrMagnitude > 36f || Vector3.Dot(target - a, b - a) < 10f
-                    || !NavGapDetector.Corridor(a, b, 0.7f) || !NavGapDetector.CanStand(b)
+                    || !NavGapDetector.Corridor(a, b, 0.7f, owner) || !NavGapDetector.CanStand(b)
                     || !Arrived(start, a, 0.32f) && !TryLeg(start, a, out _)
                     || !Arrived(b, target, 0.45f) && !TryLeg(b, target, out _)) return false;
                 gap = new NavGapInfo { NearPoint = a, FarPoint = b, Way = [start, b], Type = ENavGapType.Crawl };
@@ -426,11 +428,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var outside = new Vector3(-62.413f, -7.048f, 74.322f);
             static bool InRoom(Vector3 p) => p.x is >= -63.6f and <= -60f && p.y is >= -7.3f and <= -6.4f && p.z is >= 75.85f and <= 78.8f;
             if (InRoom(start) == InRoom(target) || (start - inside).sqrMagnitude > 144f) return false;
-            return InRoom(start) ? NavGapDetector.TryPassage(start, inside, outside, target, out gap)
-                : NavGapDetector.TryPassage(start, outside, inside, target, out gap);
+            return InRoom(start) ? NavGapDetector.TryPassage(owner, start, inside, outside, target, out gap)
+                : NavGapDetector.TryPassage(owner, start, outside, inside, target, out gap);
         }
 
-        private static bool TryTransit(string map, Vector3 start, Vector3 target, out NavGapInfo gap)
+        private static bool TryTransit(BotOwner owner, string map, Vector3 start, Vector3 target, out NavGapInfo gap)
         {
             gap = null;
             var descent = map == "Shoreline" && start.y > -8.95f && (target - new Vector3(-195.13f, -9.83f, -82.93f)).sqrMagnitude < 36f;
@@ -454,7 +456,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 if (resume) near = start;
                 Vector3[] first = [start];
                 if (!NavGapDetector.Supported(near, out _) || !Arrived(start, near, 0.32f) && !TryLeg(start, near, out first)
-                    || TrapAvoidanceMgr.Current != null && !TrapAvoidanceMgr.Current.TryRoute(start, ref first)) return false;
+                    || TrapAvoidanceMgr.Current != null && !TrapAvoidanceMgr.Current.TryRoute(owner, start, ref first)) return false;
                 if (descent && (!NavGapDetector.Supported(steps[^1], out _) || !TryLeg(steps[^1], target, out _))) return false;
                 gap = new NavGapInfo { Passage = descent ? ENavPassage.Descent : ENavPassage.Sewer, Type = descent ? ENavGapType.StepDown : ENavGapType.Bridge,
                     NearPoint = near, FarPoint = steps[^1], Steps = steps, Door = door, Trigger = box, Way = [.. first, steps[^1]] };
@@ -492,15 +494,15 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             {
                 var site = _spawn.Value;
                 if (site == ENavPassage.Office && _executor.FailedOffice) site = ENavPassage.Crate;
-                if (NavGapDetector.TryExit(site, start, target, out gap)
-                    || site == ENavPassage.Office && NavGapDetector.TryExit(ENavPassage.Crate, start, target, out gap))
+                if (NavGapDetector.TryExit(owner, site, start, target, out gap)
+                    || site == ENavPassage.Office && NavGapDetector.TryExit(owner, ENavPassage.Crate, start, target, out gap))
                 {
                     _spawnAttempts++;
                     return true;
                 }
             }
             return NearWindow(start) && OfficeTarget(map, start, target)
-                && NavGapDetector.TryExit(ENavPassage.OfficeEntry, start, target, out gap);
+                && NavGapDetector.TryExit(owner, ENavPassage.OfficeEntry, start, target, out gap);
         }
 
         public bool TryPlanStepDown(BotOwner botOwner, Vector3 targetPos, NavMeshPath path)
@@ -524,10 +526,10 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
             var disconnected = path.status != NavMeshPathStatus.PathComplete || !Connected(path.corners, start, targetPos);
             NavGapInfo gap = null;
-            if (disconnected && !TryTransit(botOwner.GetPlayer.Location, start, targetPos, out gap) && !TrySpawnExit(botOwner, targetPos, out gap))
-                TryThreshold(botOwner.GetPlayer.Location, start, targetPos, out gap);
-            if ((gap == null && !NavGapDetector.TryDetectGap(start, targetPos, path, out gap))
-                || gap.Steps == null && TrapAvoidanceMgr.Blocked(gap.NearPoint, gap.FarPoint))
+            if (disconnected && !TryTransit(botOwner, botOwner.GetPlayer.Location, start, targetPos, out gap) && !TrySpawnExit(botOwner, targetPos, out gap))
+                TryThreshold(botOwner, botOwner.GetPlayer.Location, start, targetPos, out gap);
+            if ((gap == null && !NavGapDetector.TryDetectGap(start, targetPos, path, out gap, botOwner))
+                || gap.Steps == null && TrapAvoidanceMgr.Blocked(gap.NearPoint, gap.FarPoint, botOwner))
             {
                 return false;
             }

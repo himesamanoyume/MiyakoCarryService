@@ -162,6 +162,17 @@ namespace MiyakoCarryService.Client.Patches.Bots
         }
     }
 
+    public class DamageTriggerStartPatch : ModulePatch
+    {
+        protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(EFT.Interactive.DamageTrigger), "Start");
+
+        [PatchPostfix]
+        public static void Postfix(EFT.Interactive.DamageTrigger __instance)
+        {
+            if (TrapAvoidanceMgr.Current != null) Utils.MgrAccessor.Get<DamageTriggerDataMgr>()?.Register(__instance);
+        }
+    }
+
     public class BotMoverFixedUpdatePatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(BotMover), nameof(BotMover.ManualFixedUpdate));

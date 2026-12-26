@@ -22,6 +22,11 @@ namespace MiyakoCarryService.Client.Test.Tests
         public override IEnumerator Execute(McsBenchmarkContext context)
         {
             var map = McsBenchmarkRaidDriver.BenchmarkLocationId;
+            context.Check("nav.flare", "只对指定地图的同名信号弹出口复核放行",
+                Mgrs.TrapAvoidanceMgr.FlareExit("bigmap", "customs_sniper_exit")
+                && !Mgrs.TrapAvoidanceMgr.FlareExit("bigmap", "Old Gas Station")
+                && Mgrs.TrapAvoidanceMgr.FlareExit("Sandbox_high", "Sniper_exit")
+                && !Mgrs.TrapAvoidanceMgr.FlareExit("Woods", "Sniper_exit"));
             context.Check("nav.map", "实际地图与本轮设置一致", GameLoop.Instance.MyPlayer?.Location == map, map);
             var upper = new Vector3(115f, 33f, 270f);
             var gateStart = new Vector3(70.34f, 0.23f, -70.09f);

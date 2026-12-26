@@ -289,7 +289,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 TickTransit(botOwner, pos);
                 return;
             }
-            if (!_hopping && TrapAvoidanceMgr.Blocked(_edge, _destination))
+            if (!_hopping && TrapAvoidanceMgr.Blocked(_edge, _destination, _botOwner))
             {
                 NextPlanCooldownUntil = Time.time + 3f;
                 Cancel();
@@ -340,7 +340,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return;
             }
 
-            if (TrapAvoidanceMgr.Blocked(pos, _destination)) { FailPassage(); return; }
+            if (TrapAvoidanceMgr.Blocked(pos, _destination, _botOwner)) { FailPassage(); return; }
             botOwner.Mover.GoToPointNoWay(_destination);
             botOwner.GoToSomePointData.Point = _destination;
             botOwner.GoToSomePointData._lastPosibleRecalc = Time.time;
@@ -445,7 +445,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
             var point = steps[_stage];
             var probe = pos + Vector3.ClampMagnitude(Vector3.ProjectOnPlane(point - pos, Vector3.up), 0.65f);
-            if (TrapAvoidanceMgr.Blocked(pos, point) || Physics.Linecast(pos + Vector3.up, probe + Vector3.up,
+            if (TrapAvoidanceMgr.Blocked(pos, point, _botOwner) || Physics.Linecast(pos + Vector3.up, probe + Vector3.up,
                 LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)
                 || (descent ? !NavGapDetector.Supported(point, out _) : !NavGapDetector.Supported(probe, out _)))
             {
@@ -495,14 +495,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     if (Time.time >= _nextProbe)
                     {
                         _nextProbe = Time.time + 0.2f;
-                        if (!NavGapDetector.Corridor(pos, point, 1.25f)) { FailPassage(); return; }
+                        if (!NavGapDetector.Corridor(pos, point, 1.25f, owner)) { FailPassage(); return; }
                     }
                     break;
                 case ENavPassage.Bedroom:
                     if (_stage == 0)
                     {
                         if (!PreparePose(owner, ENavGapType.Bridge)) return;
-                        if (TrapAvoidanceMgr.Blocked(pos, NavGapDetector.Bed)) { FailPassage(); return; }
+                        if (TrapAvoidanceMgr.Blocked(pos, NavGapDetector.Bed, _botOwner)) { FailPassage(); return; }
                         VaultAim.FaceYaw(owner, NavGapDetector.Bed - pos);
                         Direct(owner, NavGapDetector.Bed);
                         context.TryJump();
@@ -521,7 +521,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     {
                         if (!PreparePose(owner, ENavGapType.Bridge)) return;
                         var aim = crate ? NavGapDetector.Crate : _destination;
-                        if (TrapAvoidanceMgr.Blocked(pos, aim)) { FailPassage(); return; }
+                        if (TrapAvoidanceMgr.Blocked(pos, aim, _botOwner)) { FailPassage(); return; }
                         VaultAim.FaceYaw(owner, aim - pos);
                         Direct(owner, aim);
                         if (Time.time < _nextVaultTryTime) return;
@@ -554,7 +554,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     }
                     break;
             }
-            if (TrapAvoidanceMgr.Blocked(pos, point)) { FailPassage(); return; }
+            if (TrapAvoidanceMgr.Blocked(pos, point, _botOwner)) { FailPassage(); return; }
             if (!PreparePose(owner, pose)) { owner.Mover.Stop(); return; }
             Direct(owner, point);
         }
@@ -589,7 +589,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
         private void TickPassage(BotOwner owner, Vector3 pos)
         {
-            if (Time.time - _startTime > 18f || TrapAvoidanceMgr.Blocked(_hopping ? pos : _edge, _destination))
+            if (Time.time - _startTime > 18f || TrapAvoidanceMgr.Blocked(_hopping ? pos : _edge, _destination, _botOwner))
             {
                 FailPassage();
                 return;
@@ -622,7 +622,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (Time.time >= _nextProbe)
             {
                 _nextProbe = Time.time + 0.25f;
-                if (!NavGapDetector.Corridor(pos, _destination, _type == ENavGapType.Bridge ? 1.75f : _type == ENavGapType.Crouch ? 1.25f : 0.7f))
+                if (!NavGapDetector.Corridor(pos, _destination, _type == ENavGapType.Bridge ? 1.75f : _type == ENavGapType.Crouch ? 1.25f : 0.7f, owner))
                 {
                     FailPassage();
                     return;
@@ -775,7 +775,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
 
             var pressTarget = _edge + direction;
-            if (TrapAvoidanceMgr.Blocked(botOwner.Position, pressTarget)) { FailPassage(); return; }
+            if (TrapAvoidanceMgr.Blocked(botOwner.Position, pressTarget, _botOwner)) { FailPassage(); return; }
             botOwner.GoToSomePointData.SetPoint(pressTarget);
             botOwner.Mover.GoToPointNoWay(pressTarget);
         }
@@ -811,7 +811,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         {
             var pos = botOwner.Position;
             if (!botOwner.GetPlayer.MovementContext.IsGrounded || !NavMesh.SamplePosition(pos, out var sample, 0.3f, -1)
-                || TrapAvoidanceMgr.Blocked(pos, sample.position)) return;
+                || TrapAvoidanceMgr.Blocked(pos, sample.position, _botOwner)) return;
             if (_hopping) Extensibility.McsSubsystemBootstrap.OnNavLanded?.Invoke(botOwner, _type, _edge, pos);
             if (_passage == ENavPassage.None && _hopping && _type != ENavGapType.StepDown)
                 PlayerVaultHints.Add(new VaultHint { StartPos = _edge, EndPos = sample.position, Forward = (sample.position - _edge).normalized,

@@ -14,7 +14,7 @@ namespace MiyakoCarryService.Client.Datas
         public BorderZoneData(BorderZone borderZone) : base()
         {
             _borderZoneRef = new WeakReference<BorderZone>(borderZone);
-            _colliders = borderZone.GetComponentsInChildren<Collider>().ToList();
+            _colliders = borderZone.GetComponentsInChildren<Collider>(true).ToList();
 
         }
 

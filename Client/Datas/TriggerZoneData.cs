@@ -15,7 +15,7 @@ namespace MiyakoCarryService.Client.Datas
         public TriggerZoneData(TriggerZone triggerZone, string triggerZoneId) : base()
         {
             _triggerZoneRef = new WeakReference<TriggerZone>(triggerZone);
-            _colliders = triggerZone.GetComponentsInChildren<Collider>().ToList();
+            _colliders = triggerZone.GetComponentsInChildren<Collider>(true).ToList();
             Id = triggerZoneId;
 
         }

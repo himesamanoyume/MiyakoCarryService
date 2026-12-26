@@ -14,7 +14,7 @@ namespace MiyakoCarryService.Client.Datas
         public BarbedWireData(TrapSyncable barbedWire) : base()
         {
             _barbedWireRef = new WeakReference<TrapSyncable>(barbedWire);
-            _colliders = barbedWire.transform.GetChild(0).GetComponentsInChildren<Collider>().ToList();
+            _colliders = barbedWire.transform.GetChild(0).GetComponentsInChildren<Collider>(true).ToList();
 
         }
 

@@ -20,6 +20,13 @@ namespace MiyakoCarryService.Client.Mgrs
             _datas = new HashSet<BaseData>();
         }
 
+        internal void AppendData<T>(List<T> target) where T : BaseData
+        {
+            if (_datas == null) return;
+            foreach (var item in _datas)
+                if (item is T data) target.Add(data);
+        }
+
         public HashSet<K> GetDatas<K>() where K : BaseData
         {
             var result = new HashSet<K>();

@@ -720,6 +720,31 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 targetPos = side.GoInPoints().Item1;
             }
 
+            if (McsBotPlayerData.ClearanceStop is Vector3 stop)
+            {
+                if (Time.time >= McsBotPlayerData.NextClearanceCheck)
+                {
+                    McsBotPlayerData.NextClearanceCheck = Time.time + 1f;
+                    if (TrapAvoidanceMgr.Current?.HasClearance(BotOwner) == true || TrapAvoidanceMgr.Blocked(stop, stop, BotOwner))
+                    {
+                        McsBotPlayerData.ClearanceStop = null;
+                        McsBotPlayerData.MoveResetRequested = true;
+                        return true;
+                    }
+                }
+                if (NavBridge.Arrived(BotOwner.Position, stop, 0.65f))
+                {
+                    BotOwner.StopMove();
+                    RefreshStuckTimer();
+                    return CanShootNow();
+                }
+                if (BotOwner.GoToSomePointData.IsCome() || BotOwner.Mover._lastTimePosChanged + 6f < Time.time)
+                {
+                    _nextUpdatePosTime = 0f;
+                    return true;
+                }
+                return false;
+            }
             if (McsBotPlayerData.TrainExit != null)
             {
                 var train = McsBotPlayerData.TrainExit;
@@ -1897,6 +1922,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             var groundPos = BotOwner.Position;
+            if (TrapAvoidanceMgr.FlareExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
+                && TrapAvoidanceMgr.Current?.HasClearance(BotOwner) != true)
+            {
+                var stop = groundPos;
+                if (TrapAvoidanceMgr.Current is { } traps && NavBridge.TryLeg(groundPos, escortPos.Value, out var original)
+                    && traps.TryBoundary(BotOwner, original, out var boundary)) stop = boundary;
+                McsBotPlayerData.ClearanceStop = stop;
+                escortPos = stop;
+            }
             if (!CanGetPathToRun(groundPos, escortPos.Value, McsBotPlayerData, out Vector3[] corners))
             {
                 nextUpdateTime = 0.25f;

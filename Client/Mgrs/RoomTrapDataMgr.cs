@@ -47,7 +47,7 @@ namespace MiyakoCarryService.Client.Mgrs
                 TrapDatas = new();
             }
 
-            var triggerZones = FindObjectsOfType<TriggerZone>();
+            var triggerZones = FindObjectsOfType<TriggerZone>(true);
             foreach (var triggerZone in triggerZones)
             {
                 var triggerZoneId = (string)AccessTools.Field(typeof(TriggerZone), "_triggerId").GetValue(triggerZone);

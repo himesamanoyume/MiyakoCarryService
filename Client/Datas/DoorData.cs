@@ -106,10 +106,10 @@ namespace MiyakoCarryService.Client.Datas
                         || !NavMesh.SamplePosition(floor.point, out var hit, 0.25f, -1)) continue;
                     var pos = hit.position;
                     if (cellars && (pos.x > 66.15f || !NavBridge.Arrived(probe, pos, 0.25f)) || !SameSide(pos, side, handle)
-                        || !NavGapDetector.CanStand(pos) || TrapAvoidanceMgr.Blocked(pos, pos) || !CanReachHandle(pos)) continue;
+                        || !NavGapDetector.CanStand(pos) || TrapAvoidanceMgr.Blocked(pos, pos, owner) || !CanReachHandle(pos)) continue;
                     Vector3[] path = [start];
                     if (!NavBridge.Arrived(start, pos, 0.25f) && !NavBridge.TryLeg(start, pos, out path)) continue;
-                    if (TrapAvoidanceMgr.Current != null && !TrapAvoidanceMgr.Current.TryRoute(start, ref path, 1)) continue;
+                    if (TrapAvoidanceMgr.Current != null && (!TrapAvoidanceMgr.Current.TryRoute(owner, start, ref path, 1) || path.Length > 1 && !TrapAvoidanceMgr.Current.ClearDetour(owner, path))) continue;
                     var length = NavGapDetector.PathLength(path);
                     if (previous.HasValue && NavBridge.Arrived(previous.Value, pos, 0.15f)) length += 5f;
                     if (!SameSide(start, side, handle)) length += 2f;

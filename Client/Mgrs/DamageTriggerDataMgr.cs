@@ -18,9 +18,16 @@ namespace MiyakoCarryService.Client.Mgrs
             LoadData(LoadDamageTrigger);
         }
 
+        internal void Register(DamageTrigger source)
+        {
+            if (_datas == null || source == null) return;
+            var data = source.GetData();
+            if (!_datas.Add(data)) data.RefreshShapes();
+        }
+
         private void LoadDamageTrigger()
         {
-            var damageTriggers = FindObjectsOfType<DamageTrigger>();
+            var damageTriggers = FindObjectsOfType<DamageTrigger>(true);
             foreach (var damageTrigger in damageTriggers)
             {
                 var data = damageTrigger.GetData();

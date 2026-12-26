@@ -659,6 +659,7 @@ namespace MiyakoCarryService.Client.Mgrs
             {
                 mcsBotPlayerData.IsLooting = false;
                 mcsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldEscort);
+                mcsBotPlayerData.EscortExit = ctx.TargetId;
                 if (ctx.TargetId == "EXFIL_Train")
                 {
                     foreach (var data in Gameloop.GetDatas<ExfilData, ExfilDataMgr>())
@@ -668,7 +669,7 @@ namespace MiyakoCarryService.Client.Mgrs
                             && ExfilData.Platform(mcsBotPlayer.Location, box.bounds.center, out var platform))
                         {
                             if (!NavGapDetector.Supported(platform, out var ground) || !NavGapDetector.CanStand(ground)
-                                || TrapAvoidanceMgr.Blocked(ground, ground)) break;
+                                || TrapAvoidanceMgr.Blocked(ground, ground, botOwner)) break;
                             ctx.Position = ground;
                             mcsBotPlayerData.TrainExit = exit;
                             break;
