@@ -143,6 +143,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             var type = CurrentAction.Type;
+            if ((type == typeof(GoToPointLogic) || type == typeof(RunToPointLogic)
+                || type == typeof(EscortToPointByWayLogic) || type == typeof(GoToExcuteProxyActionLogic))
+                && CanShootNow() && BotOwner.Memory.GoalEnemy != _decisionEnemy)
+            {
+                _nextRecalcGoalTime = 0f;
+                return true;
+            }
             if (type == typeof(AttackMovingLogic) || type == typeof(CoverPeakLogic) || type == typeof(DogFightLogic)
                 || type == typeof(BlindFireBlockedLogic) || type == typeof(SuppressFireLogic) || type == typeof(StandAndShootLogic)
                 || type == typeof(RunToEnemyLogic) || type == typeof(GoToEnemyLogic) || type == typeof(HoldPositionLogic))
@@ -1196,10 +1203,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool IsEnemyPosLost()
         {
+            if (BotOwner.Memory.GoalEnemy?.IsVisible == true) return false;
             if (Time.time - BotOwner.Memory.LastEnemyTimeSeen > 5f)
             {
-                if (Time.time - BotOwner.Memory.LastEnemyTimeSeen > 10f && BotOwner.Memory.GoalEnemy?.IsVisible != true
-                    && !IsApproachingThreat())
+                if (Time.time - BotOwner.Memory.LastEnemyTimeSeen > 10f && !IsApproachingThreat())
                 {
                     BotOwner.Memory.GoalEnemy = null;
                 }

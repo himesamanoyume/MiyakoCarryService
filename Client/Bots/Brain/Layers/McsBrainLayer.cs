@@ -333,12 +333,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         return new Action(typeof(HoldPositionLogic), "Mcs:FightNoEnemy");
                     }
 
-                    ReportFirstContact(goalEnemy, time);
                     if (!goalEnemy.IsVisible && !goalEnemy.HaveSeen && IsShotByEnemyRecently(goalEnemy, time))
                     {
                         // Turn toward the impact source without chasing an unseen player's live position.
                         return new Action(typeof(HoldPositionLogic), "Mcs:ReactToHit");
                     }
+                    ReportFirstContact(goalEnemy, time);
 
                     var haveBullets = BotOwner?.WeaponManager?.HaveBullets;
 

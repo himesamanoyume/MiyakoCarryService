@@ -18,6 +18,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
     {
         private readonly GoToSomePoint _baseLogic;
         private float _nextCheck;
+        private bool _sprint;
 
         public GoToLootTargetLogic(BotOwner botOwner) : base(botOwner)
         {
@@ -28,6 +29,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         {
             base.Start();
             _nextCheck = 0f;
+            _sprint = false;
             var state = BotOwner.GetMcsBotPlayerData();
             if (state?.LootingTarget == null || state.IsLooting) return;
             state.IsLooting = true;
@@ -50,6 +52,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 }
 
                 var distance = Vector3.Distance(BotOwner.Position, position);
+                _sprint = distance > 10f;
                 if (distance <= 3f && !Navigation.NavGapExecutor.IsHopping(BotOwner) && !Navigation.NavGapExecutor.IsApproaching(BotOwner))
                 {
                     BotOwner.StopMove();
@@ -70,6 +73,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
             _baseLogic.UpdateNodeByMain(data);
             BotOwner.SetTargetMoveSpeed(1f);
+            BotOwner.Sprint(_sprint, false);
             BotOwner.SetPose(1f);
             BotOwner.Steering.LookToMovingDirection();
         }
