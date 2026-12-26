@@ -854,7 +854,7 @@ namespace MiyakoCarryService.Client.Mgrs
         {
             var mcsBotPlayer = ctx.McsBotPlayer;
             var botOwner = mcsBotPlayer.AIData.BotOwner;
-            var pos = Tools.GetPosNearTarget(ctx.Position.Value, botOwner);
+            var pos = ctx.Position;
             if (!pos.HasValue)
             {
                 return;

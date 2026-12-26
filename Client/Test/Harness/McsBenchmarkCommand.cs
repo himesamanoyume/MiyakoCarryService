@@ -14,8 +14,7 @@ namespace MiyakoCarryService.Client.Test.Harness
     /// action —— 跑的是用户按菜单时跑的同一段代码，保真度最高，也不会因为手写 `SetIntent`
     /// 而与生产逻辑漂移。
     ///
-    /// 注意 `GoToPointCommandAction` 内部会走 `Tools.GetPosNearTarget(...)`，也就是它自己会把目标点
-    /// 贴到导航网格附近，落点不需要我们操心。
+    /// 前往指令保留原坐标，移动层负责验证可走的落点。
     /// </summary>
     internal static class McsBenchmarkCommand
     {

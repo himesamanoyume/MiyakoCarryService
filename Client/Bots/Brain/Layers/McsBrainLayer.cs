@@ -27,9 +27,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     McsBotPlayerData.RemoveIntent(Intents.ShouldTeleport);
                     NavBridge.Cancel();
                     _currentMoveTarget = null;
-                    _lastTargetPos = Vector3.zero;
+                    _lastTargetPos = null;
+                    _followingLead = false;
                     _lastCalcCorners = null;
-                    _lastCanRunResult = false;
                     _currentMoveRetries = 0;
                     _nextJumpCheckTime = float.MaxValue;
                     _nextVaultCheckTime = 0f;
@@ -797,7 +797,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 {
                     return btrAction;
                 }
-                else if (!fightActive && _nextLootingCheckTime < time && McsBotPlayerData.LootingTarget != null && McsBotPlayerData.McsAILeadPlayer != null && !McsBotPlayerData.HasIntent(Intents.ShouldFollowMe))
+                else if (!fightActive && !McsBotPlayerData.HasAnyIntent(Classification.TravelTaskIntents) && _nextLootingCheckTime < time && McsBotPlayerData.LootingTarget != null && McsBotPlayerData.McsAILeadPlayer != null && !McsBotPlayerData.HasIntent(Intents.ShouldFollowMe))
                 {
                     var enableLooting = McsBotPlayerData.McsAILeadPlayer.McsBotPlayerConfig.EnableLooting;
                     var hasEmergencyLootNeed = McsBotPlayerData.HasEmergencyLootNeed();
@@ -809,6 +809,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     else if (TryApproachLoot(time))
                     {
                         return new Action(typeof(GoToLootTargetLogic), "Mcs:GoToLootTarget");
+                    }
+                    else if (_currentMoveRetries > 0 && McsBotPlayerData.LootingTarget != null)
+                    {
+                        return new Action(typeof(HoldPositionLogic), "Mcs:Default");
                     }
                 }
 

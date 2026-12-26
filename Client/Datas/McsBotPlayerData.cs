@@ -346,8 +346,11 @@ namespace MiyakoCarryService.Client.Datas
         private Vector2 _measuredGuiSize = Vector2.zero;
         private readonly List<string> _effectEntries = new();
 
+        internal int IntentVersion { get; private set; }
+
         public void SetIntent(string[] exclude = null, params string[] intents)
         {
+            IntentVersion++;
             List<string> preserved = null;
             if (exclude != null)
             {

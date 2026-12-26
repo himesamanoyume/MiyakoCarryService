@@ -22,6 +22,12 @@ namespace MiyakoCarryService.Client.Test.Tests
             var blocked = Vector3.zero;
             var left = Vector3.left * 2f;
             var right = Vector3.right * 2f;
+            context.Check("nav.arrival", "精确到达要求同层，拒绝垂直错层与水平超距",
+                NavBridge.Arrived(left, left + Vector3.up * 0.4f, 1f) && !NavBridge.Arrived(left, left + Vector3.up, 2f)
+                && !NavBridge.Arrived(left, right, 1f));
+            context.Check("nav.routeEnds", "接续路径两端都要接上，拒绝单点、倒序和跨层",
+                NavBridge.Connected([left, blocked, right], left, right) && !NavBridge.Connected([right], left, right)
+                && !NavBridge.Connected([right, left], left, right) && !NavBridge.Connected([left, right + Vector3.up], left, right));
             context.Check("nav.detourReturn", "绕行后半程穿过原卡点时拒绝路线",
                 NavBridge.ReturnsToBlockedPoint(blocked, [left, left, right]));
             context.Check("nav.detourClear", "绕开卡点的折线路线保留",
@@ -123,23 +129,7 @@ namespace MiyakoCarryService.Client.Test.Tests
         /// <summary>"它真的动了"的最小水平位移（米）。</summary>
         private const float MinHorizontalMove = 3f;
 
-        /// <summary>
-        /// Mcs 自己认为"到了"的判据：到 **它自己的目标点** ≤2m（`McsBaseLayer.cs:522`
-        /// `Position.McsSqrDistance(TargetPos.Value) <= 2f * 2f`）。
-        /// </summary>
-        private const float OwnTargetArriveRadius = 2.5f;
-
-        /// <summary>
-        /// 只在"它自己的目标点被清空"时才用的**锚点兜底半径**放宽量（米）。
-        ///
-        /// 为什么不用"离锚点 ≤ InteractRadius + 4m"当主判据：`CommandMgr.GoToPointCommandAction`
-        /// 会先过 `Tools.GetPosNearTarget`，在 X/Z 上各加 1~4m 随机偏移（`Tools.cs:209-211`），
-        /// 所以"离锚点多远"本来就与它该停在哪无关。但那个上限宽到 6m（`InteractRadius`=2），
-        /// 一个只挪了 2.7m 的 bot 也能擦线通过（实测 5.9m / 上限 6.0m 的假绿）。
-        /// ⇒ 主判据一律用**它自己的 `TargetPos`**（这才是 Mcs 自认"到了"的依据，`McsBaseLayer.cs:522`），
-        /// 锚点半径只在 `TargetPos` 为空时兜底，且收紧到 +1.5m。
-        /// </summary>
-        private const float FallbackAnchorSlack = 1.5f;
+        private const float OwnTargetArriveRadius = 1f;
 
         /// <summary>已经记录到期望缺口后，再多等这么久就收尾（不必等满总超时）。</summary>
         private const float PostGapGraceSeconds = 15f;
@@ -177,18 +167,6 @@ namespace MiyakoCarryService.Client.Test.Tests
         /// ⇒ 把标记打上 + 把护航放在起翻位 + 朝标记方向下令，它就会主动选这扇窗翻。
         /// </summary>
         protected virtual McsBenchmarkVaultMark VaultMark => null;
-
-        /// <summary>
-        /// 本项是否把**移动目标点**钉到锚点的精确坐标上。
-        ///
-        /// 为什么要：`CommandMgr.GoToPointCommandAction` 会先过 `Tools.GetPosNearTarget`，在 X/Z 上各加
-        /// 1~4m 随机偏移（生产行为，玩家点菜单也一样）；而 `NavGapDetector` 的每一次探测**都拿
-        /// "起点→目标"的方向**去射线。目标只有 5~8m 时被抖掉 4m，方向会偏 ~40°，射线就打在窗框/
-        /// 旁边的墙上 —— 实测翻窗就是这么栽的：我们的锚点目标是 `(8.752,-24.546)`，
-        /// 它实际走的是 `(5.141,-28.257)`，翻越诊断随之报"墙上方 1.35m 处被挡"。
-        /// ⇒ "方向决定成败"的项（翻窗）必须钉住目标点；其他项保持生产的随机偏移（走下沿那项就这么过的）。
-        /// </summary>
-        protected virtual bool PinsExactMoveTarget => false;
 
         /// <summary>精确放置时"起点距目标"的余量：落点就是锚点本身，只要求比目标半径多 1m 即可。</summary>
         private const float ExactStartGapSlack = 1f;
@@ -493,21 +471,10 @@ namespace MiyakoCarryService.Client.Test.Tests
 
             var mcsBotPlayerData = McsBenchmarkContext.GetMcsBotPlayerData(botPlayer);
 
-            // ① 需要精确走向的项：把移动目标点钉回锚点（绕开 `Tools.GetPosNearTarget` 的 ±1~4m 抖动）。
-            //    `CommandMgr.GoToPointCommandAction` 正是把抖过的点写进 `TargetPos` 的（`CommandMgr.cs:626`），
-            //    而 `NavBridge.TryPlanStepDown(botOwner, targetPos, path)` 用的就是这个目标 ⇒ 钉住它，
-            //    探测方向才是"起点 → 锚点"这条精确方向。
-            if (PinsExactMoveTarget && mcsBotPlayerData != null)
-            {
-                mcsBotPlayerData.TargetPos = snappedTarget;
-                McsBenchmarkLog.Info($"[{Id}] 已把移动目标点钉到锚点精确坐标 "
-                                   + $"{McsBenchmarkLog.FormatVector(snappedTarget)}"
-                                   + "（绕开指令层的 ±1~4m 随机偏移 —— 本项的方向决定成败）");
-            }
+            context.Check("nav.commandTarget", "指令保留指定坐标", mcsBotPlayerData?.TargetPos == snappedTarget);
 
             // —— ⑤ 轮询轨迹：最低 Y、最大水平位移、是否到位 ——
             var botOwner = botPlayer.AIData?.BotOwner;
-            var anchorArriveRadius = targetAnchor.InteractRadius + FallbackAnchorSlack;
 
             var minY = startPosition.y;
             var maxHorizontal = 0f;
@@ -548,17 +515,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                         lastProgressSampleTime = Time.time;
                     }
 
-                    // ① 到位：以**它自己的（被随机偏移过的）目标点**为主判据（Mcs 自认"到了"就是它）；
-                    //    只有目标点被清空时才退回锚点兜底（半径很紧，见 FallbackAnchorSlack 的说明）
-                    var ownTarget = mcsBotPlayerData?.TargetPos;
-                    var reachedOwnTarget = ownTarget.HasValue
-                                           && Vector3.Distance(position, ownTarget.Value) <= OwnTargetArriveRadius;
-                    var reachedAnchorFallback = !ownTarget.HasValue
-                                                && Vector3.Distance(position, snappedTarget) <= anchorArriveRadius;
-                    if (reachedOwnTarget || reachedAnchorFallback)
-                    {
-                        return true;
-                    }
+                    if (NavBridge.Arrived(position, snappedTarget, OwnTargetArriveRadius)) return true;
 
                     // ② 已经记录到期望缺口后，就不必再无谓地等满总超时（实测两个 Nav 项都白等了 70s）
                     if (gapSeenTime < 0f
@@ -613,18 +570,6 @@ namespace MiyakoCarryService.Client.Test.Tests
             }
 
             var finalDistance = Vector3.Distance(botPlayer.Position, snappedTarget);
-            var ownTargetFinal = mcsBotPlayerData?.TargetPos;
-            var finalOwnTargetDistance = ownTargetFinal.HasValue
-                ? Vector3.Distance(botPlayer.Position, ownTargetFinal.Value)
-                : -1f;
-
-            // ⚠️ 这一项只是"确认它没有原地不动"的**兜底**，不能拿去和 `nav.gap` 打架：
-            //   · 本项总路程可能只有 4~5m（翻窗"起点→目标"实测 4.9m），翻越又发生在下令后 0.0s，
-            //     之后它走 2.4m 就到位 —— **退出条件（距自己的目标点 ≤2.5m）恰好在翻越落地那一刻成立**，
-            //     于是 `maxHorizontal` 只采到 2.9m。用固定 3m 或 ×0.6 卡，都会把
-            //     "已经翻过去了、也走到了"误判成"没动"（实测 2.9m vs 2.94m，差 4cm 判红）。
-            //   · 而"记录到了跨缺口事件"本身就是**它移动过**的铁证（`NavGapExecutor.Begin` 只在真的
-            //     决定跨缺口时触发，且要求落点在目标一侧）。所以它成立时这一项直接算通过。
             var requiredHorizontalMove = Mathf.Min(MinHorizontalMove, Mathf.Max(1.5f, startDistanceToTarget * 0.5f));
             var moved = maxHorizontal >= requiredHorizontalMove || gapRecorded;
             context.Check(
@@ -659,20 +604,9 @@ namespace MiyakoCarryService.Client.Test.Tests
                                + $"（落差 {startPosition.y - minY:F2}m，锚点落差 {anchorDrop:F2}m），"
                                + $"最大水平位移 {maxHorizontal:F1}m，起点距目标 {startDistanceToTarget:F1}m");
 
-            // 判据与上面的轮询一致：`TargetPos` 为主，它为空时才退回紧的锚点兜底半径
-            var arrived = finalOwnTargetDistance >= 0f
-                ? finalOwnTargetDistance <= OwnTargetArriveRadius
-                : finalDistance <= anchorArriveRadius;
-
-            context.Check(
-                "nav.arrived",
-                "最终到达目标（按它自己的目标点判定 —— 指令目标点带 ±1~4m 随机偏移）",
-                arrived,
-                (finalOwnTargetDistance >= 0f
-                    ? $"距它自己的目标点 {finalOwnTargetDistance:F1}m（上限 {OwnTargetArriveRadius:F1}m）"
-                    : $"它自己的目标点已清空（TargetPos=<null>）⇒ 退回锚点兜底：距锚点 {finalDistance:F1}m"
-                      + $"（上限 {anchorArriveRadius:F1}m）")
-                + $"，距锚点 {finalDistance:F1}m，起点距目标 {startDistanceToTarget:F1}m，"
+            context.Check("nav.arrived", "同层到达原指令坐标",
+                NavBridge.Arrived(botPlayer.Position, snappedTarget, OwnTargetArriveRadius),
+                $"距锚点 {finalDistance:F1}m，起点距目标 {startDistanceToTarget:F1}m，"
                 + $"用时 {pending.ElapsedSeconds:F1}s" + (pending.TimedOut ? "，超时" : string.Empty));
 
             // —— 本项账本（L2 / Wave 2）：通用层 + 兜底的候选，**只记录、不判红** ——
@@ -776,10 +710,5 @@ namespace MiyakoCarryService.Client.Test.Tests
         /// </summary>
         protected override McsBenchmarkVaultMark VaultMark => McsBenchmarkAnchors.VaultWindowMark;
 
-        /// <summary>
-        /// 翻窗必须钉住移动目标点：`NavGapDetector` 用"起点→目标"的**方向**做射线探测，
-        /// 目标被随机偏移时方向会偏 ~40°，射线就打在窗框/旁边的墙上（实测就是这么误判成"翻不过去"的）。
-        /// </summary>
-        protected override bool PinsExactMoveTarget => true;
     }
 }

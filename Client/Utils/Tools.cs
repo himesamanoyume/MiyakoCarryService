@@ -205,48 +205,16 @@ namespace MiyakoCarryService.Client.Utils
 
         public static Vector3? GetPosNearTarget(Vector3 targetPos, BotOwner botOwner = null)
         {
-            Vector3? result = null;
-            var xOffset = MyExtensions.Random(1f, 4f) * MyExtensions.RandomSing();
-            var zOffset = MyExtensions.Random(1f, 4f) * MyExtensions.RandomSing();
-            var newPos = targetPos + new Vector3(xOffset, 0f, zOffset);
-
-            for (int attempt = 0; attempt < 30; attempt++)
+            // 跟随允许分散，必须和老板在同一层、同一侧。
+            for (var attempt = 0; attempt < 8; attempt++)
             {
-                if (BetterDestination(3f, newPos, out var pos))
-                {
-                    if (Mathf.Abs(pos.y - targetPos.y) <= 2f)
-                    {
-                        result = pos;
-                        break;
-                    }
-                }
-            }
-
-            if (result == null && NavMesh.SamplePosition(newPos, out var navMeshHit, 3f, -1))
-            {
-                result = navMeshHit.position;
-            }
-
-            if (result.HasValue)
-            {
-                var leadDir = new Vector3();
-                if (botOwner != null)
-                {
-                    leadDir = botOwner.Position - result.Value;
-                    leadDir.y = 0;
-                    leadDir = leadDir.normalized * 2f;
-                }
-
-                if (NavMesh.Raycast(result.Value, leadDir + result.Value, out var rayHit, -1))
-                {
-                    result = rayHit.position;
-                }
-                else
-                {
-                    result = leadDir + result.Value;
-                }
-
-                return result;
+                var offset = UnityEngine.Random.insideUnitCircle.normalized * UnityEngine.Random.Range(1.5f, 4f);
+                var point = targetPos + new Vector3(offset.x, 0f, offset.y);
+                if (!NavMesh.SamplePosition(point, out var hit, 1f, NavMesh.AllAreas)
+                    || Mathf.Abs(hit.position.y - targetPos.y) > 0.6f || !NavGapDetector.CanStand(hit.position)
+                    || Physics.Linecast(targetPos + Vector3.up, hit.position + Vector3.up, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)
+                    || TrapAvoidanceMgr.Blocked(hit.position, hit.position)) continue;
+                return hit.position;
             }
             return targetPos;
         }

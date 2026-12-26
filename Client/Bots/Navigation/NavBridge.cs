@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using Comfort.Common;
 using EFT;
 using MiyakoCarryService.Client.Enums;
 using MiyakoCarryService.Client.Models;
@@ -21,6 +23,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private float _nextDetourTime;
         private float _detourEndTime;
         private float _avoidUntil;
+        private float _nextReconnectTime;
+        private Vector3 _reconnectTarget;
 
         public bool IsCrossing => _executor.IsCrossing;
         public bool IsApproaching => IsCrossing && !_executor.IsHoppingNow;
@@ -28,6 +32,161 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         public Vector3[] Way => _gap?.Way;
 
         public bool HasDetour => _detourEndTime > 0f;
+
+        internal static bool Arrived(Vector3 at, Vector3 target, float radius) =>
+            Mathf.Abs(at.y - target.y) <= 0.65f && (at - target).sqrMagnitude <= radius * radius;
+
+        internal static bool Connected(Vector3[] corners, Vector3 start, Vector3 end) => corners is { Length: > 1 }
+            && (corners[0] - start).sqrMagnitude <= 0.16f && (corners[^1] - end).sqrMagnitude <= 0.16f;
+
+        internal static bool TryLeg(Vector3 start, Vector3 end, out Vector3[] corners) =>
+            BotPathFinderCorePoints.FindPath(start, end, out corners) && Connected(corners, start, end);
+
+        internal static bool TryVia(Vector3 start, Vector3 target, Vector3[] via, out Vector3[] corners)
+        {
+            corners = null;
+            var points = new List<Vector3> { start };
+            for (var i = 0; i <= via.Length; i++)
+            {
+                var next = i == via.Length ? target : via[i];
+                if ((points[^1] - next).sqrMagnitude < 0.04f) continue;
+                if (!NavMesh.SamplePosition(next, out var hit, 0.4f, -1) || !TryLeg(points[^1], hit.position, out var leg)) return false;
+                for (var j = 1; j < leg.Length; j++)
+                    if ((points[^1] - leg[j]).sqrMagnitude > 0.000001f) points.Add(leg[j]);
+            }
+            corners = points.ToArray();
+            return Connected(corners, start, target) && NavGapDetector.PathLength(corners) <= Vector3.Distance(start, target) * 2f + 120f;
+        }
+
+        internal bool TryRoute(BotOwner owner, Vector3 start, Vector3 target, NavMeshPath path, bool travel, out Vector3[] corners)
+        {
+            corners = path.corners;
+            var complete = path.status == NavMeshPathStatus.PathComplete && Connected(corners, start, target);
+            if (!complete && Arrived(start, target, 0.4f))
+            {
+                corners = [start];
+                complete = true;
+            }
+            if (!complete && travel && (Time.time >= _nextReconnectTime || (target - _reconnectTarget).sqrMagnitude > 4f))
+            {
+                _nextReconnectTime = Time.time + 0.75f;
+                _reconnectTarget = target;
+                complete = TryReconnect(owner, start, target, corners, out corners);
+            }
+            if (!complete && Tools.BetterDestination(1.25f, target, out var nearby) && Arrived(nearby, target, 0.85f)
+                && !Physics.Linecast(nearby + Vector3.up, target + Vector3.up, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
+                complete = TryLeg(start, nearby, out corners);
+            if (!complete) return false;
+            return TrapAvoidanceMgr.Current == null || TrapAvoidanceMgr.Current.TryRoute(start, ref corners, corners.Length > 1 ? 1 : 0);
+        }
+
+        private bool TryReconnect(BotOwner owner, Vector3 start, Vector3 target, Vector3[] partial, out Vector3[] corners)
+        {
+            corners = null;
+            var distance = Vector3.Distance(start, target);
+            if (distance < 3f || !NavMesh.SamplePosition(start, out var origin, 0.4f, -1)
+                || !NavMesh.SamplePosition(target, out var end, 0.4f, -1)) return false;
+            var at = origin.position;
+            var legs = new List<Vector3[]>();
+            var remaining = distance;
+            for (var i = 0; i < 6 && partial.Length > 1; i++)
+            {
+                var frontier = partial[^1];
+                var nextDistance = Vector3.Distance(frontier, end.position);
+                if (remaining - nextDistance < 1.5f || !TryLeg(at, frontier, out var leg)) break;
+                legs.Add(leg);
+                at = leg[^1];
+                remaining = nextDistance;
+                if (!NavMesh.CalculatePath(at, end.position, -1, _detourPath)) break;
+                partial = _detourPath.corners;
+                if (_detourPath.status != NavMeshPathStatus.PathComplete || !Connected(partial, at, end.position)) continue;
+                legs.Add(partial);
+                corners = BotPathFinderCorePoints.LinkWays(legs);
+                if (ValidJoinedPath(start, target, ref corners)) return true;
+                break;
+            }
+            var covers = Singleton<IBotGame>.Instance?.BotsController?.CoversData;
+            var cores = covers?.AICorePointsHolder?.CorePoints;
+            if (cores is { Count: > 0 } && owner.StartCorePoint != null)
+            {
+                try
+                {
+                    if (BotPathFinderCorePoints.CalculatePathFull(owner.StartCorePoint.ConnectionGroupId, start, target, covers, out corners)
+                        == EPathCalcResult.PathComplete && ValidJoinedPath(start, target, ref corners)) return true;
+                }
+                catch (System.Exception e)
+                {
+                    McsLogger.LogDebug(e.Message);
+                }
+            }
+            if (distance < 30f) return false;
+            // 反向查询只提供候选位置，所有实际路段仍按前进方向验证。
+            if (NavMesh.CalculatePath(end.position, origin.position, -1, _detourPath))
+            {
+                var reverse = _detourPath.corners;
+                if (reverse.Length > 1 && (TryVia(start, target, [reverse[^1]], out corners)
+                    || TryVia(start, target, [reverse[reverse.Length / 2]], out corners))) return true;
+            }
+            var middle = (target + start) * 0.5f;
+            var offset = Vector3.Cross(Vector3.up, target - start).normalized * Mathf.Min(80f, distance * 0.15f);
+            for (var i = -1; i <= 1; i++)
+            {
+                var probe = middle + offset * i;
+                var anchor = probe;
+                var best = distance * distance * 0.0625f;
+                if (cores != null)
+                {
+                    foreach (var core in cores)
+                    {
+                        if (core == null || (core.Position - probe).sqrMagnitude >= best) continue;
+                        best = (core.Position - probe).sqrMagnitude;
+                        anchor = core.Position;
+                    }
+                }
+                if (NavMesh.SamplePosition(anchor, out var hit, 2f, -1) && TryVia(start, target, [hit.position], out corners)) return true;
+            }
+            return false;
+        }
+
+        private static bool ValidJoinedPath(Vector3 start, Vector3 end, ref Vector3[] corners)
+        {
+            if (!Connected(corners, start, end)) return false;
+            var compact = new List<Vector3> { corners[0] };
+            for (var i = 1; i < corners.Length; i++)
+                if ((corners[i] - compact[^1]).sqrMagnitude > 0.000001f) compact.Add(corners[i]);
+            corners = compact.ToArray();
+            return corners.Length > 1 && NavGapDetector.PathLength(corners) >= Vector3.Distance(start, end) * 0.5f;
+        }
+
+        internal static void ApplyRoute(BotOwner owner, Vector3[] corners, Vector3 point)
+        {
+            if (corners == null || corners.Length == 0 || (owner.Position - corners[0]).sqrMagnitude > 0.25f) return;
+            if (corners.Length == 1)
+            {
+                owner.StopMove();
+                owner.GoToSomePointData._pointhRefreshed = false;
+                return;
+            }
+            var leg = new List<Vector3> { owner.Position };
+            for (var i = 1; i < corners.Length; i++)
+            {
+                var delta = corners[i] - corners[i - 1];
+                if (delta.sqrMagnitude < 0.000001f) continue;
+                var t = Mathf.Clamp01(Vector3.Dot(point - corners[i - 1], delta) / delta.sqrMagnitude);
+                if ((corners[i - 1] + delta * t - point).sqrMagnitude < 0.0001f)
+                {
+                    if ((leg[^1] - point).sqrMagnitude > 0.000001f) leg.Add(point);
+                    if (leg.Count > 1)
+                    {
+                        owner.GoToByWay(leg.ToArray(), 0.22f);
+                        owner.GoToSomePointData._pointhRefreshed = false;
+                        owner.GoToSomePointData._lastRecalc = point;
+                    }
+                    return;
+                }
+                leg.Add(corners[i]);
+            }
+        }
 
         public bool CanContinueDetour(Vector3 target)
         {
@@ -213,6 +372,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
         public void Cancel()
         {
+            _nextReconnectTime = 0f;
             _executor.Cancel();
             _gap = null;
             _detourEndTime = 0f;

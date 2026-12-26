@@ -50,7 +50,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
         protected readonly NavBridge NavBridge = new NavBridge();
         protected Vector3? _lastTargetPos = Vector3.zero;
         protected Vector3[] _lastCalcCorners = null;
-        protected bool _lastCanRunResult = false;
+        protected bool _followingLead;
         protected int _currentMoveRetries = 0;
         protected int _currentDeactivateRetries = 0;
         protected float _nextAnimatorFixTime = 0f;
@@ -611,7 +611,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
             if (BotOwner.GoToSomePointData.IsCome())
             {
-                if (McsBotPlayerData.HasIntent(Intents.ShouldGoToPoint) && BotOwner.Position.McsSqrDistance(McsBotPlayerData.TargetPos.Value) <= 2f * 2f)
+                if (McsBotPlayerData.HasIntent(Intents.ShouldGoToPoint) && McsBotPlayerData.TargetPos is Vector3 requested && NavBridge.Arrived(BotOwner.Position, requested, 1f))
                 {
                     McsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
                     BotOwner.TalkMsg(new McsMsg
@@ -652,7 +652,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
                 if (Time.time - BotOwner.Mover._lastTimePosChanged > 6f)
                 {
-                    if (McsBotPlayerData.HasIntent(Intents.ShouldGoToPoint) && BotOwner.Position.McsSqrDistance(McsBotPlayerData.TargetPos.Value) <= 2f * 2f)
+                    if (McsBotPlayerData.HasIntent(Intents.ShouldGoToPoint) && McsBotPlayerData.TargetPos is Vector3 requested && NavBridge.Arrived(BotOwner.Position, requested, 1f))
                     {
                         McsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
                         BotOwner.TalkMsg(new McsMsg
@@ -666,12 +666,14 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
         }
 
-        public async Task DelaySetIntents(float delaySeconds, string[] exclude = null, params string[] intents)
+        private async Task EndEscortHold()
         {
-            await Task.Delay(TimeSpan.FromSeconds(delaySeconds));
-            if (McsBotPlayerData != null)
+            var state = McsBotPlayerData;
+            var version = state.IntentVersion;
+            await Task.Delay(TimeSpan.FromSeconds(3));
+            if (state == McsBotPlayerData && state.IntentVersion == version)
             {
-                McsBotPlayerData.SetIntent(exclude, intents);
+                state.RemoveIntent(Intents.ShouldHoldPosition);
             }
         }
 
@@ -716,15 +718,14 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 targetPos = side.GoInPoints().Item1;
             }
 
-            var sqrDistance = targetPos.Value.McsSqrDistance(BotOwner.Position);
-            if (sqrDistance < 2f * 2f)
+            if (NavBridge.Arrived(BotOwner.Position, targetPos.Value, 2f))
             {
                 McsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
                 BotOwner.TalkMsg(new McsMsg
                 {
                     PhraseTrigger = EPhraseTrigger.OnPosition
                 });
-                TasksExtensions.HandleExceptions(DelaySetIntents(3f, [Intents.ShouldFollowMe, Intents.ShouldGoToPoint, Intents.ShouldEscort, Intents.ShouldEscortToBtr, Intents.ShouldKeepFormation]));
+                TasksExtensions.HandleExceptions(EndEscortHold());
                 return true;
             }
             else if (BotOwner.GoToSomePointData.IsCome())
@@ -955,6 +956,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
         public virtual bool EndHoldPosition()
         {
             if (CurrentAction?.Reason == "Mcs:ReactToHit") return true;
+            if (_currentMoveRetries > 0) return Time.time >= _nextUpdatePosTime || CanShootNow() || IsApproachingThreat();
             if (McsBotPlayerData == null)
             {
                 return true;
@@ -1122,10 +1124,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     ApplyMovePoint();
                     return true;
                 }
+                if (_currentMoveRetries is > 0 and < 5) return false;
             }
             if (NavBridge.IsApproaching) NavBridge.Cancel();
             _currentMoveTarget = null;
             state.FinishLoot(true);
+            _currentMoveRetries = 0;
             _nextUpdatePosTime = 0f;
             return false;
         }
@@ -1711,23 +1715,29 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 awayDir.Normalize();
 
                 var retreatTarget = leadPos.Value + awayDir * (TOO_CLOSE_FROM_LEAD_DISTANCE + 1f);
-                if (Tools.BetterDestination(3f, retreatTarget, out var betterDestination))
+                if (Tools.BetterDestination(0.8f, retreatTarget, out var betterDestination) && NavBridge.Arrived(betterDestination, retreatTarget, 0.8f))
                 {
                     retreatTarget = betterDestination;
                 }
 
                 _lastTargetPos = leadPos;
-                _currentMoveTarget = retreatTarget;
+                if (!CanGetPathToRun(BotOwner.Position, retreatTarget, McsBotPlayerData, out var retreat))
+                {
+                    nextUpdateTime = 0.25f;
+                    return;
+                }
+                _currentMoveTarget = retreat[^1];
                 nextUpdateTime = 0.2f;
                 return;
             }
 
-            if (_currentMoveTarget.HasValue && _lastTargetPos.Value.McsSqrDistance(leadPos.Value) < LEAD_POSITION_CHANGE_THRESHOLD * LEAD_POSITION_CHANGE_THRESHOLD)
+            if (_followingLead && _currentMoveTarget.HasValue && !BotOwner.GoToSomePointData.IsCome() && _lastTargetPos.Value.McsSqrDistance(leadPos.Value) < LEAD_POSITION_CHANGE_THRESHOLD * LEAD_POSITION_CHANGE_THRESHOLD)
             {
                 nextUpdateTime = 1f;
                 return;
             }
 
+            _lastTargetPos = leadPos;
             var nearPos = Tools.GetPosNearTarget(leadPos.Value, BotOwner);
             if (!nearPos.HasValue)
             {
@@ -1776,7 +1786,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             var predictedPos = leadPos + leadPlayer.Velocity * 2;
-            if (NavMesh.SamplePosition(predictedPos, out var hit, 3f, -1))
+            if (NavMesh.SamplePosition(predictedPos, out var hit, 1f, -1) && Mathf.Abs(hit.position.y - leadPos.y) <= 0.65f)
             {
                 predictedPos = hit.position;
             }
@@ -1823,32 +1833,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             {
                 _lastTargetPos = escortPos;
                 _lastCalcCorners = null;
-                _lastCanRunResult = false;
                 _currentMoveRetries = 0;
-                _currentMoveTarget = escortPos;
+                _currentMoveTarget = null;
             }
 
-            var leadPos = BotOwner.GetMcsLeadPlayerPos(McsBotPlayerData);
-            if (leadPos == null)
-            {
-                nextUpdateTime = 1f;
-                return;
-            }
-
-            var leadVelocity = McsBotPlayerData.LeadPlayer.Velocity;
-            var predictedPos = leadPos + leadVelocity * 2;
-
-            if (NavMesh.SamplePosition(predictedPos, out var hit, 1f, -1))
-            {
-                predictedPos = hit.position;
-            }
-            else
-            {
-                predictedPos = leadPos;
-            }
-
-            var groundPos = TryProjectToGround(predictedPos);
-
+            var groundPos = BotOwner.Position;
             if (!CanGetPathToRun(groundPos, escortPos.Value, McsBotPlayerData, out Vector3[] corners))
             {
                 nextUpdateTime = 0.25f;
@@ -1878,9 +1867,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             {
                 _lastTargetPos = targetPos;
                 _lastCalcCorners = null;
-                _lastCanRunResult = false;
                 _currentMoveRetries = 0;
-                _currentMoveTarget = targetPos;
+                _currentMoveTarget = null;
             }
 
             var startGroundPos = BotOwner.Position;
@@ -1899,91 +1887,52 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool CanGetPathToRun(Vector3 startPos, Vector3 targetPos, McsBotPlayerData mcsBotPlayerData, out Vector3[] corners)
         {
+            corners = null;
+            if (NavBridge.IsCrossing && NavBridge.ShouldAbort(targetPos)) NavBridge.Cancel();
             if (NavBridge.IsCrossing)
             {
-                if (!NavBridge.ShouldAbort(targetPos))
-                {
-                    _currentMoveRetries = 0;
-                    _lastCalcCorners = NavBridge.Way;
-                    corners = _lastCalcCorners;
-                    _lastCanRunResult = true;
-                    return _lastCanRunResult;
-                }
-
-                NavBridge.Cancel();
+                corners = NavBridge.Way;
+                return true;
             }
 
-            var navMeshPath = new NavMeshPath();
-            NavMesh.CalculatePath(startPos, targetPos, -1, navMeshPath);
-            var flag = false;
-
-            var sqrDistanceToTarget = startPos.McsSqrDistance(targetPos);
-            var sampleRadius = sqrDistanceToTarget > 50f * 50f ? 5f : 1.5f;
-
-            var pathCorners = navMeshPath.corners;
-            if (pathCorners.Length > 0 && navMeshPath.status is NavMeshPathStatus.PathComplete or NavMeshPathStatus.PathPartial)
-            {
-                flag = true;
-                var lastCorner = pathCorners[^1];
-                if ((targetPos - lastCorner).magnitude > Math.Max(2f, sampleRadius))
-                {
-                    flag = false;
-                }
-
-                if (flag && navMeshPath.status == NavMeshPathStatus.PathPartial && Math.Abs(lastCorner.y - targetPos.y) > 0.25f)
-                {
-                    flag = false;
-                }
-            }
-
-            if (!CanShootNow() && !IsApproachingThreat() && NavBridge.TryPlanStepDown(BotOwner, targetPos, navMeshPath))
+            var path = new NavMeshPath();
+            NavMesh.CalculatePath(startPos, targetPos, -1, path);
+            var travel = !CanShootNow() && !IsApproachingThreat();
+            if (travel && NavBridge.TryPlanStepDown(BotOwner, targetPos, path))
             {
                 _currentMoveRetries = 0;
-                _lastCalcCorners = NavBridge.Way;
-                corners = _lastCalcCorners;
-                _lastCanRunResult = true;
-                return _lastCanRunResult;
+                _lastCalcCorners = null;
+                corners = NavBridge.Way;
+                return true;
             }
 
-            if (!flag && Tools.BetterDestination(sampleRadius, targetPos, out var betterDest))
+            if (NavBridge.TryRoute(BotOwner, startPos, targetPos, path, travel, out corners))
             {
-                navMeshPath = new NavMeshPath();
-                NavMesh.CalculatePath(startPos, betterDest, -1, navMeshPath);
-                if (navMeshPath.status == NavMeshPathStatus.PathComplete && navMeshPath.corners.Length > 0)
-                {
-                    pathCorners = navMeshPath.corners;
-                    flag = true;
-                }
+                _currentMoveRetries = 0;
+                _lastCalcCorners = corners;
+                return true;
             }
 
-            if (flag && TrapAvoidanceMgr.Current != null)
+            _lastCalcCorners = null;
+            _currentMoveTarget = null;
+            if (_followingLead || ++_currentMoveRetries < 5 || !mcsBotPlayerData.TargetPos.HasValue
+                || mcsBotPlayerData.TargetPos != _lastTargetPos || mcsBotPlayerData.IsTaskRunning) return false;
+            if (mcsBotPlayerData.HasIntent(Intents.ShouldClearArea))
             {
-                flag = TrapAvoidanceMgr.Current.TryRoute(startPos, ref pathCorners, pathCorners.Length > 1 ? 1 : 0);
+                mcsBotPlayerData.ClearAreaIndex++;
+                _currentMoveRetries = 0;
             }
-            if (!flag)
+            else if (mcsBotPlayerData.HasAnyIntent(Intents.ShouldGoToPoint, Intents.ShouldEscort, Intents.ShouldEscortToBtr,
+                Intents.ShouldInteractionProxyAction, Intents.ShouldQuestProxyAction, Intents.ShouldStationaryWeaponProxyAction))
             {
-                _currentMoveRetries += 1;
-                if (_currentMoveRetries >= 5 || !_lastCanRunResult)
-                {
-                    _currentMoveRetries = 0;
-                    corners = null;
-                    _lastCanRunResult = false;
-                    mcsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation]);
-                    mcsBotPlayerData.TargetPos = null;
-                    mcsBotPlayerData.ProxyTargetId = null;
-                    _currentMoveTarget = null;
-                    return _lastCanRunResult;
-                }
-
-                corners = _lastCalcCorners;
-                return _lastCanRunResult;
+                mcsBotPlayerData.RemoveIntent(Intents.ShouldGoToPoint, Intents.ShouldEscort, Intents.ShouldEscortToBtr,
+                    Intents.ShouldInteractionProxyAction, Intents.ShouldQuestProxyAction, Intents.ShouldStationaryWeaponProxyAction);
+                mcsBotPlayerData.TargetPos = null;
+                mcsBotPlayerData.ProxyTargetId = null;
+                _currentMoveRetries = 0;
+                BotOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.Negative });
             }
-
-            _currentMoveRetries = 0;
-            _lastCalcCorners = pathCorners;
-            corners = _lastCalcCorners;
-            _lastCanRunResult = true;
-            return _lastCanRunResult;
+            return false;
         }
 
         protected void UpdateFastOpenDoor()
@@ -2101,28 +2050,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual Vector3 TryProjectToGround(Vector3 pos)
         {
-            Vector3 result;
-            if (Physics.Raycast(pos + Vector3.up * 2f, Vector3.down, out var rayHit, 50f, LayersMaskController.HighPolyWithTerrainMask))
-            {
-                if (NavMesh.SamplePosition(rayHit.point, out var navHit1, 1f, -1))
-                {
-                    result = navHit1.position;
-                }
-                else
-                {
-                    result = rayHit.point;
-                }
-            }
-            else if (NavMesh.SamplePosition(pos, out var navHit2, 10f, -1))
-            {
-                result = navHit2.position;
-            }
-            else
-            {
-                result = pos;
-            }
-
-            return result;
+            if (NavMesh.SamplePosition(pos, out var nearby, 0.4f, -1)) return nearby.position;
+            if (Physics.Raycast(pos + Vector3.up * 0.35f, Vector3.down, out var floor, 2.25f,
+                LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)
+                && floor.normal.y >= 0.7f && NavMesh.SamplePosition(floor.point, out var hit, 0.6f, -1)
+                && Mathf.Abs(hit.position.y - floor.point.y) <= 0.3f) return hit.position;
+            return pos;
         }
 
         public virtual bool EndDeactivateMine()
@@ -2238,7 +2171,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return true;
             }
 
-            if (!McsBotPlayerData.HasAnyIntent(Intents.ShouldInteractionProxyAction, Intents.ShouldQuestProxyAction))
+            if (!McsBotPlayerData.IsTaskRunning && BotOwner.GoToSomePointData.IsCome() && McsBotPlayerData.TargetPos.HasValue
+                && BotOwner.Position.McsSqrDistance(McsBotPlayerData.TargetPos.Value) > 9f)
+            {
+                _nextUpdatePosTime = 0f;
+                return true;
+            }
+            if (!McsBotPlayerData.HasAnyIntent(Intents.ShouldInteractionProxyAction, Intents.ShouldQuestProxyAction, Intents.ShouldStationaryWeaponProxyAction))
             {
                 return true;
             }
@@ -3082,8 +3021,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool TryRefreshCommonTarget(Vector3? targetPos, float time)
         {
-            if (_nextUpdatePosTime < time)
+            if (!targetPos.HasValue) return false;
+            if (_followingLead || _lastTargetPos != targetPos || _nextUpdatePosTime <= time)
             {
+                if (_followingLead) _currentMoveRetries = 0;
+                _followingLead = false;
                 UpdateCommonMoveTarget(targetPos, out float nextTime);
                 _nextUpdatePosTime = time + nextTime;
             }
@@ -3092,8 +3034,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool TryRefreshEscortTarget(Vector3? escortPos, float time)
         {
-            if (_nextUpdatePosTime < time)
+            if (!escortPos.HasValue) return false;
+            if (_followingLead || _lastTargetPos != escortPos || _nextUpdatePosTime <= time)
             {
+                if (_followingLead) _currentMoveRetries = 0;
+                _followingLead = false;
                 UpdateEscortMoveTarget(escortPos, out float nextTime);
                 _nextUpdatePosTime = time + nextTime;
             }
@@ -3102,8 +3047,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool TryRefreshLeadTarget(Vector3? leadPos, float time)
         {
-            if (_nextUpdatePosTime < time)
+            if (!_followingLead && _currentMoveRetries > 0 && (McsBotPlayerData.HasAnyIntent(Classification.TravelTaskIntents)
+                || McsBotPlayerData.HasIntent(Intents.ShouldClearArea))) return false;
+            if (!_followingLead || _nextUpdatePosTime <= time)
             {
+                if (!_followingLead)
+                {
+                    _currentMoveTarget = null;
+                    _lastCalcCorners = null;
+                    _currentMoveRetries = 0;
+                }
+                _followingLead = true;
                 UpdateLeadNearMoveTarget(leadPos, out float nextTime);
                 _nextUpdatePosTime = time + nextTime;
             }
@@ -3120,6 +3074,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             if (_currentMoveTarget.HasValue)
             {
                 BotOwner.GoToSomePointData.SetPoint(_currentMoveTarget.Value);
+                NavBridge.ApplyRoute(BotOwner, _lastCalcCorners, _currentMoveTarget.Value);
             }
         }
 
