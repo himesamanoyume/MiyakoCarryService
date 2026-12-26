@@ -185,8 +185,7 @@ namespace MiyakoCarryService.Client.Test.Tests
         /// 动作结束后、"进背包"采样的**最后一次确认窗**（秒）。
         ///
         /// ⚠️ 它**不是**主判据：主判据是拾取全程的**连续采样**（`LatchPickedNow` / `WasLatchedPicked`），
-        /// 因为 `McsBotBaseLogic.Execute` **不 await** 事务、`_pickUpedItems.Add` 发生在回调里
-        ///（`McsBotBaseLogic.cs:28-34、58`），写入时机不确定 —— 只读一次必漏（实测 15 轮漏 8 轮）。
+        /// Track successful callbacks throughout the operation, including nested transfers.
         /// 这里只是收尾再确认一次（`WaitUntil` 条件成立会提前结束，所以它不额外花时间）。
         /// </summary>
         private const float LootRegisteredGraceSeconds = 2f;
@@ -813,6 +812,9 @@ namespace MiyakoCarryService.Client.Test.Tests
                             0.25f);
 
                         pickupFinished = !mcsBotPlayerData.IsTaskRunning;
+                        context.Check($"loot.round{roundIndex + 1}.released", "拾取结束后无需手动归队即可释放本轮目标",
+                            pickupFinished && mcsBotPlayerData.LootingTarget != selected,
+                            $"任务运行中={mcsBotPlayerData.IsTaskRunning}，仍占用旧目标={mcsBotPlayerData.LootingTarget == selected}");
                         if (pickupFinished)
                         {
                             waitedRounds++;
@@ -823,7 +825,6 @@ namespace MiyakoCarryService.Client.Test.Tests
                         }
 
                         // ⚠️ 这一步只是"最后一次确认窗"：真正的判据是上面两次轮询里的**连续采样**
-                        //（`Execute` 不 await 事务 ⇒ `_pickUpedItems.Add` 时机不确定）。
                         var registeredPending = new McsBenchmarkPending();
                         yield return context.WaitUntil(
                             () =>
@@ -1021,8 +1022,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                 + (pickupRanRounds == lockedRounds
                     ? string.Empty
                     : $"；有 {lockedRounds - pickupRanRounds} 轮**锁定了却没去捡** ——"
-                      + " 那是它自己放弃的（`GoToLootTargetLogic.Update` 的 15 次重试耗尽 / `IsLocked()` 失效），"
-                      + "不是基准收回造成的"));
+                       + " 请检查目标有效性、锁和移动进度"));
 
             context.Check(
                 "loot.picked",
@@ -1439,7 +1439,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                 return reason;
             }
 
-            return "无动作记录（**推断**：`StartLooting` 没走到 `HandleLootAction` —— 锁失效 / 15 次重试耗尽 / "
+            return "无动作记录（**推断**：`StartLooting` 没走到 `HandleLootAction` —— 锁失效 / 接近目标停滞 / "
                  + "开容器失败 / 目标是任务物品；见 `loot.pickRan`）";
         }
     }

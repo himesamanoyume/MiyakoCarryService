@@ -2,6 +2,7 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using EFT;
+using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Test.Harness;
 using UnityEngine;
 
@@ -471,8 +472,57 @@ namespace MiyakoCarryService.Client.Test.Tests
                     "Mcs:ReloadInCover", "Mcs:TooClose2", "Mcs:TooFar2", "Mcs:Partoling2"));
 
             // —— 收尾：把靶子收掉，别影响后面的测试项 ——
-            var removed = McsBenchmarkEnvironment.DespawnEnemies();
-            McsBenchmarkLog.Info($"战斗测试收尾：已收掉 {removed} 名敌对靶子（后续测试项不受它们干扰）");
+            try
+            {
+                yield return CheckHitRetarget(context, botPlayers, enemyPlayers);
+            }
+            finally
+            {
+                var removed = McsBenchmarkEnvironment.DespawnEnemies();
+                McsBenchmarkLog.Info($"战斗测试收尾：已收掉 {removed} 名敌对靶子（后续测试项不受它们干扰）");
+            }
+        }
+
+        private static IEnumerator CheckHitRetarget(McsBenchmarkContext context, IReadOnlyList<Player> bots, List<Player> enemies)
+        {
+            // Inject only the information recorded by ApplyDamagePatch. Do not grant vision or force a decision.
+            foreach (var bot in bots)
+            {
+                var owner = bot?.AIData?.BotOwner;
+                var state = owner?.GetMcsBotPlayerData();
+                var first = owner?.Memory?.GoalEnemy?.Person;
+                if (state == null || first == null || !owner.WeaponManager.HaveBullets) continue;
+                foreach (var enemy in enemies)
+                {
+                    if (enemy == null || enemy == first || enemy.HealthController?.IsAlive != true
+                        || !owner.EnemiesController.EnemyInfos.TryGetValue(enemy, out var info) || !info.CanShoot || !info.IsVisible) continue;
+                    var oldShooter = state.LastHitShooter;
+                    var oldTime = state.LastHitTime;
+                    var oldDirection = state.LastHitDirection;
+                    var start = Time.time;
+                    try
+                    {
+                        state.LastHitShooter = enemy;
+                        state.LastHitDirection = (enemy.Position - bot.Position).normalized;
+                        state.LastHitTime = start;
+                        var pending = new McsBenchmarkPending();
+                        yield return context.WaitUntil(() => owner.Memory.GoalEnemy?.Person == enemy, 1.5f, pending, 0.05f);
+                        context.Check("combat.hitRetarget", "第二名可射击的靶子成为模拟命中者后，护航切换目标",
+                            pending.Completed, $"{first.ProfileId} → {enemy.ProfileId}，用时 {pending.ElapsedSeconds:F2}s");
+                    }
+                    finally
+                    {
+                        if (state.LastHitTime == start)
+                        {
+                            state.LastHitShooter = oldShooter;
+                            state.LastHitTime = oldTime;
+                            state.LastHitDirection = oldDirection;
+                        }
+                    }
+                    yield break;
+                }
+            }
+            McsBenchmarkLog.Warning("combat.hitRetarget 未执行：未同时找到当前目标和第二名可见、可射击的靶子。");
         }
 
         /// <summary>

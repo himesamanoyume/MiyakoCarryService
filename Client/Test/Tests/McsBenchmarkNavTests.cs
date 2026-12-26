@@ -11,6 +11,48 @@ using UnityEngine;
 
 namespace MiyakoCarryService.Client.Test.Tests
 {
+    internal sealed class McsBenchmarkVaultClearanceTest : McsBenchmarkTestBase
+    {
+        public override string Id => "Nav.VaultClearance";
+        public override string Title => "薄墙与窗口净空";
+        public override string Description => "在远离战局的位置用临时碰撞体验证实体墙、矮窗台和低窗沿。";
+
+        public override IEnumerator Execute(McsBenchmarkContext context)
+        {
+            var probe = new GameObject("McsVaultClearanceProbe");
+            try
+            {
+                int mask = LayersMaskController.PlayerStaticCollisionsMask;
+                var layer = 0;
+                while (layer < 31 && (mask & (1 << layer)) == 0) layer++;
+                probe.layer = layer;
+                var origin = new Vector3(0f, 2000f, 0f);
+                probe.transform.position = origin;
+                var wall = probe.AddComponent<BoxCollider>();
+                wall.center = Vector3.up * 1.5f;
+                wall.size = new Vector3(3f, 3f, 0.1f);
+                Physics.SyncTransforms();
+                bool Open() => NavGapDetector.CanCrossFace(origin, Vector3.forward, origin.y, 1.1f);
+                context.Check("nav.thinWall", "厚 10cm、高 3m 的实墙不能翻越", !Open());
+                wall.center = Vector3.up * 0.45f;
+                wall.size = new Vector3(3f, 0.9f, 0.1f);
+                Physics.SyncTransforms();
+                context.Check("nav.sill", "高 90cm 的开阔窗台可通过净空检查", Open());
+                var lintel = probe.AddComponent<BoxCollider>();
+                lintel.center = Vector3.up * 2f;
+                lintel.size = new Vector3(3f, 1.2f, 0.1f);
+                Physics.SyncTransforms();
+                context.Check("nav.lowLintel", "开口净高只有 50cm 时拒绝翻越", !Open());
+            }
+            finally
+            {
+                probe.SetActive(false);
+                Object.Destroy(probe);
+            }
+            yield break;
+        }
+    }
+
     /// <summary>
     /// 「跨缺口」类测试的公共骨架：高台阶走下沿、翻窗（以后的翻栅栏）流程完全一样，
     /// 只有锚点对与期望的缺口类型不同。

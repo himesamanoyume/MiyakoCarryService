@@ -30,7 +30,7 @@ namespace MiyakoCarryService.Client.Test.Harness.Patches
             return AccessTools.Method(
                 typeof(McsBotBaseLogic),
                 "HandleLootAction",
-                new[] { typeof(McsBotPlayerData), typeof(LootData) });
+                new[] { typeof(McsBotPlayerData), typeof(LootData), typeof(System.Threading.CancellationToken) });
         }
 
         [PatchPostfix]
@@ -82,8 +82,8 @@ namespace MiyakoCarryService.Client.Test.Harness.Patches
             }
 
             return task.Result
-                ? "HandleLootAction 返回 true（已发起事务；若仍未登记 ⇒ 事务回调失败 / 还没跑完）"
-                : "HandleLootAction 返回 false（Take/Equip/Nest/Swap 判定失败：最可能是没空间、或槽位不满足）";
+                ? "HandleLootAction 返回 true（收到成功回调）"
+                : "HandleLootAction 返回 false（拾取条件不满足或库存事务失败）";
         }
     }
 }

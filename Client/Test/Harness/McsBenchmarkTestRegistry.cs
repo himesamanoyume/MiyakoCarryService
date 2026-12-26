@@ -50,6 +50,7 @@ namespace MiyakoCarryService.Client.Test.Harness
 
             // —— P0：跨缺口（需要人工标定锚点，未标定会明确报"未标定"） ——
             Register(new McsBenchmarkLedgeWalkOffTest());
+            Register(new McsBenchmarkVaultClearanceTest());
             Register(new McsBenchmarkVaultWindowTest());
 
             // —— P0：代理任务（合成任务路线） ——
