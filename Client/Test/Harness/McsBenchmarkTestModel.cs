@@ -75,6 +75,10 @@ namespace MiyakoCarryService.Client.Test.Harness
         /// <summary>本测试项在给定相位下是否需要执行。</summary>
         public bool IsEnabledIn(EMcsBenchmarkPhase phase)
         {
+            var map = McsBenchmarkRaidDriver.BenchmarkLocationId;
+            if (Id == "Nav.SpawnPassage" && map is not ("factory4_day" or "factory4_night" or "TarkovStreets")) return false;
+            if (map != "RezervBase" && (Id is not ("Nav.SpawnPassage" or "Nav.VaultClearance" or "Nav.MapRoutes")
+                || phase == EMcsBenchmarkPhase.Transfer)) return false;
             if ((phase & EMcsBenchmarkPhase.Transfer) != 0)
             {
                 return EnabledTransfer;

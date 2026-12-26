@@ -15,6 +15,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
         public override void Update(CustomLayer.ActionData data)
         {
+            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
             _baseLogic.UpdateNodeByMain(data);
         }
     }

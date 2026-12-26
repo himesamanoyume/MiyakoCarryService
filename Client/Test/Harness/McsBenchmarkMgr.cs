@@ -354,6 +354,8 @@ namespace MiyakoCarryService.Client.Test.Harness
 
             if (phase == EMcsBenchmarkPhase.FirstRound)
             {
+                McsBenchmarkRaidDriver.BenchmarkLocationId = McsBenchmarkRaidDriver.IsRaidReady()
+                    ? Comfort.Common.Singleton<EFT.GameWorld>.Instance.MainPlayer.Location : McsBenchmarkConfig.LocationId;
                 McsBenchmarkRunState.BeginFreshSession();
             }
             else
@@ -466,7 +468,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             {
                 McsBenchmarkRunState.TransferTarget = Mathf.Clamp(McsBenchmarkConfig.TransferCount, 1, 5);
                 McsBenchmarkLog.Info($"勾选了转移测试：首轮跑完将连续转移 {McsBenchmarkRunState.TransferTarget} 次"
-                                   + "（每次转移后跑一遍这些转移测试项，目的地固定为储备站）");
+                                   + "（每次转移后跑一遍这些转移测试项，目的地为本轮基准地图）");
 
                 yield return WaitSeconds(McsBenchmarkConfig.PostTestWaitSeconds, "转移前等待");
                 yield return TransitCoroutine();
@@ -520,7 +522,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         {
             var nextRound = McsBenchmarkRunState.CompletedTransfers + 1;
             McsBenchmarkLog.Info($"准备第 {nextRound}/{McsBenchmarkRunState.TransferTarget} 次转移："
-                               + "目的地固定为基准地图（储备站，原地转移），下一局还是这张图，"
+                               + "目的地为本轮基准地图（原地转移），下一局还是这张图，"
                                + "锚点与测试起点保持有效");
 
             // 转移前把本局的痕迹收干净：合成任务会被服务端用 postRaidProfile 整体覆盖写回，必须在这里还原
@@ -718,7 +720,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         /// </summary>
         private IEnumerator MovePlayerToTestOriginCoroutine()
         {
-            if (!McsBenchmarkConfig.MovePlayerToTestOrigin)
+            if (McsBenchmarkRaidDriver.BenchmarkLocationId != "RezervBase" || !McsBenchmarkConfig.MovePlayerToTestOrigin)
             {
                 McsBenchmarkLog.Info("「把玩家传送到测试起点」已关闭，沿用当前出生点");
                 yield break;

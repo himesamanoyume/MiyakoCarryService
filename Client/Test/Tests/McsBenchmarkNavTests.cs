@@ -3,6 +3,8 @@ using System.Collections.Generic;
 using EFT;
 using MiyakoCarryService.Client.Bots.Navigation;
 using MiyakoCarryService.Client.Enums;
+using MiyakoCarryService.Client.Models;
+using UnityEngine.AI;
 using MiyakoCarryService.Client.Test.Anchors;
 using MiyakoCarryService.Client.Test.Harness;
 using MiyakoCarryService.Client.Test.Model;
@@ -11,6 +13,122 @@ using UnityEngine;
 
 namespace MiyakoCarryService.Client.Test.Tests
 {
+    internal sealed class McsBenchmarkMapRoutesTest : McsBenchmarkTestBase
+    {
+        public override string Id => "Nav.MapRoutes";
+        public override string Title => "地图候选与通道边界";
+        public override string Description => "检查地图、楼层、通行方向和危险绕行的适用范围，不计入战局实走结果。";
+
+        public override IEnumerator Execute(McsBenchmarkContext context)
+        {
+            var map = McsBenchmarkRaidDriver.BenchmarkLocationId;
+            context.Check("nav.map", "实际地图与本轮设置一致", GameLoop.Instance.MyPlayer?.Location == map, map);
+            var upper = new Vector3(115f, 33f, 270f);
+            var stairs = new Vector3(218.225f, 17.992f, -38.507f);
+            context.Check("nav.stairs", "楼梯匹配包含起点高度和地图",
+                NavBridge.Road("Sandbox", upper, stairs, false)?.Length == 3
+                && NavBridge.Road("Sandbox", upper - Vector3.up * 3f, stairs, false) == null
+                && NavBridge.Road("Woods", upper, stairs, false) == null);
+            var exit = new Vector3(-16.011f, 14.48f, 335.182f);
+            context.Check("nav.wire", "中谷楼梯仅在危险绕行时提供两条候选",
+                NavBridge.Road("Sandbox", Vector3.zero, exit, true)?.Length == 3
+                && NavBridge.Road("Sandbox_high", Vector3.zero, exit, true, true)?.Length == 8
+                && NavBridge.Road("Sandbox", Vector3.zero, exit, false) == null);
+            var wire = Datas.ObstacleData.Area.FromWire(Vector3.left, Vector3.right);
+            context.Check("nav.wireBox", "绊雷阻挡同层穿越，其他楼层保持通行",
+                wire.Intersect(Vector3.back, Vector3.forward, out _, out _)
+                && !wire.Intersect(Vector3.back + Vector3.up * 3f, Vector3.forward + Vector3.up * 3f, out _, out _));
+            context.Check("nav.queue", "相向通道互斥，异层独立",
+                NavGapExecutor.SamePassage(Vector3.left, Vector3.right, Vector3.right, Vector3.left)
+                && !NavGapExecutor.SamePassage(Vector3.left, Vector3.right, Vector3.left + Vector3.up * 3f, Vector3.right + Vector3.up * 3f));
+            context.Check("nav.descent", "尚在桶上时不能结束下降", NavGapExecutor.DescentStep(4, -8f, 0f) == 4
+                && NavGapExecutor.DescentStep(4, -9.29f, 0f) == 5);
+            context.Check("nav.track", "排除突跳及断续移动", !PlayerVaultHintRecorder.Continuous(0.1f, 5f)
+                && !PlayerVaultHintRecorder.Continuous(0.8f, 0.3f) && PlayerVaultHintRecorder.Continuous(0.1f, 0.4f));
+            yield break;
+        }
+    }
+
+    internal sealed class McsBenchmarkSpawnPassageTest : McsBenchmarkTestBase
+    {
+        public override string Id => "Nav.SpawnPassage";
+        public override string Title => "双人出生脱困与续行";
+        public override string Description => "昼夜工厂测地下罐和办公室，街区测卧室；布置两名护航，逐人检查实际落地、原目标续行和传送。";
+
+        public override IEnumerator Execute(McsBenchmarkContext context)
+        {
+            var bots = context.BotPlayers;
+            if (bots.Count < 2)
+            {
+                context.Check("nav.pair", "至少两名可用护航", false);
+                yield break;
+            }
+            if (McsBenchmarkRaidDriver.BenchmarkLocationId == "TarkovStreets")
+                yield return Run(context, ENavPassage.Bedroom, new(274.053f, 4.782f, 518.326f), new(272.043f, 4.773f, 516.173f), new(278.8f, 3.681f, 508.704f));
+            else
+            {
+                yield return Run(context, ENavPassage.Cistern, new(-6.689f, -2.598f, 17.303f), new(-4.302f, -2.598f, 14.318f), new(2.2f, -2.66f, 15.5f));
+                yield return Run(context, ENavPassage.Office, new(10.23f, 1.14f, 58.76f), new(13.76f, 1.1f, 54.64f), new(14.5f, 1.25f, 40.5f));
+            }
+        }
+
+        private static IEnumerator Run(McsBenchmarkContext context, ENavPassage passage, Vector3 a, Vector3 b, Vector3 goal)
+        {
+            var bots = context.BotPlayers;
+            if (bots.Count < 2 || !NavMesh.SamplePosition(goal, out var target, 0.6f, -1)
+                || !context.Teleport(bots[0], a) || !context.Teleport(bots[1], b))
+            {
+                context.Check($"nav.{passage}.setup", "同层起点及目标可用", false);
+                yield break;
+            }
+            context.CommandHoldPosition(bots[0]);
+            context.CommandHoldPosition(bots[1]);
+            yield return context.Wait(0.4f);
+            for (var i = 0; i < 2; i++)
+            {
+                if (NavGapDetector.SpawnAt(bots[i].Location, bots[i].Position) != passage)
+                {
+                    context.Check($"nav.{passage}.spawn{i}", "实际位置仍在出生点范围", false);
+                    yield break;
+                }
+            }
+            var since = Time.time;
+            var arrived = new bool[2];
+            var goals = new[] { target.position, target.position + Vector3.forward * 1.2f };
+            if (!NavMesh.SamplePosition(goals[1], out var second, 0.5f, -1))
+            {
+                context.Check($"nav.{passage}.second", "第二落脚点可用", false);
+                yield break;
+            }
+            goals[1] = second.position;
+            for (var i = 0; i < 2; i++) context.CommandGoToPoint(bots[i], goals[i]);
+            var overlap = false;
+            var pending = new McsBenchmarkPending();
+            yield return context.WaitUntil(() =>
+            {
+                var active = 0;
+                for (var i = 0; i < 2; i++)
+                {
+                    var owner = bots[i]?.AIData?.BotOwner;
+                    if (owner == null || owner.IsDead) return true;
+                    if (NavGapExecutor.IsHopping(owner)) active++;
+                    if (!arrived[i] && McsBenchmarkObservation.Landed(owner, since, passage, out var landed)
+                        && Time.time > landed && NavBridge.Arrived(bots[i].Position, goals[i], 1f)
+                        && McsBenchmarkContext.GetMcsBotPlayerData(bots[i])?.TargetPos == goals[i]) arrived[i] = true;
+                }
+                overlap |= active > 1;
+                return arrived[0] && arrived[1];
+            }, 90f, pending, 0.05f);
+            for (var i = 0; i < 2; i++)
+            {
+                var owner = bots[i]?.AIData?.BotOwner;
+                context.Check($"nav.{passage}.bot{i}", $"护航 {i + 1} 真实落地并续行至原目标", arrived[i]
+                    && McsBenchmarkObservation.Walked(owner, since), McsBenchmarkObservation.DescribeNavGaps(owner, since));
+            }
+            context.Check($"nav.{passage}.queue", "两人依次通过", arrived[0] && arrived[1] && !overlap);
+        }
+    }
+
     internal sealed class McsBenchmarkVaultClearanceTest : McsBenchmarkTestBase
     {
         public override string Id => "Nav.VaultClearance";
@@ -103,7 +221,7 @@ namespace MiyakoCarryService.Client.Test.Tests
     ///     只看位移分不出"走边缘下去"和"绕楼梯下去"，两者都能到目标点、位移甚至更大；
     ///     判定时用缺口的**落点**（`FarPoint`）锚定"跨的是不是我们标的那个缺口"，
     ///     时间必须在本项**下令之后**；
-    ///   · **结果**：最终真的到了目标点附近（按它自己的 `TargetPos` 判）。
+    ///   · **结果**：在同一层到达原指令点，全程没有归队传送。
     ///
     /// ⚠️ **不以"台阶够不够高 / 水平够不够近"作门槛**：
     /// 本类验的是「护航有没有做出跨缺口这个动作」。现实里的台阶大多不高，短边缘同样能让
@@ -526,7 +644,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                         lastProgressSampleTime = Time.time;
                     }
 
-                    if (NavBridge.Arrived(position, snappedTarget, OwnTargetArriveRadius)) return true;
+                    if (!NavGapExecutor.IsHopping(botOwner) && NavBridge.Arrived(position, snappedTarget, OwnTargetArriveRadius)) return true;
 
                     // ② 已经记录到期望缺口后，就不必再无谓地等满总超时（实测两个 Nav 项都白等了 70s）
                     if (gapSeenTime < 0f
@@ -582,21 +700,21 @@ namespace MiyakoCarryService.Client.Test.Tests
 
             var finalDistance = Vector3.Distance(botPlayer.Position, snappedTarget);
             var requiredHorizontalMove = Mathf.Min(MinHorizontalMove, Mathf.Max(1.5f, startDistanceToTarget * 0.5f));
-            var moved = maxHorizontal >= requiredHorizontalMove || gapRecorded;
+            var moved = maxHorizontal >= requiredHorizontalMove;
+            context.Check("nav.noTeleport", "开始移动后没有通过传送完成路线", McsBenchmarkObservation.Walked(botOwner, commandTime));
             context.Check(
                 "nav.moved",
                 "护航真的移动了（不走就无从谈跨缺口）",
                 moved,
                 $"过程中最大水平位移 {maxHorizontal:F1}m（要求 ≥ {requiredHorizontalMove:F1}m"
-                + $"，= min({MinHorizontalMove:F1}m, max(1.5m, 起点距目标 {startDistanceToTarget:F1}m × 0.5))）"
-                + (gapRecorded ? "；但已记录到跨缺口事件 ⇒ 直接判通过" : string.Empty));
+                + $"，= min({MinHorizontalMove:F1}m, max(1.5m, 起点距目标 {startDistanceToTarget:F1}m × 0.5))）");
 
             context.Check(
                 $"nav.gap.{ExpectedGapType}",
                 $"它真的做出了「{GapLabel}」（跨缺口）这个动作，而不是绕路过去",
                 gapRecorded,
                 gapRecorded
-                    ? $"跨缺口事件：{gapRecord.Type}，开始规划于 {McsBenchmarkLog.FormatVector(gapRecord.Position)}，"
+                    ? $"跨缺口事件：{gapRecord.Type}，实际落地于 {McsBenchmarkLog.FormatVector(gapRecord.Position)}，"
                       + $"落点 {McsBenchmarkLog.FormatVector(gapRecord.FarPoint)}，"
                       + $"判定依据：{gapMatchedBy}，下令后 {gapRecord.Time - commandTime:F1}s"
                     : $"没有在下令之后记录到 {ExpectedGapType}。"
@@ -604,8 +722,6 @@ namespace MiyakoCarryService.Client.Test.Tests
                       + $"（场景参数：落差 {anchorDrop:F2}m / 水平偏移 {anchorHorizontal:F1}m）"
                       + $"；过程参考：起点 Y={startPosition.y:F2}，最低 Y={minY:F2}，"
                       + $"落差 {startPosition.y - minY:F2}m，最大水平位移 {maxHorizontal:F1}m。"
-                      + $"若全程一条 {ExpectedGapType} 都没有，说明这段路在 NavMesh 上是**连通的**（坡道 / 楼梯 / 缓坡），"
-                      + "压根没有「边缘」可走 —— 换一处有明确边缘的位置即可；**边缘不必高**，短台阶同样有效"
                       + "\n      跨缺口规划诊断（每一道闸门的实测结果）："
                       + McsBenchmarkVaultProbe.Describe(botOwner, commandTime));
 

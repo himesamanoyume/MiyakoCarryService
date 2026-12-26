@@ -32,7 +32,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             var botWithin50 = botToLeaderSqrDistance < 50f * 50f;
             var leaderRelativeSpeed = leaderMovementContext.MaxSpeed > 0f ? leaderMovementContext.CharacterMovementSpeed / leaderMovementContext.MaxSpeed : 0f;
 
-            if (!BotOwner.Memory.HaveEnemy && botWithin50 && leaderMovementContext.IsInPronePose)
+            if (mcsBotPlayerData.HasAnyIntent(Utils.Classification.TravelTaskIntents) || mcsBotPlayerData.HasIntent(Utils.Intents.ShouldClearArea))
+            {
+                _baseLogic.DoorOpen();
+                BotOwner.GoToSomePointData.UpdateToGo(botToLeaderSqrDistance > 100f, 1f, 1f);
+            }
+            else if (!BotOwner.Memory.HaveEnemy && botWithin50 && leaderMovementContext.IsInPronePose)
             {
                 _baseLogic.DoorOpen();
                 BotOwner.BotLight?.TurnOff(false, true);

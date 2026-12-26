@@ -688,7 +688,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     var targetPos = McsBotPlayerData.ClearAreaPoints[McsBotPlayerData.ClearAreaIndex];
                     McsBotPlayerData.TargetPos = targetPos;
 
-                    var arrived = BotOwner.Position.McsSqrDistance(targetPos) <= ARRIVE_DIST * ARRIVE_DIST;
+                    var arrived = Navigation.NavBridge.Arrived(BotOwner.Position, targetPos, ARRIVE_DIST);
                     var stuck = BotOwner.Mover._lastTimePosChanged + 8f < time;
 
                     if (arrived || stuck)
@@ -810,15 +810,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     {
                         return new Action(typeof(GoToLootTargetLogic), "Mcs:GoToLootTarget");
                     }
-                    else if (_currentMoveRetries > 0 && McsBotPlayerData.LootingTarget != null)
-                    {
-                        return new Action(typeof(HoldPositionLogic), "Mcs:Default");
-                    }
                 }
 
                 TryRefreshLeadTarget(mcsLeadPlayerPos, time);
 
-                if (sqrDistance >= TOO_FAR_FROM_LEAD_DISTANCE * 1 || tooClose)
+                if (NavBridge.IsCrossing || sqrDistance >= TOO_FAR_FROM_LEAD_DISTANCE * 1 || tooClose)
                 {
                     if (_currentMoveTarget.HasValue)
                     {

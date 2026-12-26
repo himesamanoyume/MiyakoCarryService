@@ -19,6 +19,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private NavGapInfo _gap;
         private Vector3 _gapTarget;
         private ENavPassage? _spawn;
+        private Vector3 _activation;
         private int _spawnAttempts;
         private readonly NavMeshPath _detourPath = new NavMeshPath();
         private Vector3 _detourTarget;
@@ -33,6 +34,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private Vector3 _reconnectTarget;
 
         public bool IsCrossing => _executor.IsCrossing;
+        internal bool CoolingDown => Time.time < _executor.NextPlanCooldownUntil;
         public bool IsApproaching => IsCrossing && !_executor.IsHoppingNow;
         public bool NeedsReplan => _gap != null && !IsCrossing;
         public Vector3[] Way => _gap?.Way;
@@ -67,8 +69,10 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         internal bool TryRoute(BotOwner owner, Vector3 start, Vector3 target, NavMeshPath path, bool travel, out Vector3[] corners)
         {
             corners = path.corners;
+            var approaching = false;
             var complete = path.status == NavMeshPathStatus.PathComplete && Connected(corners, start, target);
-            if (!complete && Arrived(start, target, 0.4f))
+            if (!complete && Arrived(start, target, 0.4f) && !TrapAvoidanceMgr.Blocked(target, target)
+                && !Physics.Linecast(start + Vector3.up, target + Vector3.up, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
             {
                 corners = [start];
                 complete = true;
@@ -80,12 +84,22 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 complete = TryReconnect(owner, start, target, corners, out corners);
             }
             if (!complete && Tools.BetterDestination(1.25f, target, out var nearby) && Arrived(nearby, target, 0.85f)
+                && NavGapDetector.CanStand(nearby) && !TrapAvoidanceMgr.Blocked(nearby, nearby)
                 && !Physics.Linecast(nearby + Vector3.up, target + Vector3.up, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
                 complete = TryLeg(start, nearby, out corners);
+            // 远端缺口先走到入口前，再用近距离碰撞检测复核，不能把断路边缘当成最终目标。
+            if (!complete && travel && path.status == NavMeshPathStatus.PathPartial && path.corners is { Length: > 1 } partial
+                && (partial[^1] - start).sqrMagnitude > 100f && Connected(partial, start, partial[^1])
+                && NavGapDetector.HasPassageAhead(start, partial[^1], target))
+            {
+                approaching = true;
+                corners = partial;
+                complete = true;
+            }
             if (!complete) return false;
             var traps = TrapAvoidanceMgr.Current;
             if (traps == null || traps.TryRoute(start, ref corners, corners.Length > 1 ? 1 : 0)) return true;
-            if (!travel || !traps.HitsWire(start, corners)) return false;
+            if (!travel || approaching || !traps.HitsWire(start, corners)) return false;
             var map = owner.GetPlayer.Location;
             var bypass = Road(map, start, target, true);
             if (bypass == null) return false;
@@ -446,13 +460,17 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             gap = null;
             var start = owner.Position;
             var map = owner.GetPlayer.Location;
-            if (!_spawn.HasValue)
+            var state = owner.GetMcsBotPlayerData();
+            var activation = state?.ActivationPosition ?? start;
+            if (!_spawn.HasValue || _activation != activation)
             {
-                _spawn = NavGapDetector.SpawnAt(map, start);
-                var lead = owner.GetMcsBotPlayerData()?.McsAILeadPlayer;
-                if (_spawn == ENavPassage.None && lead != null && (lead.SpawnPosition - start).sqrMagnitude <= 36f)
+                _activation = activation;
+                _spawnAttempts = 0;
+                _spawn = NavGapDetector.SpawnAt(map, activation);
+                var lead = state?.McsAILeadPlayer;
+                if (_spawn == ENavPassage.None && lead != null && (lead.SpawnPosition - activation).sqrMagnitude <= 36f)
                     _spawn = NavGapDetector.SpawnAt(map, lead.SpawnPosition);
-                if (!NavGapDetector.Inside(_spawn.Value, start)) _spawn = ENavPassage.None;
+                if (!NavGapDetector.Inside(_spawn.Value, activation)) _spawn = ENavPassage.None;
             }
             if (_spawn != ENavPassage.None && !NavGapDetector.Inside(_spawn.Value, start)) _spawn = ENavPassage.None;
             if (_spawn != ENavPassage.None && _spawnAttempts < 4 && !NavGapDetector.Inside(_spawn.Value, target))
@@ -479,7 +497,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return false;
             }
 
-            if (Time.time < _executor.NextPlanCooldownUntil)
+            if (CoolingDown)
             {
                 return false;
             }
@@ -495,8 +513,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             NavGapInfo gap = null;
             if (disconnected && !TryTransit(botOwner.GetPlayer.Location, start, targetPos, out gap) && !TrySpawnExit(botOwner, targetPos, out gap))
                 TryThreshold(botOwner.GetPlayer.Location, start, targetPos, out gap);
-            if (gap == null && !NavGapDetector.TryDetectGap(start, targetPos, path, out gap)
-                || TrapAvoidanceMgr.Blocked(gap.NearPoint, gap.FarPoint))
+            if ((gap == null && !NavGapDetector.TryDetectGap(start, targetPos, path, out gap))
+                || gap.Steps == null && TrapAvoidanceMgr.Blocked(gap.NearPoint, gap.FarPoint))
             {
                 return false;
             }

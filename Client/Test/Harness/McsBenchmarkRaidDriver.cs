@@ -20,16 +20,15 @@ using UnityEngine;
 namespace MiyakoCarryService.Client.Test.Harness
 {
     /// <summary>
-    /// 基准战局的驱动：构造战局设置、让外部联机子系统（Fika）先准备、强制进入储备站、结束战局（撤离）。
+    /// 基准战局的驱动：构造战局设置、让外部联机子系统（Fika）先准备、进入所选基准地图、结束战局（撤离）。
     /// 战局内的护航 / 假老板 / 敌人 / 战利品的生成见 McsBenchmarkEnvironment。
     /// </summary>
     internal static class McsBenchmarkRaidDriver
     {
-        /// <summary>基准测试固定使用的战局地图：储备站（它有过境点、固定武器与适合测翻越的场景物）。</summary>
-        public const string BenchmarkLocationId = "RezervBase";
+        public static string BenchmarkLocationId { get; internal set; } = "RezervBase";
 
         /// <summary>
-        /// 构造基准战局的 RaidSettings：储备站 / 正午 / 晴天 / 无敌人 / 时间不流动。
+        /// 构造基准战局的 RaidSettings：所选地图 / 正午 / 晴天 / 无敌人 / 时间不流动。
         /// 与 NotCheater 的 BenchmarkMgr.BeginStartRaid() 同路数（已在同一 SPT 版本上验证过）。
         /// 找不到地图时返回 null。
         /// </summary>

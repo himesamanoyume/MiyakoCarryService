@@ -52,6 +52,7 @@ namespace MiyakoCarryService.Client.Datas
         internal float TrainWaitUntil;
         internal float NextTrainProbe;
         public Vector3? TargetPos = null;
+        internal Vector3 ActivationPosition;
         public bool MoveResetRequested = false;
         public string ProxyTargetId = null;
         public LootData LootingTarget = null;
@@ -443,6 +444,7 @@ namespace MiyakoCarryService.Client.Datas
         public McsBotPlayerData(Player bossPlayer, McsAILeadPlayer mcsAILeadPlayer, Player player, Item item) : base(player, item)
         {
             _botOwnerRef = new(player.AIData.BotOwner);
+            ActivationPosition = player.Position;
             BotOwner.SetMcsBotPlayerData(this);
             _mcsAILeadPlayerRef = new(mcsAILeadPlayer);
             _leadPlayeRef = new(bossPlayer);

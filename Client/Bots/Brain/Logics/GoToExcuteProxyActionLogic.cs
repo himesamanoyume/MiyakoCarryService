@@ -49,13 +49,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             {
                 _baseLogic.DoorOpen();
                 BotOwner.BotLight?.TurnOff(false, true);
-                BotOwner.GoToSomePointData.UpdateToGo(false, 0f, leaderMovementContext.PoseLevel);
+                BotOwner.GoToSomePointData.UpdateToGo(false, 0.4f, leaderMovementContext.PoseLevel);
             }
             else if (!BotOwner.Memory.HaveEnemy && botWithin50 && (leaderMovementContext.PoseLevel < 1f || leaderMovementContext.PoseLevel == 1f && leaderRelativeSpeed < 1f))
             {
                 _baseLogic.DoorOpen();
                 BotOwner.BotLight?.TurnOff(false, true);
-                BotOwner.GoToSomePointData.UpdateToGo(false, leaderMovementContext.CharacterMovementSpeed, leaderMovementContext.PoseLevel);
+                BotOwner.GoToSomePointData.UpdateToGo(false, Mathf.Max(0.4f, leaderMovementContext.CharacterMovementSpeed), leaderMovementContext.PoseLevel);
             }
             else
             {

@@ -612,6 +612,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
             if (BotOwner.GoToSomePointData.IsCome())
             {
+                _nextUpdatePosTime = 0f;
                 if (McsBotPlayerData.HasIntent(Intents.ShouldGoToPoint) && McsBotPlayerData.TargetPos is Vector3 requested && NavBridge.Arrived(BotOwner.Position, requested, 1f))
                 {
                     McsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
@@ -748,6 +749,14 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     return true;
                 }
                 if (waiting) return true;
+            }
+            if (McsBotPlayerData.BoardingTrain && McsBotPlayerData.TrainExit == null)
+            {
+                BotOwner.StopMove();
+                McsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
+                McsBotPlayerData.TargetPos = null;
+                McsBotPlayerData.MoveResetRequested = true;
+                return true;
             }
             if (NavBridge.Arrived(BotOwner.Position, targetPos.Value, McsBotPlayerData.BoardingTrain ? 0.5f : 2f)
                 && (!McsBotPlayerData.BoardingTrain || ExfilData.FloorInBox(McsBotPlayerData.TrainExit.GetComponent<BoxCollider>(), BotOwner.Position, out _)))
@@ -988,7 +997,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
         public virtual bool EndHoldPosition()
         {
             if (CurrentAction?.Reason == "Mcs:ReactToHit") return true;
-            if (_currentMoveRetries > 0) return Time.time >= _nextUpdatePosTime || CanShootNow() || IsApproachingThreat();
+            if (_currentMoveRetries > 0 || NavBridge.CoolingDown) return Time.time >= _nextUpdatePosTime || CanShootNow() || IsApproachingThreat();
             if (McsBotPlayerData == null)
             {
                 return true;
@@ -1156,7 +1165,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     ApplyMovePoint();
                     return true;
                 }
-                if (_currentMoveRetries is > 0 and < 5) return false;
+                if (NavBridge.CoolingDown || _currentMoveRetries is > 0 and < 5) return false;
             }
             if (NavBridge.IsApproaching) NavBridge.Cancel();
             _currentMoveTarget = null;
@@ -1763,7 +1772,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return;
             }
 
-            if (_followingLead && _currentMoveTarget.HasValue && !BotOwner.GoToSomePointData.IsCome() && _lastTargetPos.Value.McsSqrDistance(leadPos.Value) < LEAD_POSITION_CHANGE_THRESHOLD * LEAD_POSITION_CHANGE_THRESHOLD)
+            if (_followingLead && _currentMoveTarget.HasValue && _lastTargetPos is Vector3 last && !BotOwner.GoToSomePointData.IsCome()
+                && last.McsSqrDistance(leadPos.Value) < LEAD_POSITION_CHANGE_THRESHOLD * LEAD_POSITION_CHANGE_THRESHOLD)
             {
                 nextUpdateTime = 1f;
                 return;
@@ -1834,6 +1844,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             var groundPos = TryProjectToGround(target.Value);
+            _lastTargetPos = leadPos;
 
             if (!CanGetPathToRun(BotOwner.Position, groundPos, McsBotPlayerData, out Vector3[] corners))
             {
@@ -1849,6 +1860,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual void UpdateEscortMoveTarget(Vector3? escortPos, out float nextUpdateTime)
         {
+            _followingLead = false;
             if (McsBotPlayerData == null)
             {
                 nextUpdateTime = 1f;
@@ -1883,6 +1895,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual void UpdateCommonMoveTarget(Vector3? targetPos, out float nextUpdateTime)
         {
+            _followingLead = false;
             if (McsBotPlayerData == null)
             {
                 nextUpdateTime = 1f;
@@ -1947,7 +1960,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
             _lastCalcCorners = null;
             _currentMoveTarget = null;
-            if (_followingLead || ++_currentMoveRetries < 5 || !mcsBotPlayerData.TargetPos.HasValue
+            if (_followingLead || NavBridge.CoolingDown || !travel) return false;
+            if (_lastTargetPos != mcsBotPlayerData.TargetPos && mcsBotPlayerData.LootingTarget == null) return false;
+            if (++_currentMoveRetries < 5 || !mcsBotPlayerData.TargetPos.HasValue
                 || mcsBotPlayerData.TargetPos != _lastTargetPos || mcsBotPlayerData.IsTaskRunning) return false;
             if (mcsBotPlayerData.HasIntent(Intents.ShouldClearArea))
             {
@@ -2086,7 +2101,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             if (Physics.Raycast(pos + Vector3.up * 0.35f, Vector3.down, out var floor, 2.25f,
                 LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)
                 && floor.normal.y >= 0.7f && NavMesh.SamplePosition(floor.point, out var hit, 0.6f, -1)
-                && Mathf.Abs(hit.position.y - floor.point.y) <= 0.3f) return hit.position;
+                && Mathf.Abs(hit.position.y - floor.point.y) <= 0.3f
+                && (McsBotPlayerData?.HasIntent(Intents.ShouldGoToPoint) != true || NavBridge.Arrived(hit.position, pos, 0.9f))) return hit.position;
             return pos;
         }
 
@@ -3079,8 +3095,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool TryRefreshLeadTarget(Vector3? leadPos, float time)
         {
-            if (!_followingLead && _currentMoveRetries > 0 && (McsBotPlayerData.HasAnyIntent(Classification.TravelTaskIntents)
-                || McsBotPlayerData.HasIntent(Intents.ShouldClearArea))) return false;
+            if (!_followingLead && (_currentMoveRetries > 0 || NavBridge.CoolingDown) && (McsBotPlayerData.HasAnyIntent(Classification.TravelTaskIntents)
+                || McsBotPlayerData.HasIntent(Intents.ShouldClearArea) || McsBotPlayerData.LootingTarget != null)) return false;
             if (!_followingLead || _nextUpdatePosTime <= time)
             {
                 if (!_followingLead)

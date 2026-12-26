@@ -88,10 +88,12 @@ namespace MiyakoCarryService.Client.Extensibility
         /// 所以直接跳过原方法。但基准测试的"放置"就是要**在任意时刻**把护航搬到几十米外，
         /// 于是第二次及以后的放置全被静默拦掉：日志报"传送成功"、实际仍在 63m 外，
         /// 或是 `Teleport 位移动了 0.00m`（实测 2026-10-05：走下沿结束后翻窗 / 代理三项 / 固定武器
-        /// 全被同一条 3 秒窗口拦死）。基准侧把它置为"会话活跃"即可绕开；
+        /// 全被同一条 3 秒窗口拦死）。仅基准放置单位时临时生效；
         /// 结束后务必还原为 null —— 产线行为必须完全不变。
         /// </summary>
         public static Func<bool> SuppressHopTeleportGuard;
+        internal static Action<BotOwner, Enums.ENavGapType, UnityEngine.Vector3, UnityEngine.Vector3> OnNavLanded { get; set; }
+        internal static Action<BotOwner> OnNavTeleport { get; set; }
 
         /// <summary>
         /// 返回 true 时 `ApplyDamagePatch` 的"**护航免伤 / 护航锁血**"两道调试闸门被整体跳过（伤害按原值生效）。

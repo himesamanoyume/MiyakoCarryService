@@ -54,6 +54,7 @@ namespace MiyakoCarryService.Client.Patches.Bots
 
             if (NavGapExecutor.RescueInProgress)
             {
+                McsSubsystemBootstrap.OnNavTeleport?.Invoke(botOwner);
                 return true;
             }
 
@@ -68,6 +69,7 @@ namespace MiyakoCarryService.Client.Patches.Bots
                 return false;
             }
 
+            if (distance > 0.35f) McsSubsystemBootstrap.OnNavTeleport?.Invoke(botOwner);
             return true;
         }
     }

@@ -37,6 +37,8 @@ namespace MiyakoCarryService.Client.Test.Config
         private static bool _isRegistered;
         private static ConfigEntry<EMcsBenchmarkRoleSetting> _roleEntry;
         private static ConfigEntry<string> _hostServerIdEntry;
+        private static ConfigEntry<string> _locationEntry;
+        internal static string LocationId => _locationEntry?.Value ?? "RezervBase";
         private static ConfigEntry<int> _localBotPlayerCountEntry;
         private static ConfigEntry<int> _remoteBotPlayerCountEntry;
         private static ConfigEntry<int> _botPlayerLevelEntry;
@@ -230,6 +232,11 @@ namespace MiyakoCarryService.Client.Test.Config
             // ⚠️ 这里**没有**「自动跳过开始战局」与「自动撤离」两个开关了（用户 2026-10-05 要求删掉）：
             // 这两件事现在是**无条件**行为 —— 基准就该一头自动进图、一头自动出图，不该由开关决定。
             // 只有"具体怎么出图"会按 Fika 是否安装走不同实现（见 `McsBenchmarkRaidDriver.ExfilNow`）。
+            _locationEntry = McsConfigApi.RegisterConfig(SectionName, SectionOrder, "基准地图", "RezervBase",
+                "下一轮进图生效。储备站运行原有测试，其他地图仅运行适用的导航测试；特殊出生通行需要至少两名护航。",
+                acceptableValues: new AcceptableValueList<string>("RezervBase", "factory4_day", "factory4_night", "TarkovStreets",
+                    "Labyrinth", "Shoreline", "Sandbox", "Sandbox_high", "Woods", "bigmap", "Interchange", "Lighthouse", "laboratory"), needNotify: false);
+
             _roleEntry = McsConfigApi.RegisterConfig(
                 SectionName,
                 SectionOrder,
@@ -279,7 +286,7 @@ namespace MiyakoCarryService.Client.Test.Config
                 "转移次数",
                 1,
                 "勾了任意一个「转移测试」时，跑完首轮后连续转移这么多次（每次转移后跑一遍那些转移测试项）。"
-                + "转移目的地固定为基准地图（储备站，原地转移），不提供配置 —— 每次转移后锚点与测试起点仍然有效",
+                + "转移目的地固定为本轮基准地图（原地转移），不提供配置 —— 每次转移后锚点与测试起点仍然有效",
                 acceptableValues: new AcceptableValueRange<int>(1, 5),
                 needNotify: false);
 
@@ -464,7 +471,7 @@ namespace MiyakoCarryService.Client.Test.Config
                 SectionOrder,
                 "开始基准测试",
                 string.Empty,
-                "自动进入储备站并跑一遍全部已勾选的测试项",
+                "进入所选地图并运行适用的已勾选测试项",
                 customAttributes: new ConfigurationManagerAttributes
                 {
                     HideDefaultButton = true,

@@ -108,6 +108,36 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
 
         private static readonly List<McsNavGapRecord> _navGaps = new();
+        private static readonly List<McsNavGapRecord> _landings = new();
+        private static readonly Dictionary<string, float> _teleports = new();
+
+        internal static void RecordLanding(BotOwner owner, ENavGapType type, Vector3 edge, Vector3 actual)
+        {
+            if (!McsBenchmarkRunState.IsSessionActive || !McsBenchmarkEnvironment.IsSpawnedBotPlayer(owner.ProfileId)) return;
+            _landings.Add(new McsNavGapRecord(Time.time, owner.ProfileId.ToString(), type, actual, edge, actual));
+        }
+
+        internal static void RecordTeleport(BotOwner owner)
+        {
+            if (McsBenchmarkRunState.IsSessionActive && McsBenchmarkEnvironment.IsSpawnedBotPlayer(owner.ProfileId)) _teleports[owner.ProfileId.ToString()] = Time.time;
+        }
+
+        internal static bool Walked(BotOwner owner, float since) => owner != null && (!_teleports.TryGetValue(owner.ProfileId.ToString(), out var time) || time < since);
+
+        internal static bool Landed(BotOwner owner, float since, Models.ENavPassage passage, out float time)
+        {
+            time = 0f;
+            if (!Walked(owner, since)) return false;
+            foreach (var record in _landings)
+            {
+                if (record.Time < since || record.BotPlayerId != owner.ProfileId.ToString()) continue;
+                if (!Utils.NavGapDetector.Beyond(passage, record.Position)
+                    && !(passage == Models.ENavPassage.Office && Utils.NavGapDetector.Beyond(Models.ENavPassage.Crate, record.Position))) continue;
+                time = record.Time;
+                return true;
+            }
+            return false;
+        }
 
         public static IReadOnlyList<McsActionRecord> ActionTimeline => _actionTimeline;
 
@@ -208,7 +238,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
 
         /// <summary>
-        /// 某个 bot 是否在 <paramref name="sinceTime"/> 之后开始跨过一次 <paramref name="type"/> 的缺口，
+        /// 某个 bot 是否在 <paramref name="sinceTime"/> 之后实际落地完成一次 <paramref name="type"/> 的缺口，
         /// 且该缺口的**落点（`FarPoint`）就在我们标的那个目标点附近**。
         ///
         /// 这是"跨缺口"类测试的**主判据**：它直接回答"它跨的是不是我们标的那个缺口"，
@@ -234,7 +264,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             }
 
             var botPlayerId = botOwner.ProfileId.ToString();
-            foreach (var record in _navGaps)
+            foreach (var record in _landings)
             {
                 if (record.BotPlayerId != botPlayerId || record.Type != type)
                 {
@@ -291,7 +321,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             }
 
             var botPlayerId = botOwner.ProfileId.ToString();
-            foreach (var record in _navGaps)
+            foreach (var record in _landings)
             {
                 if (record.BotPlayerId != botPlayerId || record.Type != type)
                 {
@@ -461,6 +491,8 @@ namespace MiyakoCarryService.Client.Test.Harness
             _lastSeenTimeByReason.Clear();
             _lastReasonByBotOwner.Clear();
             _navGaps.Clear();
+            _landings.Clear();
+            _teleports.Clear();
             _reasonsActiveAtScenarioStart.Clear();
             _reasonsActiveAtTestItemStart.Clear();
             _reasonScenarioStartTime = 0f;

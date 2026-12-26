@@ -269,6 +269,16 @@ namespace MiyakoCarryService.Client.Utils
             return Mathf.Abs(delta.y) <= 0.5f && delta.x * delta.x + delta.z * delta.z is >= 0.01f and <= 6.25f;
         }
 
+        internal static bool HasPassageAhead(Vector3 start, Vector3 edge, Vector3 target)
+        {
+            var reverse = new NavMeshPath();
+            if (!NavMesh.CalculatePath(target, start, -1, reverse) || reverse.status != NavMeshPathStatus.PathPartial
+                || reverse.corners is not { Length: > 0 } corners) return false;
+            var far = corners[^1];
+            return BridgeSpan(edge, far) && Vector3.Dot(far - edge, target - edge) > 0f && CanStand(far)
+                && Corridor(edge, far, 0.7f) && (NavBridge.Arrived(far, target, 0.4f) || NavBridge.TryLeg(far, target, out _));
+        }
+
         private static bool TryBridge(Vector3 start, Vector3 target, Vector3[] approach, out NavGapInfo gap)
         {
             gap = null;
