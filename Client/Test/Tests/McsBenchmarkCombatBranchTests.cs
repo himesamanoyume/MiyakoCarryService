@@ -8,7 +8,7 @@ using UnityEngine;
 namespace MiyakoCarryService.Client.Test.Tests
 {
     /// <summary>
-    /// L2 / Wave 2：**交战线**（`McsBrainLayer.GetNextAction` 的 `#region McsFightLayer`，共 37 条出口）
+    /// L2 / Wave 2：**交战线**（`McsBrainLayer.GetNextAction` 的 `#region McsFightLayer`）
     /// 的逐分支场景。
     ///
     /// 为什么要单独一项，而不是并进 `Combat.EnemyEngagement`：
@@ -536,7 +536,7 @@ namespace MiyakoCarryService.Client.Test.Tests
             McsBenchmarkBranchAssert.ReportObserved(
                 context,
                 "branch.fight.observed",
-                "交战线全部 37 条出口的点亮情况（只记录、不判红）",
+                $"交战线全部 {McsBenchmarkBranchManifest.FightReasons.Length} 条出口的点亮情况（只记录、不判红）",
                 McsBenchmarkBranchManifest.FightReasons,
                 NotApplicableLabels);
 

@@ -193,7 +193,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
 
         /// <summary>
-        /// 决策层分母的**归口检查**：确认 77 条 reason 都被某个 region 分组认领了。
+        /// 决策层分母的**归口检查**：确认全部 reason 都被某个 region 分组认领了。
         ///
         /// 为什么要打这条日志：region 分组是"测试项猜自己会走哪一块"的候选集来源，
         /// 漏掉一条就等于那条出口**永远不会出现在任何账本里**（表现为"Wave 2 工单里看不见它"），

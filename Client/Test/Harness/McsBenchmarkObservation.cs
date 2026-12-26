@@ -29,6 +29,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
 
         private static readonly List<McsActionRecord> _actionTimeline = new();
+        public static event Action<BotOwner, string, float> OnDecision;
         private static readonly HashSet<string> _usedReasons = new();
 
         /// <summary>每条 reason **最后一次**被记录的时间（`Time.time`）。判"本项期间有没有走到"靠它。</summary>
@@ -393,6 +394,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             }
 
             var botPlayerId = botOwner.ProfileId.ToString();
+            OnDecision?.Invoke(botOwner, reason, time);
             if (_lastReasonByBotOwner.TryGetValue(botOwner, out var lastReason) && lastReason == reason)
             {
                 return;
@@ -453,6 +455,7 @@ namespace MiyakoCarryService.Client.Test.Harness
 
         public static void Reset()
         {
+            OnDecision = null;
             _actionTimeline.Clear();
             _usedReasons.Clear();
             _lastSeenTimeByReason.Clear();

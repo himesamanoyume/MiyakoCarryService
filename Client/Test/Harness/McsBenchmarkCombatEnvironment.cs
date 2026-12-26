@@ -11,7 +11,7 @@ namespace MiyakoCarryService.Client.Test.Harness
     ///
     /// ## 它解决什么
     ///
-    /// 交战线（`McsBrainLayer` 的 `#region McsFightLayer`，37 条出口）里，**可见支**与**不可见支**
+    /// 交战线（`McsBrainLayer` 的 `#region McsFightLayer`）里，**可见支**与**不可见支**
     /// 是两组完全不同的出口。而"敌人可不可见"这件事在基准里**必须被主动造出来**：
     ///   · 默认态势（靶子刷在老板附近 + 不还击）→ 敌人一直可见 → 只能走到可见支；
     ///   · 要走到不可见支（`HoldPositionCommand1/2`、`GoToPointCommand1/2`、`SuppressFire`…），

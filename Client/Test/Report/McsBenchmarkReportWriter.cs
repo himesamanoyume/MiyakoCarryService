@@ -90,7 +90,7 @@ namespace MiyakoCarryService.Client.Test.Report
 
         /// <summary>
         /// 覆盖率账本（L3）。三层各给"分母 / 命中 / 从未触发"：
-        ///   · `decision`（① 决策层）—— 分母是 <see cref="McsBenchmarkBranchManifest.DecisionReasons"/> 的 77 条 reason，
+        ///   · `decision`（① 决策层）—— 分母是 <see cref="McsBenchmarkBranchManifest.DecisionReasons"/> 的全部 reason，
         ///     命中集是 `McsBenchmarkObservation.UsedReasons`；因为每条 `return` 现在都有唯一 reason，两者可直接对账；
         ///   · `action` / `endAction`（②③）—— 分母与命中都来自分支探针（transpiler 逐 `ret` 打点，
         ///     label 形如 `GoToPointLogic.Update#2`）。探针关闭时这两层为空；

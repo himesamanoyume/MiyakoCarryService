@@ -197,7 +197,81 @@ namespace MiyakoCarryService.Client.Test.Tests
             var leadGoalStreakStart = 0f;
             var longestLeadGoalStreak = 0f;
 
-            while (Time.time < observeDeadline)
+            // 在决策发生时取样。同一条 reason 可连续返回，也可能已经换了目标。
+            var attacks = new Dictionary<(string EnemyId, bool Flank), (BotOwner Member, float Time)>();
+            var suppressTimes = new Dictionary<BotOwner, float>();
+            var conflicts = new List<string>();
+            var invalidSuppressions = new List<string>();
+            var attackCount = 0;
+            var suppressionCount = 0;
+            var members = new HashSet<BotOwner>();
+            foreach (var bot in botPlayers)
+            {
+                if (bot?.AIData?.BotOwner is BotOwner owner) members.Add(owner);
+            }
+            void CheckDecision(BotOwner member, string reason, float time)
+            {
+                if (!members.Contains(member)) return;
+                var goal = member.Memory?.GoalEnemy;
+                if (reason == "Mcs:SuppressFire")
+                {
+                    suppressionCount++;
+                    if (goal == null || goal.IsVisible || !goal.HaveSeenPersonal || goal.PersonalLastSeenTime <= 0f
+                        || time - goal.PersonalLastSeenTime >= 15f || goal.PersonalLastPos == Vector3.zero
+                        || (suppressTimes.TryGetValue(member, out var last) && time - last <= 10f))
+                    {
+                        invalidSuppressions.Add($"{member.ProfileId}@{time:F2}");
+                    }
+                    suppressTimes[member] = time;
+                    return;
+                }
+                var flank = reason == "Mcs:FlankForClearShot";
+                if (!flank && reason is not ("Mcs:RushEnemyNear" or "Mcs:RushEnemy1" or "Mcs:RushEnemy2")) return;
+                var id = goal?.Person?.ProfileId;
+                attackCount++;
+                if (id == null)
+                {
+                    conflicts.Add($"{reason} 缺少目标");
+                    return;
+                }
+                var key = (id, flank);
+                if (attacks.TryGetValue(key, out var previous) && time - previous.Time < 10f
+                    && previous.Member != null && !previous.Member.IsDead && previous.Member.BotState == EBotState.Active
+                    && previous.Member.Memory?.GoalEnemy?.Person?.ProfileId == id)
+                {
+                    if (flank || previous.Member != member) conflicts.Add($"{reason} → {id}，间隔 {time - previous.Time:F2}s");
+                    return;
+                }
+                attacks[key] = (member, time);
+            }
+
+            McsBenchmarkObservation.OnDecision += CheckDecision;
+            try
+            {
+                while (Time.time < observeDeadline)
+                {
+                    SampleCombat();
+                    yield return new WaitForSeconds(PollInterval);
+                }
+            }
+            finally
+            {
+                McsBenchmarkObservation.OnDecision -= CheckDecision;
+            }
+            if (attackCount > 0 && members.Count > 1)
+            {
+                context.Check("combat.squadAttack", "同一目标 10 秒内分别限制推进与包抄", conflicts.Count == 0,
+                    $"观察到 {attackCount} 次决策。{string.Join("；", conflicts)}");
+            }
+            else McsBenchmarkLog.Warning("combat.squadAttack 未执行：护航不足两名或本轮未发生推进、包抄。");
+            if (suppressionCount > 0)
+            {
+                context.Check("combat.suppress", "压制需要 15 秒内个人目击，且两次压制间隔超过 10 秒", invalidSuppressions.Count == 0,
+                    $"观察到 {suppressionCount} 次决策。{string.Join("；", invalidSuppressions)}");
+            }
+            else McsBenchmarkLog.Warning("combat.suppress 未执行：本轮未发生压制。");
+
+            void SampleCombat()
             {
                 // 与生成等待循环同一套 latch：靶子被打死得很快，必须全程持续采样
                 LatchActiveEnemies(everActiveIds);
@@ -309,8 +383,6 @@ namespace MiyakoCarryService.Client.Test.Tests
                         }
                     }
                 }
-
-                yield return new WaitForSeconds(PollInterval);
             }
 
             // —— 结论素材：谁打中的、护航有没有重新决策过 ——
@@ -457,19 +529,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                 context,
                 "branch.fight.observed",
                 "交战线决策出口点亮情况（只记录、不判红）",
-                McsBenchmarkBranchAssert.Seq(
-                    "Mcs:FightNoEnemy", "Mcs:ReactToHit", "Mcs:ShiftCover", "Mcs:CoverPeak", "Mcs:MeleeAttack",
-                    "Mcs:SmokeGrenad", "Mcs:DogFight", "Mcs:AttackMovingClose",
-                    "Mcs:SuppressedSeekCover", "Mcs:SeekCover", "Mcs:AttackMoving",
-                    "Mcs:StandAndShoot", "Mcs:RushEnemyNear", "Mcs:SuppressFire",
-                    "Mcs:RushEnemy1", "Mcs:RushEnemy2",
-                    "Mcs:GoToPointCommand1", "Mcs:GoToPointCommand2",
-                    "Mcs:GoToLootTargetPosNotFound1", "Mcs:GoToLootTargetPosNotFound2",
-                    "Mcs:FightHealing1", "Mcs:FightHealing2", "Mcs:FightHealing3",
-                    "Mcs:FightHealing4", "Mcs:FightHealing5", "Mcs:FightHealing6",
-                    "Mcs:HoldPositionCommand1", "Mcs:HoldPositionCommand2",
-                    "Mcs:MonitorBlockedLine", "Mcs:MoveOutFriend", "Mcs:FlankForClearShot", "Mcs:BlindFireBlockedLine",
-                    "Mcs:ReloadInCover", "Mcs:TooClose2", "Mcs:TooFar2", "Mcs:Partoling2"));
+                McsBenchmarkBranchManifest.FightReasons);
 
             // —— 收尾：把靶子收掉，别影响后面的测试项 ——
             try

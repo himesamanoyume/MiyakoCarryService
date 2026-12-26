@@ -795,6 +795,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                         0.25f);
 
                     var pickupAttempted = mcsBotPlayerData.IsTaskRunning;
+                    var hadFirearm = pickupAttempted && mcsBotPlayerData.NeedRestoreLootWeapon;
                     var pickupFinished = false;
                     if (pickupAttempted)
                     {
@@ -818,6 +819,15 @@ namespace MiyakoCarryService.Client.Test.Tests
                         if (pickupFinished)
                         {
                             waitedRounds++;
+                            if (hadFirearm)
+                            {
+                                var restored = new McsBenchmarkPending();
+                                yield return context.WaitUntil(() => !mcsBotPlayerData.NeedRestoreLootWeapon
+                                    && botPlayer.HandsController is Player.FirearmController firearm && firearm.FirearmsAnimator != null,
+                                    16f, restored);
+                                context.Check($"loot.round{roundIndex + 1}.weapon", "持枪开始拾取的护航在动作结束后恢复可用枪械",
+                                    restored.Completed, $"双手={botPlayer.HandsController?.GetType().Name}，等待 {restored.ElapsedSeconds:F2}s");
+                            }
                         }
                         else
                         {

@@ -112,8 +112,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         // ============================================================================================
         //
         // 分组口径**不是手工分类**：它由 `McsBrainLayer.GetNextAction` 源码里的 `#region` 边界机械解析得出
-        //（2026-10-08 用脚本按 `#region` / `#endregion` 扫一遍，各组唯一 reason 恰好合计 77 —— 与
-        //  `DecisionReasons` 完全对齐，所以这里既没有遗漏也没有重复）。
+        // 各组唯一 reason 的并集应与 `DecisionReasons` 完全对齐。
         //
         // 用途：每个测试项声明"我这一项会走哪一块"，然后用 `ReportObserved` 把这组的候选摊进报告。
         // **只记录、不判红** —— 它的产出是下一轮做硬断言的工单，不是失败点。
@@ -288,7 +287,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
 
         /// <summary>
-        /// 全部三层分母的**指纹**：① 的 77 条 reason + ②③ 探针登记到的全部 label。
+        /// 全部三层分母的**指纹**：① 的 DecisionReasons + ②③ 探针登记到的全部 label。
         ///
         /// 为什么要它：②③ 的 label 形如 `XxxLogic.Update#3`，序号是**按 IL 顺序**给的 ——
         /// 生产源码里在某个 `return` 前面插几行，后面所有 `#N` 就整体漂移。

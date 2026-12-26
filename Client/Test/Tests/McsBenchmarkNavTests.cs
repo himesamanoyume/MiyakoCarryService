@@ -14,11 +14,23 @@ namespace MiyakoCarryService.Client.Test.Tests
     internal sealed class McsBenchmarkVaultClearanceTest : McsBenchmarkTestBase
     {
         public override string Id => "Nav.VaultClearance";
-        public override string Title => "薄墙与窗口净空";
-        public override string Description => "在远离战局的位置用临时碰撞体验证实体墙、矮窗台和低窗沿。";
+        public override string Title => "绕行、纠偏与窗口净空";
+        public override string Description => "检查绕行回头路和纠偏半径，用临时碰撞体验证地面支撑、实体墙、矮窗台与低窗沿。";
 
         public override IEnumerator Execute(McsBenchmarkContext context)
         {
+            var blocked = Vector3.zero;
+            var left = Vector3.left * 2f;
+            var right = Vector3.right * 2f;
+            context.Check("nav.detourReturn", "绕行后半程穿过原卡点时拒绝路线",
+                NavBridge.ReturnsToBlockedPoint(blocked, [left, left, right]));
+            context.Check("nav.detourClear", "绕开卡点的折线路线保留",
+                !NavBridge.ReturnsToBlockedPoint(blocked, [left, left + Vector3.forward * 2f, right + Vector3.forward * 2f]));
+            context.Check("nav.rescueRadius", "纠偏半径从 5 米起步，每次增加 0.5 米，最多 15 米",
+                !RescueWatch.IsWithinRescueDistance(blocked, Vector3.right * 5.5f, 0)
+                && RescueWatch.IsWithinRescueDistance(blocked, Vector3.right * 5.5f, 1)
+                && RescueWatch.IsWithinRescueDistance(blocked, Vector3.right * 15f, 20)
+                && !RescueWatch.IsWithinRescueDistance(blocked, Vector3.right * 15.1f, 100));
             var probe = new GameObject("McsVaultClearanceProbe");
             try
             {
@@ -28,12 +40,24 @@ namespace MiyakoCarryService.Client.Test.Tests
                 probe.layer = layer;
                 var origin = new Vector3(0f, 2000f, 0f);
                 probe.transform.position = origin;
+                var floor = probe.AddComponent<BoxCollider>();
+                floor.center = Vector3.down * 0.1f;
+                floor.size = new Vector3(4f, 0.2f, 4f);
+                bool CanWalk() => NavGapDetector.CanWalkToPoint(origin - Vector3.forward, origin + Vector3.forward);
+                Physics.SyncTransforms();
+                context.Check("nav.detourFloor", "有平地支撑时允许侧移", CanWalk());
+                floor.enabled = false;
+                Physics.SyncTransforms();
+                context.Check("nav.detourGap", "缺少地面支撑时拒绝侧移", !CanWalk());
+                floor.enabled = true;
                 var wall = probe.AddComponent<BoxCollider>();
                 wall.center = Vector3.up * 1.5f;
                 wall.size = new Vector3(3f, 3f, 0.1f);
                 Physics.SyncTransforms();
                 bool Open() => NavGapDetector.CanCrossFace(origin, Vector3.forward, origin.y, 1.1f);
                 context.Check("nav.thinWall", "厚 10cm、高 3m 的实墙不能翻越", !Open());
+                context.Check("nav.detourWall", "侧移路径上的薄墙会阻挡移动", !CanWalk());
+                floor.enabled = false;
                 wall.center = Vector3.up * 0.45f;
                 wall.size = new Vector3(3f, 0.9f, 0.1f);
                 Physics.SyncTransforms();
