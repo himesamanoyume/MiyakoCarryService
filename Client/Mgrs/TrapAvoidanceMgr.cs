@@ -171,7 +171,9 @@ namespace MiyakoCarryService.Client.Mgrs
         internal bool ClearDetour(BotOwner owner, Vector3[] path, string allowedExit = null)
         {
             if (path == null || path.Length < 2) return false;
-            allowedExit ??= owner?.GetMcsBotPlayerData()?.EscortExit;
+            var state = owner?.GetMcsBotPlayerData();
+            if (allowedExit == null && state?.EscortStop != null && state.EscortZone?.Crosses(path) == true) return false;
+            allowedExit ??= state?.EscortStop == null ? state?.EscortExit : string.Empty;
             for (var i = 1; i < path.Length; i++)
             {
                 var from = path[i - 1] + Vector3.up * 0.85f;

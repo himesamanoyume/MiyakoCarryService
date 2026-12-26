@@ -29,6 +29,9 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && !Mgrs.TrapAvoidanceMgr.FlareExit("Woods", "Sniper_exit"));
             context.Check("nav.map", "实际地图与本轮设置一致", GameLoop.Instance.MyPlayer?.Location == map, map);
             var upper = new Vector3(115f, 33f, 270f);
+            context.Check("nav.waitRange", "区内剩余 17.23 米时分布五个区外候选，超出路程上限拒绝",
+                Mathf.Abs(Datas.TriggerData.ReviewDistance(17.23f, 0) - 20.23f) < 0.001f
+                && Datas.TriggerData.ReviewDistance(17.23f, 4) == 24f && Datas.TriggerData.ReviewDistance(21.1f, 0) < 0f);
             var gateStart = new Vector3(70.34f, 0.23f, -70.09f);
             var transitStart = new Vector3(18.65f, 8.58f, 37.21f);
             context.Check("nav.officeApproach", "工厂远端和高层均可规划窗外接近，起翻仍需近侧同层",
@@ -180,6 +183,18 @@ namespace MiyakoCarryService.Client.Test.Tests
                 var origin = new Vector3(0f, 2000f, 0f);
                 probe.transform.position = origin;
                 var floor = probe.AddComponent<BoxCollider>();
+                var volume = probe.AddComponent<BoxCollider>();
+                volume.isTrigger = true;
+                volume.center = Vector3.up;
+                volume.size = new Vector3(2f, 3f, 4f);
+                probe.transform.rotation = Quaternion.Euler(0f, 45f, 0f);
+                Physics.SyncTransforms();
+                var axis = probe.transform.right;
+                context.Check("nav.rotatedEntry", "旋转触发区按首次穿越计量，离开再进入仍保留后续路程",
+                    Datas.TriggerData.FirstEntry(volume, [origin - axis * 4f, origin + axis * 3f, origin], out var remaining)
+                    && Mathf.Abs(remaining - 7f) < 0.01f && Mgrs.TrapAvoidanceMgr.Contains(volume, Datas.TriggerData.Probe(volume, 0)));
+                volume.enabled = false;
+                probe.transform.rotation = Quaternion.identity;
                 floor.center = Vector3.down * 0.1f;
                 floor.size = new Vector3(4f, 0.2f, 4f);
                 bool CanWalk() => NavGapDetector.CanWalkToPoint(origin - Vector3.forward, origin + Vector3.forward);

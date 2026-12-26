@@ -727,12 +727,49 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     McsBotPlayerData.NextClearanceCheck = Time.time + 1f;
                     if (TrapAvoidanceMgr.Current?.HasClearance(BotOwner) == true || TrapAvoidanceMgr.Blocked(stop, stop, BotOwner))
                     {
+                        if (McsBotPlayerData.EscortZone is ExfilData exit && !exit.Inside(targetPos.Value))
+                        {
+                            if (exit.TryFloor(BotOwner, null, out var floor)) McsBotPlayerData.TargetPos = floor;
+                            else
+                            {
+                                McsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
+                                McsBotPlayerData.TargetPos = null;
+                                BotOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.Negative });
+                            }
+                        }
                         McsBotPlayerData.ClearanceStop = null;
                         McsBotPlayerData.MoveResetRequested = true;
                         return true;
                     }
                 }
                 if (NavBridge.Arrived(BotOwner.Position, stop, 0.65f))
+                {
+                    BotOwner.StopMove();
+                    RefreshStuckTimer();
+                    return CanShootNow();
+                }
+                if (BotOwner.GoToSomePointData.IsCome() || BotOwner.Mover._lastTimePosChanged + 6f < Time.time)
+                {
+                    _nextUpdatePosTime = 0f;
+                    return true;
+                }
+                return false;
+            }
+            if (McsBotPlayerData.EscortStop is Vector3 wait && McsBotPlayerData.EscortZone is { } zone)
+            {
+                if (Time.time >= McsBotPlayerData.NextEscortReview)
+                {
+                    McsBotPlayerData.NextEscortReview = Time.time + 1f;
+                    if (!zone.Outside(wait, 2f) || TrapAvoidanceMgr.Blocked(wait, wait, BotOwner)
+                        || NavBridge.Arrived(BotOwner.Position, wait, 0.6f) && !TriggerData.ClearLeg(BotOwner, wait, targetPos.Value, McsBotPlayerData.EscortExit ?? string.Empty, 25f)
+                        || zone.ReadyToFollow(McsBotPlayerData) && TriggerData.ClearLeg(BotOwner, BotOwner.Position, targetPos.Value, McsBotPlayerData.EscortExit ?? string.Empty, 25f))
+                    {
+                        McsBotPlayerData.EscortStop = null;
+                        McsBotPlayerData.MoveResetRequested = true;
+                        return true;
+                    }
+                }
+                if (NavBridge.Arrived(BotOwner.Position, wait, 0.6f))
                 {
                     BotOwner.StopMove();
                     RefreshStuckTimer();
@@ -784,6 +821,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return true;
             }
             if (NavBridge.Arrived(BotOwner.Position, targetPos.Value, McsBotPlayerData.BoardingTrain ? 0.5f : 2f)
+                && (McsBotPlayerData.EscortZone == null || McsBotPlayerData.EscortZone.Inside(BotOwner.Position))
                 && (!McsBotPlayerData.BoardingTrain || ExfilData.FloorInBox(McsBotPlayerData.TrainExit.GetComponent<BoxCollider>(), BotOwner.Position, out _)))
             {
                 McsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
@@ -1922,6 +1960,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             var groundPos = BotOwner.Position;
+            McsBotPlayerData.ClearanceStop = null;
             if (TrapAvoidanceMgr.FlareExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
                 && TrapAvoidanceMgr.Current?.HasClearance(BotOwner) != true)
             {
@@ -1931,12 +1970,58 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 McsBotPlayerData.ClearanceStop = stop;
                 escortPos = stop;
             }
+            else if (McsBotPlayerData.EscortZone is ExfilData or TransitData && McsBotPlayerData.EscortStop is Vector3 reserved
+                && McsBotPlayerData.EscortZone.Outside(reserved, 2f) && !TrapAvoidanceMgr.Blocked(reserved, reserved, BotOwner))
+            {
+                escortPos = reserved;
+            }
+            else McsBotPlayerData.EscortStop = null;
             if (!CanGetPathToRun(groundPos, escortPos.Value, McsBotPlayerData, out Vector3[] corners))
             {
+                McsBotPlayerData.EscortStop = null;
                 nextUpdateTime = 0.25f;
                 return;
             }
 
+            if (McsBotPlayerData.ClearanceStop == null && !NavBridge.IsCrossing && McsBotPlayerData.EscortZone is ExfilData or TransitData)
+            {
+                var zone = McsBotPlayerData.EscortZone;
+                if (McsBotPlayerData.EscortStop == null && !zone.Inside(groundPos) && zone.Inside(corners[^1]) && !zone.ReadyToFollow(McsBotPlayerData))
+                {
+                    if (!zone.TryWaitPoint(McsBotPlayerData, corners, out var wait))
+                    {
+                        if (!zone.Outside(groundPos, 2f) || TrapAvoidanceMgr.Blocked(groundPos, groundPos, BotOwner)
+                            || !TriggerData.ClearLeg(BotOwner, groundPos, corners[^1], McsBotPlayerData.EscortExit, 25f))
+                        {
+                            BotOwner.StopMove();
+                            McsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
+                            McsBotPlayerData.TargetPos = _currentMoveTarget = null;
+                            BotOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.Negative });
+                            nextUpdateTime = 0.5f;
+                            return;
+                        }
+                        wait = groundPos;
+                        McsBotPlayerData.NextEscortReview = Time.time + 2f;
+                    }
+                    McsBotPlayerData.EscortStop = wait;
+                    if (NavBridge.Arrived(groundPos, wait, 0.35f)) corners = [groundPos];
+                    else if (!NavBridge.TryLeg(groundPos, wait, out corners))
+                    {
+                        McsBotPlayerData.EscortStop = _currentMoveTarget = null;
+                        nextUpdateTime = 0.5f;
+                        return;
+                    }
+                    _lastCalcCorners = corners;
+                }
+                if (McsBotPlayerData.EscortStop.HasValue && zone.Crosses(corners))
+                {
+                    BotOwner.StopMove();
+                    McsBotPlayerData.EscortStop = _currentMoveTarget = null;
+                    _lastCalcCorners = null;
+                    nextUpdateTime = 0.5f;
+                    return;
+                }
+            }
             var newMoveTarget = GetPointAlongPathAtDistance(corners, 15f);
             _currentMoveTarget = newMoveTarget;
             nextUpdateTime = 0.2f;
@@ -2269,7 +2354,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             if (!McsBotPlayerData.IsTaskRunning && BotOwner.GoToSomePointData.IsCome() && McsBotPlayerData.TargetPos.HasValue
-                && BotOwner.Position.McsSqrDistance(McsBotPlayerData.TargetPos.Value) > 9f)
+                && (BotOwner.Position.McsSqrDistance(McsBotPlayerData.TargetPos.Value) > 9f || McsBotPlayerData.QuestZone?.Inside(BotOwner.Position) == false))
             {
                 _nextUpdatePosTime = 0f;
                 return true;

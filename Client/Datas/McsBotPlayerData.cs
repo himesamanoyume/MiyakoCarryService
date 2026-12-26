@@ -51,6 +51,10 @@ namespace MiyakoCarryService.Client.Datas
         }
 
         internal string EscortExit;
+        internal TriggerData EscortZone;
+        internal Vector3? EscortStop;
+        internal float NextEscortReview;
+        internal TriggerData QuestZone;
         internal Vector3? ClearanceStop;
         internal float NextClearanceCheck;
         internal ExfiltrationPoint TrainExit;
@@ -381,6 +385,9 @@ namespace MiyakoCarryService.Client.Datas
             DoorAttempts = 0;
             DoorDeadline = 0f;
             EscortExit = null;
+            EscortZone = QuestZone = null;
+            EscortStop = null;
+            NextEscortReview = 0f;
             ClearanceStop = null;
             NextClearanceCheck = 0f;
             IntentVersion++;
@@ -460,6 +467,7 @@ namespace MiyakoCarryService.Client.Datas
         {
             foreach (var intent in intents)
             {
+                if (intent == Intents.ShouldQuestProxyAction) QuestZone = null;
                 if (intent == Intents.ShouldInteractionProxyAction)
                 {
                     ProxyDoor?.Release(BotOwner);
@@ -468,6 +476,8 @@ namespace MiyakoCarryService.Client.Datas
                 if (intent == Intents.ShouldEscort)
                 {
                     EscortExit = null;
+                    EscortZone = null;
+                    EscortStop = null;
                     ClearanceStop = null;
                     TrainExit = null;
                     BoardingTrain = false;

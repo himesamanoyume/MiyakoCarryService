@@ -10,7 +10,7 @@ namespace MiyakoCarryService.Client.Datas
     public class TransitData : TriggerData
     {
         private WeakReference<TransitPoint> _transitRef;
-        public TransitPoint TransitPoint => _transitRef.TryGetTarget(out var transit) ? transit : null;
+        public TransitPoint TransitPoint => _transitRef != null && _transitRef.TryGetTarget(out var transit) ? transit : null;
 
         public TransitData(TransitPoint transitPoint) : base()
         {

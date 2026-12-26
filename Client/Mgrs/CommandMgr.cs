@@ -347,7 +347,13 @@ namespace MiyakoCarryService.Client.Mgrs
                     resolver: () => new McsCommandContext 
                     { 
                         Position = worldData.GetPos(),
-                        TargetId = (worldData as ExfilData)?.ExfiltrationPoint?.Settings.Name,
+                        TargetId = worldData switch
+                        {
+                            ExfilData exit => exit.ExfiltrationPoint.Settings.Name,
+                            TransitData transit => transit.TransitPoint.parameters.name,
+                            QuestData quest => quest.Id(),
+                            _ => null
+                        },
                         ShouldCheckExclude = isTeam 
                     }, shouldCheckExclude: isTeam);
             }
@@ -624,6 +630,20 @@ namespace MiyakoCarryService.Client.Mgrs
                 mcsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldQuestProxyAction);
                 mcsBotPlayerData.MoveResetRequested = true;
                 mcsBotPlayerData.ProxyTargetId = ctx.TargetId;
+                var quest = MgrAccessor.Get<QuestDataMgr>().FindQuestData(ctx.TargetId);
+                if (quest != null && quest.TryFloor(botOwner, ctx.Position, out var floor))
+                {
+                    mcsBotPlayerData.QuestZone = quest;
+                    ctx.Position = floor;
+                }
+                else if (quest != null || !ctx.Position.HasValue || ctx.Position.Value == Vector3.zero)
+                {
+                    mcsBotPlayerData.RemoveIntent(Intents.ShouldQuestProxyAction);
+                    mcsBotPlayerData.ProxyTargetId = null;
+                    mcsBotPlayerData.TargetPos = null;
+                    botOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.Negative });
+                    return;
+                }
                 mcsBotPlayerData.TargetPos = ctx.Position;
                 botOwner.TalkMsg(new McsMsg
                 {
@@ -659,7 +679,36 @@ namespace MiyakoCarryService.Client.Mgrs
             {
                 mcsBotPlayerData.IsLooting = false;
                 mcsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldEscort);
-                mcsBotPlayerData.EscortExit = ctx.TargetId;
+                if (!string.IsNullOrEmpty(ctx.TargetId))
+                {
+                    var exit = Gameloop.GetDatas<ExfilData, ExfilDataMgr>().FirstOrDefault(x => x.ExfiltrationPoint?.Settings.Name == ctx.TargetId);
+                    mcsBotPlayerData.EscortExit = exit?.ExfiltrationPoint.Settings.Name;
+                    if (ctx.TargetId != "EXFIL_Train")
+                    {
+                        TriggerData zone = exit;
+                        zone ??= Gameloop.GetDatas<TransitData, TransitDataMgr>().FirstOrDefault(x => x.TransitPoint?.parameters.name == ctx.TargetId);
+                        zone ??= MgrAccessor.Get<QuestDataMgr>().FindQuestData(ctx.TargetId);
+                        if (zone != null && zone.TryFloor(botOwner, ctx.Position, out var actual))
+                        {
+                            ctx.Position = actual;
+                            mcsBotPlayerData.EscortZone = zone;
+                        }
+                        else if (zone is ExfilData && TrapAvoidanceMgr.FlareExit(mcsBotPlayer.Location, ctx.TargetId)
+                            && TrapAvoidanceMgr.Current?.HasClearance(botOwner) != true)
+                        {
+                            // 保留出口身份，未拿到可用地面时只允许在安全位置等待。
+                            mcsBotPlayerData.EscortZone = zone;
+                            ctx.Position = botOwner.Position;
+                        }
+                        else if (zone is TransitData && ctx.TargetId is "SHO_TRANSIT_43" or "FAC_TRANSIT_14")
+                        {
+                            var trigger = zone.GetColliders().OfType<BoxCollider>().FirstOrDefault(x => x.enabled && x.isTrigger);
+                            ctx.Position = trigger?.bounds.center;
+                            mcsBotPlayerData.EscortZone = zone;
+                        }
+                        else if (zone != null) ctx.Position = null;
+                    }
+                }
                 if (ctx.TargetId == "EXFIL_Train")
                 {
                     foreach (var data in Gameloop.GetDatas<ExfilData, ExfilDataMgr>())
@@ -686,6 +735,12 @@ namespace MiyakoCarryService.Client.Mgrs
                 }
                 mcsBotPlayerData.MoveResetRequested = true;
                 mcsBotPlayerData.TargetPos = ctx.Position;
+                if (!ctx.Position.HasValue || ctx.Position.Value == Vector3.zero)
+                {
+                    mcsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
+                    mcsBotPlayerData.TargetPos = null;
+                    botOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.Negative });
+                }
             }
         }
 

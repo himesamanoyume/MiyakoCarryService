@@ -14,7 +14,7 @@ namespace MiyakoCarryService.Client.Datas
     {
         private WeakReference<ExfiltrationPoint> _exfilRef;
         private AIExfiltrationPoint _aiExfiltrationPoint;
-        public ExfiltrationPoint ExfiltrationPoint => _exfilRef.TryGetTarget(out var exfil) ? exfil : null;
+        public ExfiltrationPoint ExfiltrationPoint => _exfilRef != null && _exfilRef.TryGetTarget(out var exfil) ? exfil : null;
 
         public ExfilData(ExfiltrationPoint exfiltrationPoint) : base()
         {
@@ -107,8 +107,10 @@ namespace MiyakoCarryService.Client.Datas
             var aiExfiltrationPoint = FindAiExfiltrationPoint();
             if (aiExfiltrationPoint != null)
             {
-                return aiExfiltrationPoint.Position;
+                if (TryFloor(null, aiExfiltrationPoint.Position, out var floorPoint)) return floorPoint;
             }
+            if (point != null && TrapAvoidanceMgr.FlareExit(map, point.Settings.Name) && point.GetComponent<BoxCollider>() is { } signal)
+                return signal.bounds.center;
             return base.GetPos();
         }
 

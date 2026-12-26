@@ -107,7 +107,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     }
                     return;
                 }
-                if (sqrDistance <= 9f && Math.Abs(offset.y) < 3f)
+                if (sqrDistance <= 9f && Math.Abs(offset.y) < 3f
+                    && (mcsBotPlayerData.QuestZone == null || mcsBotPlayerData.QuestZone.Inside(BotOwner.Position)))
                 {
                     BotOwner.SetTargetMoveSpeed(0f);
                     BotOwner.Steering.LookToPoint(targetPos.Value);
