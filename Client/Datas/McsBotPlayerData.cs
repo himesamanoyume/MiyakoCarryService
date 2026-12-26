@@ -67,6 +67,9 @@ namespace MiyakoCarryService.Client.Datas
         public bool MoveResetRequested = false;
         public string ProxyTargetId = null;
         internal DoorData ProxyDoor;
+        internal SwitchData D2Switch;
+        internal Switch D2Next;
+        internal float D2Deadline, D2Review;
         internal int DoorAttempts;
         internal float DoorDeadline;
         internal bool ClearingGate;
@@ -386,6 +389,9 @@ namespace MiyakoCarryService.Client.Datas
         {
             ProxyDoor?.Release(BotOwner);
             ProxyDoor = null;
+            D2Switch = null;
+            D2Next = null;
+            D2Deadline = D2Review = 0f;
             DoorAttempts = 0;
             ClearingGate = false;
             DoorDeadline = 0f;
@@ -476,6 +482,9 @@ namespace MiyakoCarryService.Client.Datas
                 if (intent == Intents.ShouldQuestProxyAction) QuestZone = null;
                 if (intent == Intents.ShouldInteractionProxyAction)
                 {
+                    D2Switch = null;
+                    D2Next = null;
+                    D2Deadline = D2Review = 0f;
                     ClearingGate = false;
                     ProxyDoor?.Release(BotOwner);
                     ProxyDoor = null;
@@ -1129,6 +1138,8 @@ namespace MiyakoCarryService.Client.Datas
         {
             ProxyDoor?.Release(BotOwner);
             ProxyDoor = null;
+            D2Switch = null;
+            D2Next = null;
             IsLooting = false;
             base.Dispose();
             _botOwnerRef = null;

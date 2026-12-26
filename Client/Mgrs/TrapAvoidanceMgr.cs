@@ -109,6 +109,19 @@ namespace MiyakoCarryService.Client.Mgrs
                         _areas.Add(new ObstacleData.Area(Matrix4x4.identity, shape.bounds.center, shape.bounds.size, barbed, sniper));
                 }
             }
+            var zones = Comfort.Common.Singleton<GameWorld>.Instance?.BorderZones;
+            if (zones == null) return;
+            foreach (var zone in zones)
+            {
+                if (zone is not SniperFiringZone sniper || sniper == null || !sniper.gameObject.activeInHierarchy
+                    || sniper._playersWithImmuneToFire?.flareTypeForImmune != FlareEventType.ExitActivate
+                    || sniper.Collider is not { enabled: true } box || !box.gameObject.activeInHierarchy) continue;
+                var center = box.transform.TransformPoint(box.center);
+                var recorded = false;
+                foreach (var area in _areas)
+                    if (area.Sniper == sniper && area.Center == center) { recorded = true; break; }
+                if (!recorded) _areas.Add(new ObstacleData.Area(box.transform.localToWorldMatrix, center, box.size, false, sniper));
+            }
         }
 
         internal static bool Blocked(Vector3 from, Vector3 to, BotOwner owner = null) => Current != null && Current.Hit(owner, from, to, out _, out _);
@@ -116,8 +129,12 @@ namespace MiyakoCarryService.Client.Mgrs
         internal static bool Cleared(SniperFiringZone zone, BotOwner owner)
         {
             var player = owner?.GetPlayer;
-            return zone != null && player != null && !owner.IsDead && owner.IsMcsBotPlayer
-                && (zone.IsSniperImmuneBot(player) || zone.IsInBtr(player) || !zone.IsPlayerCanBeDamaged(player));
+            if (zone == null || player == null || owner.IsDead || !owner.IsMcsBotPlayer) return false;
+            var collector = zone._playersWithImmuneToFire;
+            if (collector?.flareTypeForImmune == FlareEventType.ExitActivate)
+                return zone.Collider != null && zone.Collider.enabled && zone.Collider.gameObject.activeInHierarchy
+                    && collector.IsPlayerImmuneForFire(player.ProfileId);
+            return zone.IsSniperImmuneBot(player) || zone.IsInBtr(player) || !zone.IsPlayerCanBeDamaged(player);
         }
 
         internal static bool FlareExit(string map, string name) => (map, name) is
@@ -126,14 +143,15 @@ namespace MiyakoCarryService.Client.Mgrs
 
         internal bool HasClearance(BotOwner owner)
         {
+            var zones = Comfort.Common.Singleton<GameWorld>.Instance?.BorderZones;
+            if (zones == null) return false;
             var found = false;
-            foreach (var area in _areas)
+            foreach (var zone in zones)
             {
-                var sniper = area.Sniper;
-                if (sniper == null || sniper._playersWithImmuneToFire == null
-                    || sniper._playersWithImmuneToFire.flareTypeForImmune != FlareEventType.ExitActivate) continue;
-                found = true;
+                if (zone is not SniperFiringZone sniper || sniper == null || !sniper.gameObject.activeInHierarchy
+                    || sniper._playersWithImmuneToFire?.flareTypeForImmune != FlareEventType.ExitActivate) continue;
                 if (!Cleared(sniper, owner)) return false;
+                found = true;
             }
             return found;
         }

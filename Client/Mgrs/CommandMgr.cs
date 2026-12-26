@@ -441,6 +441,17 @@ namespace MiyakoCarryService.Client.Mgrs
             var myPlayerPos = Singleton<GameWorld>.Instance.MainPlayer.Position;
             foreach (var switchData in Gameloop.GetDatas<SwitchData, SwitchDataMgr>())
             {
+                if (!isTeam && switchData.Id() == SwitchData.D2Lever && Singleton<GameWorld>.Instance.MainPlayer.Location == "RezervBase")
+                {
+                    menu.RegisterCommand($"{switchData.GetActionName()} → {Locales.D2GATESWITCH.McsLocalized()}",
+                        switchData.GetActionTargetName(myPlayerPos), ECommandType.InteractionProxyAction.ToString(), mcsBotPlayers,
+                        disabled: () => !switchData.D2Ready("RezervBase", true, out _),
+                        resolver: () => new McsCommandContext
+                        {
+                            TargetId = SwitchData.D2Lever,
+                            Extensions = { [SwitchData.D2Command] = new McsValue { Type = EMcsValueType.Bool, BoolValue = true } }
+                        });
+                }
                 menu.RegisterCommand(
                     switchData.GetActionName(),
                     switchData.GetActionTargetName(myPlayerPos),
@@ -688,12 +699,13 @@ namespace MiyakoCarryService.Client.Mgrs
                         TriggerData zone = exit;
                         zone ??= Gameloop.GetDatas<TransitData, TransitDataMgr>().FirstOrDefault(x => x.TransitPoint?.parameters.name == ctx.TargetId);
                         zone ??= MgrAccessor.Get<QuestDataMgr>().FindQuestData(ctx.TargetId);
-                        if (mcsBotPlayer.Location == "bigmap" && ctx.TargetId == "CUS_TRANSIT_42")
+                        if (zone == null || zone.IsDisabled()) ctx.Position = null;
+                        else if (mcsBotPlayer.Location == "bigmap" && ctx.TargetId == "CUS_TRANSIT_42")
                         {
                             ctx.Position = zone is TransitData bus && bus.TryBusFloor(botOwner, out var landing) ? landing : null;
                             mcsBotPlayerData.EscortZone = zone;
                         }
-                        else if (zone != null && zone.TryFloor(botOwner, ctx.Position, out var actual))
+                        else if (zone.TryFloor(botOwner, ctx.Position, out var actual))
                         {
                             ctx.Position = actual;
                             mcsBotPlayerData.EscortZone = zone;
@@ -711,7 +723,7 @@ namespace MiyakoCarryService.Client.Mgrs
                             ctx.Position = trigger?.bounds.center;
                             mcsBotPlayerData.EscortZone = zone;
                         }
-                        else if (zone != null) ctx.Position = null;
+                        else ctx.Position = null;
                     }
                 }
                 if (ctx.TargetId == "EXFIL_Train")
@@ -1075,8 +1087,15 @@ namespace MiyakoCarryService.Client.Mgrs
                 mcsBotPlayerData.MoveResetRequested = true;
                 var interactableObjectData = Singleton<GameWorld>.Instance.FindInteractableObjectData(ctx.TargetId);
                 var stance = Vector3.zero;
+                var linked = ctx.Extensions != null && ctx.Extensions.TryGetValue(SwitchData.D2Command, out var option)
+                    && option is { Type: EMcsValueType.Bool, BoolValue: true };
+                var d2 = mcsBotPlayer.Location == "RezervBase" && ctx.TargetId is SwitchData.D2Lever or SwitchData.D2Button;
+                EFT.Interactive.Switch next = null;
                 var power = mcsBotPlayer.Location == "RezervBase" && ctx.TargetId == Bots.Navigation.NavBridge.PowerSwitchId;
                 if (interactableObjectData == null || interactableObjectData is DoorData candidate && !candidate.TryApproach(botOwner, out stance)
+                    || linked && (!d2 || ctx.TargetId != SwitchData.D2Lever || ctx.ShouldCheckExclude)
+                    || d2 && (interactableObjectData is not SwitchData device || !device.D2Ready(mcsBotPlayer.Location, linked, out next)
+                        || !device.D2Stance(out stance) || TrapAvoidanceMgr.Blocked(stance, stance, botOwner))
                     || power && (interactableObjectData is not SwitchData button || !button.PowerStance(mcsBotPlayer.Location, out stance)
                         || TrapAvoidanceMgr.Blocked(stance, stance, botOwner)))
                 {
@@ -1092,6 +1111,12 @@ namespace MiyakoCarryService.Client.Mgrs
                     if (interactableObjectData is DoorData door)
                     {
                         mcsBotPlayerData.ProxyDoor = door;
+                        mcsBotPlayerData.TargetPos = stance;
+                    }
+                    else if (d2)
+                    {
+                        mcsBotPlayerData.D2Switch = (SwitchData)interactableObjectData;
+                        mcsBotPlayerData.D2Next = next;
                         mcsBotPlayerData.TargetPos = stance;
                     }
                     else if (power) mcsBotPlayerData.TargetPos = stance;

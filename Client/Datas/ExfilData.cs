@@ -32,6 +32,15 @@ namespace MiyakoCarryService.Client.Datas
             _ => false
         };
 
+        internal static string MissingExit(int registered, bool matches, float chance) => registered switch
+        {
+            0 => "notRegistered",
+            > 1 => "ambiguous",
+            _ when !matches => "otherEntryPoint",
+            _ when !(chance > 0f) => "disabledChance",
+            _ => "notEligible"
+        };
+
         internal static Vector3? ExitFloor(string map, string name, Vector3 center)
         {
             bool At(Vector3 point) => (point - center).sqrMagnitude <= 0.25f;

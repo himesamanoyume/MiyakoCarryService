@@ -142,7 +142,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 if (CurrentAction?.Type == typeof(GoToLootTargetLogic)) McsBotPlayerData.FinishLoot(false);
                 return true;
             }
-            if (McsBotPlayerData?.IsTaskRunning != true && McsBotPlayerData?.ProxyDoor == null) UpdateFastOpenDoor();
+            if (McsBotPlayerData?.IsTaskRunning != true && McsBotPlayerData?.ProxyDoor == null && McsBotPlayerData?.D2Deadline is not > 0f) UpdateFastOpenDoor();
 
             if (CurrentAction == null)
             {
@@ -2115,11 +2115,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             var startGroundPos = BotOwner.Position;
-            var targetGroundPos = TryProjectToGround(targetPos.Value);
+            var targetGroundPos = McsBotPlayerData.D2Switch != null && McsBotPlayerData.TargetPos == targetPos
+                ? targetPos.Value : TryProjectToGround(targetPos.Value);
 
             if (!CanGetPathToRun(startGroundPos, targetGroundPos, McsBotPlayerData, out Vector3[] corners))
             {
-                nextUpdateTime = 0.25f;
+                nextUpdateTime = McsBotPlayerData.D2Switch != null && _currentMoveRetries > 0
+                    ? NavBridge.EscortRetryDelay(_currentMoveRetries) : 0.25f;
                 return;
             }
 
@@ -2153,7 +2155,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 _currentMoveRetries = 0;
                 return true;
             }
-            if (bus == null && travel && NavBridge.TryPlanStepDown(BotOwner, targetPos, path))
+            var d2Target = mcsBotPlayerData?.D2Switch != null && mcsBotPlayerData.TargetPos == targetPos && !_followingLead;
+            if (bus == null && !d2Target && travel && NavBridge.TryPlanStepDown(BotOwner, targetPos, path))
             {
                 _currentMoveRetries = 0;
                 _lastCalcCorners = null;
@@ -2431,6 +2434,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
             if (!McsBotPlayerData.IsTaskRunning && BotOwner.GoToSomePointData.IsCome() && McsBotPlayerData.TargetPos.HasValue
                 && (BotOwner.Position.McsSqrDistance(McsBotPlayerData.TargetPos.Value) > 9f || McsBotPlayerData.QuestZone?.Inside(BotOwner.Position) == false
+                    || McsBotPlayerData.D2Switch != null && McsBotPlayerData.D2Deadline == 0f
+                        && !NavBridge.Arrived(BotOwner.Position, McsBotPlayerData.TargetPos.Value, 0.6f)
                     || McsBotPlayerData.ProxyTargetId == NavBridge.PowerSwitchId && NavBridge.Arrived(McsBotPlayerData.TargetPos.Value, NavBridge.PowerSwitch, 0.5f)
                         && (!NavBridge.InPowerRoom(BotOwner.Position) || !NavBridge.Arrived(BotOwner.Position, McsBotPlayerData.TargetPos.Value, 0.65f))))
             {

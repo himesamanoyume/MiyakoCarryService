@@ -42,6 +42,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 UpdateDoor(mcsBotPlayerData, proxy);
                 return;
             }
+            if (mcsBotPlayerData.D2Switch is { } d2 && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction)
+                && UpdateD2(mcsBotPlayerData, d2)) return;
             var leadPlayer = mcsBotPlayerData.LeadPlayer;
             var botToLeaderSqrDistance = BotOwner.Position.McsSqrDistance(leadPlayer.Position);
             BotOwner.Steering.LookToMovingDirection();
@@ -68,7 +70,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 _baseLogic.UpdateNodeByMain(data);
             }
 
-            if (mcsBotPlayerData.IsTaskRunning)
+            if (mcsBotPlayerData.IsTaskRunning || mcsBotPlayerData.D2Switch != null)
             {
                 return;
             }
@@ -137,6 +139,94 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     BotOwner.Mover.Sprint(false);
                 }
             }
+        }
+
+        private bool UpdateD2(McsBotPlayerData state, SwitchData data)
+        {
+            var device = data.Switch;
+            var now = Time.time;
+            var player = state.Player;
+            var map = player.Location;
+            var at = BotOwner.Position;
+            if (device == null || device.Id != state.ProxyTargetId || !device.isActiveAndEnabled || !state.TargetPos.HasValue
+                || map != "RezervBase" || state.D2Deadline > 0f && now >= state.D2Deadline)
+            {
+                FinishDoor(state, false);
+                return true;
+            }
+            if (state.D2Deadline > 0f)
+            {
+                BotOwner.StopMove();
+                if (now < state.D2Review || player.MovementContext.CanInteract != null || device.DoorState != EDoorState.Open) return true;
+                state.D2Review = now + 0.5f;
+                if (state.D2Next != null)
+                {
+                    if (!SwitchData.LinkedD2(map, device, out var next) || next != state.D2Next)
+                    {
+                        FinishDoor(state, false);
+                        return true;
+                    }
+                    var button = next.GetData();
+                    if (button == null || !button.D2Ready(map, false, out _) || !button.D2Stance(out var stance)
+                        || TrapAvoidanceMgr.Blocked(stance, stance, BotOwner)) return true;
+                    state.DoorAttempts = 0;
+                    BotOwner.Mover._lastTimePosChanged = now;
+                    state.D2Switch = button;
+                    state.ProxyTargetId = next.Id;
+                    state.TargetPos = stance;
+                    state.D2Next = null;
+                    state.D2Review = state.D2Deadline = 0f;
+                    state.MoveResetRequested = true;
+                    return true;
+                }
+                if (device.Id == SwitchData.D2Button)
+                {
+                    state.D2Review = now + 1.5f;
+                    if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, 0.8f)
+                        || !SwitchData.LinkedD2(map, device.PreviousSwitch, out var current) || current != device
+                        || device.ExfiltrationPoint.Status != EExfiltrationStatus.RegularMode
+                        || !device.ExfiltrationPoint.GetData().TryFloor(BotOwner, null, out var floor)
+                        || !TriggerData.ClearLeg(BotOwner, at, floor, SwitchData.D2Exit, 25f)) return true;
+                }
+                FinishDoor(state, true);
+                return true;
+            }
+            if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, 0.6f))
+            {
+                if (BotOwner.Mover._lastTimePosChanged + 8f >= now) return false;
+                state.MoveResetRequested = true;
+                BotOwner.Mover._lastTimePosChanged = now;
+                if (++state.DoorAttempts >= 3) FinishDoor(state, false);
+                return true;
+            }
+            BotOwner.StopMove();
+            var handle = device.GetViewDirection(at);
+            BotOwner.Steering.LookToPoint(handle);
+            if (!data.D2Ready(map, state.D2Next != null, out var linked) || linked != state.D2Next
+                || !data.D2Stance(out var actual) || !Navigation.NavBridge.Arrived(at, actual, 0.6f)
+                || !player.MovementContext.IsGrounded || player.ExfiltrationPoint != null || !NavGapDetector.CanStand(at)
+                || TrapAvoidanceMgr.Blocked(at, at, BotOwner) || (handle - at).sqrMagnitude > 6.25f
+                || Physics.Linecast(at + Vector3.up, handle, out var wall, LayersMaskController.PlayerStaticCollisionsMask,
+                    QueryTriggerInteraction.Ignore) && wall.collider.GetComponentInParent<Switch>() != device)
+            {
+                FinishDoor(state, false);
+                return true;
+            }
+            if (player.MovementContext.CanInteract != null || Vector3.Angle(Vector3.ProjectOnPlane(handle - at, Vector3.up), player.MovementContext.PlayerRealForward) > 35f)
+            {
+                if (state.D2Review == 0f) state.D2Review = now + 5f;
+                if (now >= state.D2Review) FinishDoor(state, false);
+                return true;
+            }
+            state.D2Deadline = now + (device.Id == SwitchData.D2Button ? 75f : linked != null ? 45f : 10f);
+            state.D2Review = now + 0.25f;
+            try { player.ExecuteInteraction(device, new InteractionResult(EInteractionType.Open)); }
+            catch (Exception e)
+            {
+                McsLogger.LogError(e);
+                FinishDoor(state, false);
+            }
+            return true;
         }
 
         private void UpdateDoor(McsBotPlayerData state, DoorData data)

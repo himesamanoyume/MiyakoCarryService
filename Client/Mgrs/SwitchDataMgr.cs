@@ -31,7 +31,8 @@ namespace MiyakoCarryService.Client.Mgrs
             }
             foreach (var @switch in switches)
             {
-                if (!@switch.Operatable || !@switch.HasAuthority)
+                if (!@switch.HasAuthority || !@switch.Operatable && !(@switch.Id == SwitchData.D2Button
+                    && SwitchData.LinkedD2(Singleton<GameWorld>.Instance.MainPlayer?.Location, @switch.PreviousSwitch, out var button) && button == @switch))
                 {
                     continue;
                 }

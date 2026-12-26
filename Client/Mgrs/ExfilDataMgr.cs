@@ -1,6 +1,10 @@
 
 using Comfort.Common;
 using EFT;
+using EFT.Interactive;
+using MiyakoCarryService.Client.Datas;
+using MiyakoCarryService.Client.Utils;
+using System.Linq;
 using MiyakoCarryService.Client.Extensions;
 
 namespace MiyakoCarryService.Client.Mgrs
@@ -12,6 +16,26 @@ namespace MiyakoCarryService.Client.Mgrs
             base.OnRaidStarted();
             LoadData(LoadExfiltrationPoints);
         }
+
+#if DEBUG
+        private static void ReviewExits(Player player, ExfiltrationPoint[] offered, ExfiltrationPoint[] registered)
+        {
+            if (registered == null || !TarkovApplication.Exist(out var app) || app.CurrentRaidSettings?.SelectedLocation is not { } map
+                || map.Id != player.Location || map.exits == null) return;
+            var entry = player.Profile.Info.EntryPoint?.ToLowerInvariant();
+            foreach (var row in map.exits)
+            {
+                if (row == null || string.IsNullOrEmpty(row.Name)) continue;
+                var selected = offered?.FirstOrDefault(x => x != null && x.Settings?.Name == row.Name);
+                if (selected != null && selected.Status != EExfiltrationStatus.NotPresent) continue;
+                var live = registered.Where(x => x != null && x.Settings?.Name == row.Name).ToArray();
+                var point = live.Length == 1 ? live[0] : null;
+                var matches = !string.IsNullOrEmpty(entry) && point?.EligibleEntryPoints?.Contains(entry) == true;
+                var reason = selected != null ? "NotPresent" : ExfilData.MissingExit(live.Length, matches, point?.Settings.Chance ?? 0f);
+                McsLogger.LogDebug($"[Nav] exit={row.Name} entry={entry} registered={live.Length} chance={point?.Settings.Chance} reason={reason}");
+            }
+        }
+#endif
 
         private void LoadExfiltrationPoints()
         {
@@ -25,7 +49,12 @@ namespace MiyakoCarryService.Client.Mgrs
                 var exfiltrationController = Singleton<GameWorld>.Instance.ExfiltrationController;
                 if (player.Profile.Side != EPlayerSide.Savage)
                 {
-                    exfiltrationController.EligiblePoints(player.Profile).ExecuteForEach((exfiltrationPoint) =>
+                    var offered = exfiltrationController.EligiblePoints(player.Profile);
+#if DEBUG
+                    try { ReviewExits(player, offered, exfiltrationController.ExfiltrationPoints); }
+                    catch (System.Exception e) { McsLogger.LogDebug($"[Nav] exit review: {e.Message}"); }
+#endif
+                    offered?.ExecuteForEach((exfiltrationPoint) =>
                     {
                         var data = exfiltrationPoint.GetData();
                         if (data != null)
