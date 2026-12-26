@@ -407,6 +407,65 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             await Task.Delay(TimeSpan.FromMilliseconds(time * 1000f), token);
         }
 
+        protected struct SuppressFireData
+        {
+            public float BurstStartTime;
+            public float BurstEndTime;
+            public float PeekEndTime;
+            public float MinShootSqrDistance;
+            public float NextLineCheckTime;
+            public bool IsLineFree;
+            public Vector3 ShootPoint;
+            public Vector3 WeaponPosition;
+        }
+
+        protected void UpdateSuppressFire(EnemyInfo goalEnemy, ref SuppressFireData data, bool inCover)
+        {
+            var time = Time.time;
+            if (goalEnemy?.Person?.HealthController?.IsAlive != true || !goalEnemy.HaveSeenPersonal
+                || goalEnemy.PersonalLastSeenTime <= 0f || time - goalEnemy.PersonalLastSeenTime >= 15f
+                || goalEnemy.PersonalLastPos == Vector3.zero || BotOwner.WeaponManager.Reload.Reloading
+                || !BotOwner.WeaponManager.HaveBullets || BotOwner.WeaponManager.IsMelee || goalEnemy.IgnoreUntilAggression
+                || BotOwner.WeaponManager.UnderbarrelLauncherController.IsActive)
+            {
+                BotOwner.ShootData.EndShoot();
+                return;
+            }
+
+            if (time >= data.PeekEndTime)
+            {
+                var minDistance = UnityEngine.Random.Range(5f, 7f);
+                data.MinShootSqrDistance = minDistance * minDistance;
+                data.BurstStartTime = time + UnityEngine.Random.Range(0.15f, 0.35f);
+                data.BurstEndTime = data.BurstStartTime + UnityEngine.Random.Range(0.35f, 0.75f);
+                data.PeekEndTime = data.BurstEndTime + UnityEngine.Random.Range(0.25f, 0.8f);
+                data.NextLineCheckTime = 0f;
+            }
+
+            var origin = BotOwner.WeaponRoot.position;
+            if (time >= data.NextLineCheckTime || origin.McsSqrDistance(data.WeaponPosition) > 0.1f * 0.1f)
+            {
+                data.WeaponPosition = origin;
+                data.ShootPoint = goalEnemy.PersonalLastPos + Vector3.up * 1.5f + UnityEngine.Random.insideUnitSphere * 0.4f;
+                var direction = data.ShootPoint - origin;
+                data.IsLineFree = direction.sqrMagnitude >= data.MinShootSqrDistance
+                    && !Physics.Linecast(origin + direction.normalized * 0.1f, data.ShootPoint,
+                        LayersMaskController.HighPolyWithTerrainMask, QueryTriggerInteraction.Ignore);
+                data.NextLineCheckTime = time + (data.IsLineFree && inCover ? 2.5f : 0.2f);
+            }
+
+            if (!data.IsLineFree || time < data.BurstStartTime || time > data.BurstEndTime)
+            {
+                BotOwner.ShootData.EndShoot();
+                BotOwner.Steering.LookToPoint(data.ShootPoint);
+                return;
+            }
+            if (!AimAndShootAtPoint(data.ShootPoint, false))
+            {
+                BotOwner.ShootData.EndShoot();
+            }
+        }
+
         protected bool AimAndShootAtPoint(Vector3 targetPos, bool requireClearShot = true)
         {
             var goalEnemy = BotOwner.Memory.GoalEnemy;
@@ -415,7 +474,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return false;
             }
 
-            if (requireClearShot && !goalEnemy.CanShoot)
+            if (requireClearShot && (!goalEnemy.IsVisible || !goalEnemy.CanShoot))
             {
                 return false;
             }
@@ -435,7 +494,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             }
 
             var weaponRootPos = BotOwner.GetPlayer.PlayerBones.WeaponRoot.position;
-            if (BotOwner.ShootData.CheckFriendlyFire(weaponRootPos, currentAiming.RealTargetPoint))
+            if (BotOwner.ShootData.CheckFriendlyFire(weaponRootPos, currentAiming.RealTargetPoint)
+                || (!requireClearShot && Physics.Linecast(weaponRootPos, currentAiming.RealTargetPoint,
+                    LayersMaskController.HighPolyWithTerrainMask, QueryTriggerInteraction.Ignore)))
             {
                 BotOwner.ShootData.EndShoot();
                 return false;

@@ -242,7 +242,7 @@ namespace MiyakoCarryService.Client.Misc
                 var data = botOwner.GetMcsBotPlayerData();
                 if (current != enemyInfo && current is { IsVisible: true, CanShoot: true }
                     && current.Person?.HealthController?.IsAlive == true
-                    && (data?.LastHitShooter == current.Person && Time.time - data.LastHitTime <= 2f
+                    && (data?.LastHitShooter?.ProfileId == current.Person.ProfileId && Time.time - data.LastHitTime <= 2f
                         || !enemyInfo.IsVisible || !enemyInfo.CanShoot))
                 {
                     continue;

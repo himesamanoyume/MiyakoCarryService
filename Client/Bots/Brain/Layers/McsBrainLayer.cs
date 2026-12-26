@@ -333,14 +333,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         return new Action(typeof(HoldPositionLogic), "Mcs:FightNoEnemy");
                     }
 
-                    if (!goalEnemy.IsVisible && !goalEnemy.HaveSeen && IsShotByEnemyRecently(goalEnemy, time))
+                    if (!goalEnemy.IsVisible && !goalEnemy.HaveSeenPersonal && IsShotByEnemyRecently(goalEnemy, time))
                     {
                         // Turn toward the impact source without chasing an unseen player's live position.
                         return new Action(typeof(HoldPositionLogic), "Mcs:ReactToHit");
                     }
                     ReportFirstContact(goalEnemy, time);
 
-                    var haveBullets = BotOwner?.WeaponManager?.HaveBullets;
+                    var haveBullets = BotOwner.WeaponManager.HaveBullets;
+                    var enemyPosition = goalEnemy.IsVisible ? goalEnemy.CurrPosition : goalEnemy.PersonalLastPos;
 
                     TrackCoverEnter(time);
 
@@ -365,7 +366,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         }
                     }
 
-                    if (haveBullets.Value && (goalEnemy.IsVisible || time - goalEnemy.PersonalLastSeenTime <= 5f)
+                    if (haveBullets && !BotOwner.WeaponManager.Reload.Reloading
+                        && (canShootNow || (CanSuppressEnemy(goalEnemy, time) && time - goalEnemy.PersonalLastSeenTime <= 5f))
                         && IsShootFromCoverConditionAllFine())
                     {
                         return new Action(typeof(CoverPeakLogic), "Mcs:CoverPeak");
@@ -386,7 +388,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         return new Action(typeof(MeleeAttackLogic), "Mcs:MeleeAttack");
                     }
 
-                    if (!haveBullets.Value)
+                    if (!haveBullets)
                     {
                         BotOwner.WeaponManager.Reload.McsTryReload();
                     }
@@ -404,23 +406,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
                     UpdateCoverToShoot();
 
-                    if (!goalEnemy.IsVisible && BotOwner.SmokeGrenade.ShallShoot() && BotOwner.Position.McsSqrDistance(goalEnemy.Person.Position) <= 40f * 40f)
+                    if (!goalEnemy.IsVisible && goalEnemy.HaveSeenPersonal && BotOwner.SmokeGrenade.ShallShoot() && BotOwner.Position.McsSqrDistance(enemyPosition) <= 40f * 40f)
                     {
                         return new Action(typeof(ShootToSmokeLogic), "Mcs:SmokeGrenad");
                     }
                     else
                     {
-                        var botToEnemySqrDist = BotOwner.Position.McsSqrDistance(goalEnemy.Person.Position);
-                        var enemyToLeadSqrDist = mcsLeadPlayerPos.McsSqrDistance(goalEnemy.Person.Position);
+                        var botToEnemySqrDist = BotOwner.Position.McsSqrDistance(enemyPosition);
+                        var enemyToLeadSqrDist = mcsLeadPlayerPos.McsSqrDistance(enemyPosition);
 
-                        if (goalEnemy.IsVisible)
-                        {
-                            _lastEnemyVisibleTime = time;
-                        }
-
-                        if (haveBullets.Value
+                        if (haveBullets && canShootNow
                             && botToEnemySqrDist <= (15f * 15f)
-                            && (time - _lastEnemyVisibleTime <= 1f || time - McsBotPlayerData.LastHitTime <= 2f)
                             && !McsBotPlayerData.HasAnyIntent(Intents.ShouldHoldPosition, Intents.ShouldFollowMe, Intents.ShouldKeepFormation, Intents.ShouldUseStationaryWeapon))
                         {
                             return new Action(typeof(DogFightLogic), "Mcs:DogFight");
@@ -435,7 +431,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                             safeFire = sqrDist >= 1f || closestFriend == null || closestFriend.Id > BotOwner.Id;
                         }
 
-                        if (safeFire && haveBullets.Value)
+                        if (haveBullets && (safeFire || !goalEnemy.IsVisible))
                         {
                             if (goalEnemy.IsVisible)
                             {
@@ -477,22 +473,19 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                             {
                                 _holdGroundEnemyId = null;
 
-                                if (botToEnemySqrDist <= RUSH_NEAR_ENEMY_SQUARE_DIST && ShallRushEnemy(enemyToLeadSqrDist, goalEnemy, hasTravelTask))
+                                if (!hasTravelTask && time - _lastSuppressTime > SUPPRESS_COOLDOWN && CanSuppressEnemy(goalEnemy, time))
                                 {
-                                    TryRushJump(goalEnemy, time);
-                                    return new Action(typeof(RunToEnemyLogic), "Mcs:RushEnemyNear");
+                                    _lastSuppressTime = time;
+                                    return new Action(typeof(SuppressFireLogic), "Mcs:SuppressFire");
                                 }
 
-                                var timeSinceSeen = time - GetEnemyLastSeenTime();
-                                var shotByThisEnemy = IsShotByEnemyRecently(goalEnemy, time);
-                                if (timeSinceSeen <= SUPPRESS_TIME_SINCE_SEEN || shotByThisEnemy)
+                                if (botToEnemySqrDist <= RUSH_NEAR_ENEMY_SQUARE_DIST && ShallRushEnemy(enemyToLeadSqrDist, goalEnemy, hasTravelTask, botToEnemySqrDist))
                                 {
-                                    return new Action(typeof(SuppressFireLogic), "Mcs:SuppressFire");
+                                    return new Action(typeof(RunToEnemyLogic), "Mcs:RushEnemyNear");
                                 }
 
                                 if (ShallRushEnemy(enemyToLeadSqrDist, goalEnemy, hasTravelTask))
                                 {
-                                    TryRushJump(goalEnemy, time);
                                     return new Action(typeof(RunToEnemyLogic), "Mcs:RushEnemy1");
                                 }
 
@@ -558,7 +551,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                 }
                             }
                         }
-                        else if (goalEnemy.IsVisible && haveBullets.Value && !McsBotPlayerData.HasIntent(Intents.ShouldUseStationaryWeapon))
+                        else if (goalEnemy.IsVisible && haveBullets && !McsBotPlayerData.HasIntent(Intents.ShouldUseStationaryWeapon))
                         {
                             if (closestFriend != null && sqrDist < 0.5f * 0.5f)
                             {
@@ -575,11 +568,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                                 }
                             }
 
+                            _blockedFireStartTime = time;
                             return new Action(typeof(BlindFireBlockedLogic), "Mcs:BlindFireBlockedLine");
                         }
                         else
                         {
-                            if (!haveBullets.Value && TryGetCombatCoverTarget(mcsLeadPlayerPos, out var reloadCoverPos))
+                            if (!haveBullets && TryGetCombatCoverTarget(mcsLeadPlayerPos, out var reloadCoverPos))
                             {
                                 UpdateCommonMoveTarget(reloadCoverPos, out var reloadNextTime);
                                 if (_currentMoveTarget.HasValue)

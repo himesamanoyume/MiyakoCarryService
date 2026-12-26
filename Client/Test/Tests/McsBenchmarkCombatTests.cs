@@ -494,7 +494,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                 if (state == null || first == null || !owner.WeaponManager.HaveBullets) continue;
                 foreach (var enemy in enemies)
                 {
-                    if (enemy == null || enemy == first || enemy.HealthController?.IsAlive != true
+                    if (enemy == null || enemy.ProfileId == first.ProfileId || enemy.HealthController?.IsAlive != true
                         || !owner.EnemiesController.EnemyInfos.TryGetValue(enemy, out var info) || !info.CanShoot || !info.IsVisible) continue;
                     var oldShooter = state.LastHitShooter;
                     var oldTime = state.LastHitTime;
@@ -506,7 +506,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                         state.LastHitDirection = (enemy.Position - bot.Position).normalized;
                         state.LastHitTime = start;
                         var pending = new McsBenchmarkPending();
-                        yield return context.WaitUntil(() => owner.Memory.GoalEnemy?.Person == enemy, 1.5f, pending, 0.05f);
+                        yield return context.WaitUntil(() => owner.Memory.GoalEnemy?.Person?.ProfileId == enemy.ProfileId, 1.5f, pending, 0.05f);
                         context.Check("combat.hitRetarget", "第二名可射击的靶子成为模拟命中者后，护航切换目标",
                             pending.Completed, $"{first.ProfileId} → {enemy.ProfileId}，用时 {pending.ElapsedSeconds:F2}s");
                     }

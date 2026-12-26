@@ -7,33 +7,25 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 {
     public class BlindFireBlockedLogic : McsBotBaseLogic
     {
-        private float _nextAimUpdateTime = 0f;
-        private Vector3 _suppressTargetPos = Vector3.zero;
+        private SuppressFireData _suppressFireData;
         private int _tiltDirection = 1;
-        private const float AIM_JITTER_DISTANCE = 0.5f;
 
         public BlindFireBlockedLogic(BotOwner botOwner) : base(botOwner)
         {
-            var goalEnemy = BotOwner.Memory.GoalEnemy;
-            if (goalEnemy?.Person != null)
-            {
-                _tiltDirection = CalcAvoidTiltDirection(goalEnemy.Person.Position);
-            }
-            else
-            {
-                _tiltDirection = MyExtensions.RandomSing();
-            }
         }
 
         public override void Start()
         {
             base.Start();
-            _nextAimUpdateTime = 0f;
+            _suppressFireData = default;
+            var goalEnemy = BotOwner.Memory.GoalEnemy;
+            _tiltDirection = goalEnemy == null ? MyExtensions.RandomSing() : CalcAvoidTiltDirection(goalEnemy.PersonalLastPos);
             SetLeftStanceShoulder(_tiltDirection == -1, _tiltDirection);
         }
 
         public override void Stop()
         {
+            BotOwner.ShootData.EndShoot();
             base.Stop();
             SetLeftStanceShoulder(false, 0);
         }
@@ -50,16 +42,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             BotOwner.SetPose(1f);
             SetLeftStanceShoulder(_tiltDirection == -1, _tiltDirection);
 
-            if (_nextAimUpdateTime < Time.time)
-            {
-                _nextAimUpdateTime = Time.time + 1.5f;
-                _suppressTargetPos = goalEnemy.EnemyLastPosition + new Vector3(
-                    Random.Range(-AIM_JITTER_DISTANCE, AIM_JITTER_DISTANCE),
-                    Random.Range(0f, AIM_JITTER_DISTANCE),
-                    Random.Range(-AIM_JITTER_DISTANCE, AIM_JITTER_DISTANCE));
-            }
-
-            AimAndShootAtPoint(_suppressTargetPos, false);
+            UpdateSuppressFire(goalEnemy, ref _suppressFireData, false);
         }
     }
 }
