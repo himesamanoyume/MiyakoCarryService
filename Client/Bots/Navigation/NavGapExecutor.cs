@@ -4,6 +4,7 @@ using EFT.Vaulting;
 using MiyakoCarryService.Client.Enums;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Models;
+using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
 using UnityEngine.AI;
@@ -81,11 +82,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return botOwner != null && _recentHopEnds.TryGetValue(botOwner, out var time) && Time.time - time < 3f;
         }
 
-        public static bool IsHoppingNear(Vector3 pos)
+        public static bool IsHoppingPlayer(Transform root)
         {
             foreach (var executor in _crossingBots.Values)
             {
-                if (executor._hopping && executor._botOwner != null && executor._botOwner.Position.McsSqrDistance(pos) <= 1f)
+                if (executor._hopping && root != null && executor._botOwner?.GetPlayer?.gameObject == root.gameObject)
                 {
                     return true;
                 }
@@ -212,6 +213,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private void Tick(BotOwner botOwner)
         {
             var pos = botOwner.Position;
+            if (!_hopping && TrapAvoidanceMgr.Blocked(_edge, _destination))
+            {
+                NextPlanCooldownUntil = Time.time + 3f;
+                Cancel();
+                return;
+            }
             if (_type is ENavGapType.Vault or ENavGapType.StepUp)
             {
                 TickVault(botOwner, pos);
@@ -430,6 +437,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 if (drop < 0.3f || !sampled || pos.y - sample.position.y < 0.3f || hit.normal.y < 0.7f
                     || Mathf.Abs(sample.position.y - hit.point.y) > 0.25f
                     || !RescueWatch.IsWithinRescueDistance(_edge, sample.position, 1)
+                    || TrapAvoidanceMgr.Blocked(pos, sample.position)
                     || !NavGapDetector.CanStand(sample.position)
                     || Physics.Linecast(pos + Vector3.up * 0.6f, probe, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
                 {

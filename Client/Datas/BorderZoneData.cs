@@ -15,7 +15,7 @@ namespace MiyakoCarryService.Client.Datas
         {
             _borderZoneRef = new WeakReference<BorderZone>(borderZone);
             _colliders = borderZone.GetComponentsInChildren<Collider>().ToList();
-            InitObstacle();
+
         }
 
         public override string GetActionName()

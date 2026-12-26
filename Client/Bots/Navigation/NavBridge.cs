@@ -1,6 +1,7 @@
 using EFT;
 using MiyakoCarryService.Client.Enums;
 using MiyakoCarryService.Client.Models;
+using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
 using UnityEngine.AI;
@@ -90,6 +91,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     || Mathf.Abs(hit.position.y - start.y) > 0.5f || !NavGapDetector.CanStand(hit.position)
                     || (time < _avoidUntil && (hit.position - _lastBlockedPoint).sqrMagnitude < 2.25f)
                     || NavMesh.Raycast(start, hit.position, out _, NavMesh.AllAreas)
+                    || TrapAvoidanceMgr.Blocked(start, hit.position)
                     || !NavGapDetector.CanWalkToPoint(start, hit.position)
                     || !NavMesh.CalculatePath(hit.position, end.position, NavMesh.AllAreas, _detourPath)
                     || _detourPath.status != NavMeshPathStatus.PathComplete)
@@ -176,7 +178,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 NavMesh.CalculatePath(start, targetPos, -1, path);
             }
             if (!NavGapDetector.TryDetectGap(start, targetPos, path, out var gap)
-                || (gap.Type != ENavGapType.StepDown && gap.Type != ENavGapType.StepUp && gap.Type != ENavGapType.Vault))
+                || (gap.Type != ENavGapType.StepDown && gap.Type != ENavGapType.StepUp && gap.Type != ENavGapType.Vault)
+                || TrapAvoidanceMgr.Blocked(gap.NearPoint, gap.FarPoint))
             {
                 return false;
             }

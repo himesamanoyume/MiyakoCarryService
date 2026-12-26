@@ -1,5 +1,6 @@
 using EFT;
 using MiyakoCarryService.Client.Extensions;
+using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
 using UnityEngine.AI;
@@ -30,6 +31,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 NextProbeTime = now + 0.5f;
                 if (NavMesh.SamplePosition(position, out var sample, 0.5f, -1))
                 {
+                    if (TrapAvoidanceMgr.Blocked(sample.position, sample.position))
+                    {
+                        AnchorTime = now;
+                        return;
+                    }
                     LastGoodPos = sample.position;
                     HasLastGood = true;
                     _linkFailAttempts = 0;
@@ -68,6 +74,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (!IsWithinRescueDistance(_linkFailOrigin, LastGoodPos, _linkFailAttempts)
                 || !IsWithinRescueDistance(position, LastGoodPos, _linkFailAttempts)
                 || !NavGapDetector.CanStand(LastGoodPos)
+                || TrapAvoidanceMgr.Blocked(position, LastGoodPos)
                 || Physics.Linecast(position + Vector3.up, LastGoodPos + Vector3.up,
                     LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
             {

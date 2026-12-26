@@ -15,7 +15,7 @@ namespace MiyakoCarryService.Client.Datas
         {
             _damageTriggerRef = new WeakReference<DamageTrigger>(damageTrigger);
             _colliders = damageTrigger.GetComponentsInChildren<Collider>().ToList();
-            InitObstacle();
+
         }
 
         public override string GetActionName()

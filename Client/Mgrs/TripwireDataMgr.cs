@@ -20,8 +20,7 @@ namespace MiyakoCarryService.Client.Mgrs
                 return;
             }
             LoadData(LoadTripwires);
-            StartCoroutine(ReloadDataLoop(2f, LoadTripwires));
-            StartCoroutine(ReloadDataLoop(1f, RefreshTripwireState));
+            StartCoroutine(ReloadDataLoop(0.5f, LoadTripwires));
         }
 
         private void LoadTripwires()
@@ -41,19 +40,5 @@ namespace MiyakoCarryService.Client.Mgrs
             _datas = datas;
         }
 
-        private void RefreshTripwireState()
-        {
-            foreach (TripwireData tripwireData in _datas)
-            {
-                if (tripwireData.Tripwire.TripwireState is ETripwireState.Wait or ETripwireState.Active or ETripwireState.Exploding)
-                {
-                    tripwireData.SetObstacle(true);
-                }
-                else
-                {
-                    tripwireData.SetObstacle(false);
-                }
-            }
-        } 
     }
 }

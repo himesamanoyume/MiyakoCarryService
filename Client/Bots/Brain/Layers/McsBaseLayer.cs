@@ -1951,10 +1951,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 NavMesh.CalculatePath(startPos, betterDest, -1, navMeshPath);
                 if (navMeshPath.status == NavMeshPathStatus.PathComplete && navMeshPath.corners.Length > 0)
                 {
+                    pathCorners = navMeshPath.corners;
                     flag = true;
                 }
             }
 
+            if (flag && TrapAvoidanceMgr.Current != null)
+            {
+                flag = TrapAvoidanceMgr.Current.TryRoute(startPos, ref pathCorners, pathCorners.Length > 1 ? 1 : 0);
+            }
             if (!flag)
             {
                 _currentMoveRetries += 1;
@@ -1975,7 +1980,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             _currentMoveRetries = 0;
-            _lastCalcCorners = navMeshPath.corners;
+            _lastCalcCorners = pathCorners;
             corners = _lastCalcCorners;
             _lastCanRunResult = true;
             return _lastCanRunResult;

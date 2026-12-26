@@ -17,7 +17,7 @@ namespace MiyakoCarryService.Client.Datas
             _triggerZoneRef = new WeakReference<TriggerZone>(triggerZone);
             _colliders = triggerZone.GetComponentsInChildren<Collider>().ToList();
             Id = triggerZoneId;
-            InitObstacle();
+
         }
 
         public override string GetActionName()

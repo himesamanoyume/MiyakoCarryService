@@ -4,6 +4,8 @@ using EFT.ObstacleCollision;
 using HarmonyLib;
 using MiyakoCarryService.Client.Bots.Navigation;
 using MiyakoCarryService.Client.Extensibility;
+using MiyakoCarryService.Client.Mgrs;
+using MiyakoCarryService.Client.Extensions;
 using SPT.Reflection.Patching;
 using UnityEngine;
 
@@ -159,19 +161,22 @@ namespace MiyakoCarryService.Client.Patches.Bots
         [PatchPrefix]
         public static bool Prefix(ObstacleCollisionFacade __instance)
         {
-            var position = __instance._playerTransform.position;
-            if (!NavGapExecutor.IsHoppingNear(position))
-            {
-                return true;
-            }
-
-            return false;
+            return !NavGapExecutor.IsHoppingPlayer(__instance._playerTransform);
         }
     }
 
     public class BotMoverFixedUpdatePatch : ModulePatch
     {
         protected override MethodBase GetTargetMethod() => AccessTools.Method(typeof(BotMover), nameof(BotMover.ManualFixedUpdate));
+
+        [PatchPrefix]
+        public static void Prefix(BotMover __instance)
+        {
+            var owner = __instance._owner;
+            var traps = TrapAvoidanceMgr.Current;
+            if (traps == null || owner == null || !owner.IsMcsBotPlayer || owner.IsDead || owner.GetPlayer == null) return;
+            traps.CheckPath(owner, __instance.ActualPathController);
+        }
 
         [PatchPostfix]
         public static void Postfix(BotMover __instance)

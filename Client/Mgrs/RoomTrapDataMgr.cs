@@ -28,7 +28,6 @@ namespace MiyakoCarryService.Client.Mgrs
             }
             TrapDatas = new();
             LoadData(LoadRoomTrap);
-            StartCoroutine(ReloadDataLoop(2f, RefreshTrapState));
         }
 
         public override void OnRaidEnded()
@@ -76,24 +75,7 @@ namespace MiyakoCarryService.Client.Mgrs
                 return false;
             }
             var triggerZoneDatas = TrapDatas.GetOrAdd(labyrinthTrapType, _ => new());
-            return !triggerZoneDatas.All(triggerZoneData => TriggersEmitter.Instance._ignoreTriggers.Contains(triggerZoneData.Id));
+            return triggerZoneDatas.Count > 0 && triggerZoneDatas.All(triggerZoneData => TriggersEmitter.Instance._ignoreTriggers.Contains(triggerZoneData.Id));
         }
-
-        private void RefreshTrapState()
-        {
-            if (TrapDatas == null)
-            {
-                return;
-            }
-
-            foreach ((var labyrinthTrapType, var triggerZoneDatas) in TrapDatas)
-            {
-                var isTrapDisabled = IsTrapDisabled(labyrinthTrapType);
-                foreach (var triggerZoneData in triggerZoneDatas)
-                {
-                    triggerZoneData.SetObstacle(isTrapDisabled);
-                }
-            }
-        } 
     }
 }
