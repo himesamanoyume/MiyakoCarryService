@@ -1,8 +1,10 @@
+using EFT;
 using EFT.Interactive;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
 using UnityEngine.AI;
+using MiyakoCarryService.Client.Bots.Navigation;
 
 namespace MiyakoCarryService.Client.Datas
 {
@@ -26,6 +28,55 @@ namespace MiyakoCarryService.Client.Datas
         {
             base.Dispose();
             _switchRef = null;
+        }
+
+        internal const string D2Lever = "autoId_00000_D2_LEVER";
+        internal const string D2Button = "00453";
+        internal const string D2Exit = "EXFIL_Bunker_D2";
+        internal const string D2Command = "D2Linked";
+
+        internal static bool D2Pair(string map, string lever, string button, string exit) =>
+            map == "RezervBase" && lever == D2Lever && button == D2Button && exit == D2Exit;
+
+        internal static bool LinkedD2(string map, Switch lever, out Switch button)
+        {
+            button = null;
+            if (lever == null || !lever.isActiveAndEnabled || lever.ContextMenuTip != "TIP_POWER_D2"
+                || lever.NextSwitches is not { Length: 1 } links || links[0]?.Operation != EInteractionType.Unlock) return false;
+            button = links[0].Switch;
+            if (button == null || !button.isActiveAndEnabled || button.PreviousSwitch != lever || button.ContextMenuTip != "TIP_PRESS_D2") return false;
+            var exit = button.ExfiltrationPoint;
+            return exit != null && D2Pair(map, lever.Id, button.Id, exit.Settings?.Name) && exit.Switch == button
+                && exit.Settings.ExfiltrationType == EExfiltrationType.Individual && button.TargetStatus == EExfiltrationStatus.RegularMode;
+        }
+
+        internal bool D2Ready(string map, bool linked, out Switch next)
+        {
+            next = null;
+            var device = Switch;
+            if (map != "RezervBase" || device == null || !device.isActiveAndEnabled || !device.HasAuthority || !device.Operatable
+                || device.DoorState != EDoorState.Shut) return false;
+            if (device.Id == D2Lever)
+            {
+                if (!linked) return device.ContextMenuTip == "TIP_POWER_D2";
+                return LinkedD2(map, device, out next) && next.DoorState == EDoorState.Locked
+                    && next.ExfiltrationPoint.Status == EExfiltrationStatus.UncompleteRequirements;
+            }
+            return !linked && device.Id == D2Button && LinkedD2(map, device.PreviousSwitch, out var button) && button == device
+                && device.PreviousSwitch.DoorState == EDoorState.Open && device.ExfiltrationPoint.Status == EExfiltrationStatus.UncompleteRequirements;
+        }
+
+        internal bool D2Stance(out Vector3 stance)
+        {
+            stance = default;
+            var device = Switch;
+            if (device == null || device.Id is not (D2Lever or D2Button)) return false;
+            var point = device.Id == D2Lever ? NavBridge.D2LeverFloor : NavBridge.D2ButtonFloor;
+            if (!NavMesh.SamplePosition(point, out var mesh, 0.4f, -1) || !NavBridge.Arrived(point, mesh.position, 0.4f)
+                || !NavGapDetector.Supported(mesh.position, out var floor) || !NavBridge.Arrived(mesh.position, floor, 0.3f)
+                || !NavGapDetector.CanStand(mesh.position) || !NavBridge.Arrived(mesh.position, device.GetInteractionPosition(mesh.position), 0.9f)) return false;
+            stance = mesh.position;
+            return true;
         }
 
         internal bool PowerStance(string map, out Vector3 stance)
@@ -96,7 +147,8 @@ namespace MiyakoCarryService.Client.Datas
 
         public override string Id() => Switch.Id;
 
-        public override bool IsProxyActionDisabled() => Switch.DoorState is not EDoorState.Shut;
+        public override bool IsProxyActionDisabled() => Switch == null || Switch.DoorState != EDoorState.Shut
+            || Switch.Id == D2Button && Switch.ContextMenuTip == "TIP_PRESS_D2" && !D2Ready("RezervBase", false, out _);
 
         public override InteractableObject GetInteractiveObject() => Switch;
     }
