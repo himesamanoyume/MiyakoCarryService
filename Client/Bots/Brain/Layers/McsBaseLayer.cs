@@ -120,6 +120,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public override bool IsCurrentActionEnding()
         {
+            BotOwner.WeaponManager?.Reload?.McsCheckReloadTime();
             if (NavBridge.NeedsReplan || McsBotPlayerData?.MoveResetRequested == true) return true;
             if (NavBridge.IsApproaching && McsBotPlayerData != null && (CanShootNow() || IsApproachingThreat()))
             {
@@ -2558,7 +2559,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             _nextBlockedGoalCheck = Time.time + 0.5f;
             foreach (var info in BotOwner.EnemiesController.EnemyInfos.Values)
             {
-                if (info != current && info is { IsVisible: true, CanShoot: true } && IsValidEnemy(info)) return true;
+                if (info != current && info is { IsVisible: true, CanShoot: true, IgnoreUntilAggression: false } && IsValidEnemy(info)) return true;
             }
             return false;
         }
@@ -2582,13 +2583,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 BotOwner.Memory.AddEnemy(shooter, groupInfo, true);
                 infos.TryGetValue(shooter, out info);
             }
+            if (info != null && info.IgnoreUntilAggression)
+            {
+                info.IgnoreUntilAggression = false;
+            }
             return info;
         }
 
         protected static bool IsValidEnemy(EnemyInfo info)
         {
             var person = info?.Person;
-            if (person?.HealthController?.IsAlive != true || Tools.IsForbiddenEnemy(person)) return false;
+            if (person?.HealthController?.IsAlive != true || info.IgnoreUntilAggression || Tools.IsForbiddenEnemy(person)) return false;
             var bot = person.AIData?.BotOwner;
             return bot == null || (bot.Brain != null && bot.BotState != EBotState.NonActive);
         }
@@ -2607,6 +2612,45 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             _evaluatedHitTime = hit;
             _decisionEnemy = BotOwner.Memory.GoalEnemy;
             _nextBlockedGoalCheck = time + 1f;
+        }
+
+        private EnemyInfo FindDangerEnemy(float time)
+        {
+            var chooser = BotOwner.EnemyChooser;
+            if (chooser.GetType() != typeof(BotEnemyChooser))
+            {
+                return chooser.FindDangerEnemy();
+            }
+
+            var mind = BotOwner.Settings.FileSettings.Mind;
+            EnemyInfo result = null;
+            var minWeight = float.MaxValue;
+            foreach (var enemyInfo in BotOwner.EnemiesController.EnemyInfos.Values)
+            {
+                if (!IsValidEnemy(enemyInfo) || !enemyInfo.HaveSeen || !enemyInfo.ShallKnowEnemy())
+                {
+                    continue;
+                }
+                var distance = enemyInfo.Distance;
+                if (enemyInfo.IsVisible && distance >= mind.MAX_AGGRO_BOT_DIST && distance > mind.MAX_AGGRO_BOT_DIST_UPPER_LIMIT)
+                {
+                    continue;
+                }
+
+                // 4.1 已计算遮挡、无法射击和受击权重，仅补上 5.0 个人目击过期的分支。
+                var weight = chooser.CalcWeight(distance, enemyInfo);
+                if (!enemyInfo.IsVisible && enemyInfo.VisibleType == EEnemyPartVisibleType.Visible
+                    && time - enemyInfo.PersonalLastSeenTime > 1f)
+                {
+                    weight += 100f;
+                }
+                if (weight < minWeight)
+                {
+                    minWeight = weight;
+                    result = enemyInfo;
+                }
+            }
+            return result;
         }
 
         private EnemyInfo GetPriorityThreat(float time, EnemyInfo current, EnemyInfo candidate)
@@ -2629,7 +2673,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 if (info is { IsVisible: true, CanShoot: true } && IsValidEnemy(info)
                     && (nearest == null || info.Distance < nearest.Distance)) nearest = info;
             }
-            return nearest ?? shooter ?? lead;
+            return nearest ?? shooter ?? (lead?.IsVisible == true ? lead : null);
         }
 
         public virtual bool TrySelectNearestLeadVisibleEnemy(float time)
@@ -2655,7 +2699,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     continue;
                 }
 
-                if (!BotOwner.EnemiesController.EnemyInfos.TryGetValue(leadVisibleEnemy, out var enemyInfo))
+                if (!BotOwner.EnemiesController.EnemyInfos.TryGetValue(leadVisibleEnemy, out var enemyInfo)
+                    || !IsValidEnemy(enemyInfo) || !enemyInfo.IsVisible)
                 {
                     continue;
                 }
@@ -2761,7 +2806,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return;
             }
 
-            var candidateEnemy = BotOwner.EnemyChooser.FindDangerEnemy();
+            var candidateEnemy = FindDangerEnemy(time);
             if (!IsValidEnemy(candidateEnemy)) candidateEnemy = null;
             var priority = GetPriorityThreat(time, currentGoalEnemy, candidateEnemy);
             if (priority != null)

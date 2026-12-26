@@ -214,20 +214,28 @@ namespace MiyakoCarryService.Client.Misc
             {
                 var botOwner = mcsBotPlayer.BotOwner;
 
-                // 敌人表接近 EFT 硬上限时先腾位置，腾不出来就放弃这次加敌，绝不把表灌到崩溃线
-                if (!Tools.TryMakeRoomForEnemy(botOwner))
+                if (botOwner?.EnemiesController == null || botOwner.BotsGroup == null || botOwner.IsDead)
                 {
                     continue;
                 }
 
-                McsLeadPlayer.BotsGroup.AddEnemy(seenEnemy, EBotEnemyCause.callForHelp2);
-
                 if (!botOwner.EnemiesController.EnemyInfos.TryGetValue(seenEnemy, out var enemyInfo))
                 {
-                    if (!TryRegisterEnemyForFollower(botOwner, seenEnemy, out enemyInfo))
+                    if (!McsLeadPlayer.BotsGroup.Enemies.ContainsKey(seenEnemy) && Tools.TryMakeRoomForEnemy(McsLeadPlayer.BotsGroup))
+                    {
+                        McsLeadPlayer.BotsGroup.AddEnemy(seenEnemy, EBotEnemyCause.callForHelp2);
+                    }
+                    if (!botOwner.EnemiesController.EnemyInfos.TryGetValue(seenEnemy, out enemyInfo)
+                        && !TryRegisterEnemyForFollower(botOwner, seenEnemy, out enemyInfo))
                     {
                         continue;
                     }
+                }
+
+                // 共享情报只负责登记敌人，个人视野交给护航自己的感知器更新。
+                if (!enemyInfo.IsVisible || enemyInfo.IgnoreUntilAggression)
+                {
+                    continue;
                 }
 
                 var current = botOwner.Memory.GoalEnemy;
@@ -258,7 +266,6 @@ namespace MiyakoCarryService.Client.Misc
                 return false;
             }
 
-            // 绕过 BotMemory.AddEnemy 自己注册敌人，必须先确保敌人表有位置
             if (!Tools.TryMakeRoomForEnemy(botOwner))
             {
                 return false;
@@ -269,50 +276,8 @@ namespace MiyakoCarryService.Client.Misc
                 groupInfo = new BotGroupEnemyInfo(seenEnemy, McsLeadPlayer.BotsGroup, EBotEnemyCause.callForHelp2);
             }
 
-            enemyInfo = botOwner.EnemiesController.AddNew(botOwner.BotsGroup, seenEnemy, groupInfo);
-            botOwner.EnemiesController.SetInfo(seenEnemy, enemyInfo);
-
-            // 原生 BotMemory.AddEnemy 会订阅 DiedEvent 自动回收，这里自己注册的同理补上，
-            // 否则这类敌人死后永远留在敌人表里，只增不减
-            seenEnemy.HealthController.DiedEvent += (EDamageType damageType) =>
-            {
-                if (botOwner?.EnemiesController == null || botOwner.Memory == null)
-                {
-                    return;
-                }
-
-                if (!botOwner.EnemiesController.EnemyInfos.ContainsKey(seenEnemy))
-                {
-                    return;
-                }
-
-                if (botOwner.Memory.GoalEnemy?.Person?.ProfileId == seenEnemy.ProfileId)
-                {
-                    botOwner.Memory.GoalEnemy = null;
-                }
-
-                botOwner.EnemiesController.Remove(seenEnemy);
-            };
-
-            var time = Time.time;
-            enemyInfo.HaveSeenPersonal = true;
-            enemyInfo.PersonalSeenTime = time;
-            enemyInfo.PersonalLastSeenTime = time;
-            enemyInfo.PersonalLastPos = seenEnemy.Position;
-            if (enemyInfo.FirstTimeSeen < 0f)
-            {
-                enemyInfo.FirstTimeSeen = time;
-            }
-
-            var botEyePos = botOwner.Position + Vector3.up * 1.6f;
-            var blocked = Physics.Linecast(
-                botEyePos,
-                seenEnemy.Position + Vector3.up * 1.6f,
-                out _,
-                LayersMaskController.HighPolyWithTerrainMask
-            );
-            enemyInfo.SetVisible(!blocked);
-            return true;
+            botOwner.Memory.AddEnemy(seenEnemy, groupInfo, true);
+            return botOwner.EnemiesController.EnemyInfos.TryGetValue(seenEnemy, out enemyInfo);
         }
 
         private bool ShouldKeepCurrentGoalEnemy(BotOwner botOwner, EnemyInfo reportedEnemy)
