@@ -22,6 +22,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         public override void Start()
         {
             base.Start();
+            _nextAimUpdateTime = 0f;
             var goalEnemy = BotOwner.Memory.GoalEnemy;
             if (goalEnemy?.Person != null)
             {

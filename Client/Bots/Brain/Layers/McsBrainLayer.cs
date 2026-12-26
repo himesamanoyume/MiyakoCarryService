@@ -40,20 +40,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 var needHeal = false;
                 var goalEnemy = BotOwner.Memory.GoalEnemy;
 
-                if (goalEnemy != null && Tools.IsForbiddenEnemy(goalEnemy.Person))
+                if (goalEnemy != null && !IsValidEnemy(goalEnemy))
                 {
                     BotOwner.Memory.GoalEnemy = null;
-                    if (BotOwner.EnemiesController.EnemyInfos.ContainsKey(goalEnemy.Person))
+                    if (goalEnemy.Person != null && BotOwner.EnemiesController.EnemyInfos.ContainsKey(goalEnemy.Person))
                     {
                         BotOwner.EnemiesController.Remove(goalEnemy.Person);
                     }
                     goalEnemy = null;
-                }
-
-                var canShootNow = CanShootNow();
-                if (canShootNow)
-                {
-                    _lastCanShootTime = time;
+                    _nextRecalcGoalTime = 0f;
                 }
 
                 #region McsAvoidDangerLayer
@@ -106,12 +101,16 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 }
 
                 var hasTravelTask = McsBotPlayerData.HasAnyIntent(Classification.TravelTaskIntents);
+                var isEnemyPosLost = IsEnemyPosLost();
+                RefreshCombatGoal(time, IsApproachingThreat());
+                goalEnemy = BotOwner.Memory.GoalEnemy;
+                var canShootNow = CanShootNow();
+                if (canShootNow) _lastCanShootTime = time;
                 var fightActive = (goalEnemy != null && time - _lastCanShootTime <= (hasTravelTask ? 2f : 15f)) || IsApproachingThreat();
 
                 ReportFightState(fightActive, time);
 
                 needHeal = (BotOwner.Medecine.FirstAid.Damaged && BotOwner.Medecine.FirstAid.HaveSmth2Use) || (BotOwner.Medecine.SurgicalKit.Damaged && BotOwner.Medecine.SurgicalKit.HaveSmth2Use);
-                var isEnemyPosLost = IsEnemyPosLost();
                 mcsLeadPlayerPos = BotOwner.GetMcsLeadPlayerPos(McsBotPlayerData);
                 sqrDistance = BotOwner.Position.McsSqrDistance(mcsLeadPlayerPos);
                 tooClose = sqrDistance <= TOO_CLOSE_FROM_LEAD_DISTANCE * TOO_CLOSE_FROM_LEAD_DISTANCE;
@@ -326,30 +325,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
                 if (fightActive)
                 {
-                    if (goalEnemy != null && (goalEnemy.Person == null || goalEnemy.Person.HealthController == null || !goalEnemy.Person.HealthController.IsAlive || goalEnemy.Person.AIData.BotOwner.Brain == null || goalEnemy.Person.AIData.BotOwner.BotState is EBotState.NonActive))
-                    {
-                        BotOwner.Memory.GoalEnemy = null;
-                        if (BotOwner.EnemiesController.EnemyInfos.ContainsKey(goalEnemy.Person))
-                        {
-                            BotOwner.EnemiesController.Remove(goalEnemy.Person);
-                        }
-                        _nextRecalcGoalTime = 0f;
-                    }
-
-                    if (time >= _nextRecalcGoalTime)
-                    {
-                        _nextRecalcGoalTime = time + 0.1f;
-                        UpdateGoalEnemyWithHysteresis(time);
-                    }
-
-                    goalEnemy = BotOwner.Memory.GoalEnemy;
-
                     if (goalEnemy == null)
                     {
                         return new Action(typeof(HoldPositionLogic), "Mcs:FightNoEnemy");
                     }
 
                     ReportFirstContact(goalEnemy, time);
+                    if (!goalEnemy.IsVisible && !goalEnemy.HaveSeen && IsShotByEnemyRecently(goalEnemy, time))
+                    {
+                        // Turn toward the impact source without chasing an unseen player's live position.
+                        return new Action(typeof(HoldPositionLogic), "Mcs:ReactToHit");
+                    }
 
                     var haveBullets = BotOwner?.WeaponManager?.HaveBullets;
 
@@ -376,7 +362,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         }
                     }
 
-                    if (haveBullets.Value && IsShootFromCoverConditionAllFine())
+                    if (haveBullets.Value && (goalEnemy.IsVisible || time - goalEnemy.PersonalLastSeenTime <= 5f)
+                        && IsShootFromCoverConditionAllFine())
                     {
                         return new Action(typeof(CoverPeakLogic), "Mcs:CoverPeak");
                     }
@@ -411,10 +398,6 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     }
 
                     McsBotPlayerData.UpdateSuppressionDecay();
-                    TrySelectLastHitShooter(time);
-
-                    TrySelectLeadThreatEnemy(time);
-                    goalEnemy = BotOwner.Memory.GoalEnemy;
 
                     UpdateCoverToShoot();
 

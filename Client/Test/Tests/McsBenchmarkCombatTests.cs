@@ -457,7 +457,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                 "branch.fight.observed",
                 "交战线决策出口点亮情况（只记录、不判红）",
                 McsBenchmarkBranchAssert.Seq(
-                    "Mcs:FightNoEnemy", "Mcs:ShiftCover", "Mcs:CoverPeak", "Mcs:MeleeAttack",
+                    "Mcs:FightNoEnemy", "Mcs:ReactToHit", "Mcs:ShiftCover", "Mcs:CoverPeak", "Mcs:MeleeAttack",
                     "Mcs:SmokeGrenad", "Mcs:DogFight", "Mcs:AttackMovingClose",
                     "Mcs:SuppressedSeekCover", "Mcs:SeekCover", "Mcs:AttackMoving",
                     "Mcs:StandAndShoot", "Mcs:RushEnemyNear", "Mcs:SuppressFire",

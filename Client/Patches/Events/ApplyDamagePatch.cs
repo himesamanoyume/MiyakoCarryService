@@ -84,6 +84,7 @@ namespace MiyakoCarryService.Client.Patches.Events
                 {
                     mcsBotPlayerData.LastHitTime = Time.time;
                     mcsBotPlayerData.LastHitShooter = Tools.IsForbiddenEnemy(attackerPlayer) ? null : attackerPlayer;
+                    mcsBotPlayerData.LastHitDirection = (attackerPlayer.Position - ___Player.Position).normalized;
                     mcsBotPlayerData.AddSuppression(damage);
                 }
             }

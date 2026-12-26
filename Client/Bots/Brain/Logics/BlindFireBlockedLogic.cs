@@ -28,6 +28,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         public override void Start()
         {
             base.Start();
+            _nextAimUpdateTime = 0f;
             SetLeftStanceShoulder(_tiltDirection == -1, _tiltDirection);
         }
 

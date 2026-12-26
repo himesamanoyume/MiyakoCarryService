@@ -230,12 +230,20 @@ namespace MiyakoCarryService.Client.Misc
                     }
                 }
 
+                var current = botOwner.Memory.GoalEnemy;
+                var data = botOwner.GetMcsBotPlayerData();
+                if (current != enemyInfo && current is { IsVisible: true, CanShoot: true }
+                    && current.Person?.HealthController?.IsAlive == true
+                    && (data?.LastHitShooter == current.Person && Time.time - data.LastHitTime <= 2f
+                        || !enemyInfo.IsVisible || !enemyInfo.CanShoot))
+                {
+                    continue;
+                }
                 if (!isLeadThreatEnemy && ShouldKeepCurrentGoalEnemy(botOwner, enemyInfo))
                 {
                     continue;
                 }
 
-                enemyInfo.IsVisible = true;
                 botOwner.Memory.GoalEnemy = enemyInfo;
                 enemyInfo.PriorityIndex = 0;
             }

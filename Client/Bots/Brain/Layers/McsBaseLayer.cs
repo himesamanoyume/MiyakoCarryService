@@ -59,6 +59,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
         protected StationaryWeaponData _cachedStationaryWeaponData;
         protected float _scanPhase = 0f;
         protected float _nextRecalcGoalTime = 0f;
+        private float _evaluatedHitTime = -999f;
+        private float _nextBlockedGoalCheck;
+        private EnemyInfo _decisionEnemy;
         protected float _goToStationaryStuckTime = -999f;
         protected float _lastSqrToOperator = float.MaxValue;
         protected float _lastCanShootTime = -999f;
@@ -130,7 +133,25 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return true;
             }
 
-            return _endActionMap.TryGetValue(CurrentAction.Type, out var endFunc) ? endFunc() : true;
+            var type = CurrentAction.Type;
+            if (type == typeof(AttackMovingLogic) || type == typeof(CoverPeakLogic) || type == typeof(DogFightLogic)
+                || type == typeof(BlindFireBlockedLogic) || type == typeof(SuppressFireLogic) || type == typeof(StandAndShootLogic)
+                || type == typeof(RunToEnemyLogic) || type == typeof(GoToEnemyLogic) || type == typeof(HoldPositionLogic))
+            {
+                var goal = BotOwner.Memory.GoalEnemy;
+                var now = Time.time;
+                var hit = McsBotPlayerData?.LastHitTime ?? -999f;
+                if (goal != _decisionEnemy || (goal == null && type != typeof(HoldPositionLogic))
+                    || (goal != null && goal.Person?.HealthController?.IsAlive != true)
+                    || (hit > _evaluatedHitTime && now - hit <= 2f)
+                    || (goal != null && (!goal.IsVisible || !goal.CanShoot) && now >= _nextBlockedGoalCheck
+                        && HasClearAlternative(goal)))
+                {
+                    _nextRecalcGoalTime = 0f;
+                    return true;
+                }
+            }
+            return _endActionMap.TryGetValue(type, out var endFunc) ? endFunc() : true;
         }
 
         public void RegisterAction(Type logicType, Func<bool> func)
@@ -206,7 +227,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
             var goalEnemy = BotOwner.Memory.GoalEnemy;
 
-            if (goalEnemy != null && goalEnemy.Person != null && goalEnemy.Person.HealthController.IsAlive)
+            if (goalEnemy?.Person?.HealthController?.IsAlive == true)
             {
                 var enemyDistance = goalEnemy.Distance;
                 if (enemyDistance < 10f)
@@ -840,6 +861,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool EndHoldPosition()
         {
+            if (CurrentAction?.Reason == "Mcs:ReactToHit") return true;
             if (McsBotPlayerData == null)
             {
                 return true;
@@ -1139,7 +1161,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
         {
             if (Time.time - BotOwner.Memory.LastEnemyTimeSeen > 5f)
             {
-                if (Time.time - BotOwner.Memory.LastEnemyTimeSeen > 10f)
+                if (Time.time - BotOwner.Memory.LastEnemyTimeSeen > 10f && BotOwner.Memory.GoalEnemy?.IsVisible != true
+                    && !IsApproachingThreat())
                 {
                     BotOwner.Memory.GoalEnemy = null;
                 }
@@ -2370,6 +2393,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool EndDogFight()
         {
+            if (McsBotPlayerData?.HasAnyIntent(Intents.ShouldHoldPosition, Intents.ShouldFollowMe, Intents.ShouldKeepFormation) == true)
+            {
+                return true;
+            }
             var goalEnemy = BotOwner.Memory.GoalEnemy;
             if (goalEnemy == null || goalEnemy.Person == null || !goalEnemy.Person.HealthController.IsAlive)
             {
@@ -2455,7 +2482,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return true;
             }
 
-            if (!BotOwner.Memory.IsInCover)
+            if (!BotOwner.Memory.IsInCover || !BotOwner.WeaponManager.HaveBullets
+                || (!goalEnemy.IsVisible && Time.time - goalEnemy.PersonalLastSeenTime > 5f))
             {
                 return true;
             }
@@ -2489,52 +2517,83 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             return true;
         }
 
-        public virtual void TrySelectLastHitShooter(float time)
+        private bool HasClearAlternative(EnemyInfo current)
         {
-            var shooter = McsBotPlayerData.LastHitShooter;
-            if (shooter == null || time - McsBotPlayerData.LastHitTime > 2f || !shooter.HealthController.IsAlive || Tools.IsForbiddenEnemy(shooter))
+            _nextBlockedGoalCheck = Time.time + 0.5f;
+            foreach (var info in BotOwner.EnemiesController.EnemyInfos.Values)
             {
-                return;
+                if (info != current && info is { IsVisible: true, CanShoot: true } && IsValidEnemy(info)) return true;
             }
-
-            var goalEnemy = BotOwner.Memory.GoalEnemy;
-            if (goalEnemy != null && goalEnemy.Person?.ProfileId == shooter.ProfileId)
-            {
-                return;
-            }
-
-            if (BotOwner.EnemiesController.EnemyInfos.TryGetValue(shooter, out var enemyInfo))
-            {
-                BotOwner.Memory.GoalEnemy = enemyInfo;
-                _nextRecalcGoalTime = 0f;
-            }
+            return false;
         }
 
-        public virtual void TrySelectLeadThreatEnemy(float time)
+        private EnemyInfo GetRecentShooter(float time)
         {
-            var mcsAILeadPlayer = McsBotPlayerData.McsAILeadPlayer;
-            if (mcsAILeadPlayer == null)
+            var shooter = McsBotPlayerData.LastHitShooter;
+            if (shooter == null || time - McsBotPlayerData.LastHitTime > 2f || shooter.HealthController?.IsAlive != true || Tools.IsForbiddenEnemy(shooter))
             {
-                return;
+                return null;
             }
 
-            var threatEnemy = mcsAILeadPlayer.GetLeadThreatEnemy();
-            if (threatEnemy == null || Tools.IsForbiddenEnemy(threatEnemy))
+            var infos = BotOwner.EnemiesController.EnemyInfos;
+            if (!infos.TryGetValue(shooter, out var info) && BotOwner.BotsGroup != null && Tools.TryMakeRoomForEnemy(BotOwner))
             {
-                return;
+                // Let EFT register death/visibility callbacks. Taking damage does not grant vision.
+                if (!BotOwner.BotsGroup.Enemies.TryGetValue(shooter, out var groupInfo))
+                {
+                    groupInfo = new BotGroupEnemyInfo(shooter, BotOwner.BotsGroup, EBotEnemyCause.callForHelp1);
+                }
+                BotOwner.Memory.AddEnemy(shooter, groupInfo, true);
+                infos.TryGetValue(shooter, out info);
             }
+            return info;
+        }
 
-            var goalEnemy = BotOwner.Memory.GoalEnemy;
-            if (goalEnemy != null && goalEnemy.Person?.ProfileId == threatEnemy.ProfileId)
-            {
-                return;
-            }
+        protected static bool IsValidEnemy(EnemyInfo info)
+        {
+            var person = info?.Person;
+            if (person?.HealthController?.IsAlive != true || Tools.IsForbiddenEnemy(person)) return false;
+            var bot = person.AIData?.BotOwner;
+            return bot == null || (bot.Brain != null && bot.BotState != EBotState.NonActive);
+        }
 
-            if (BotOwner.EnemiesController.EnemyInfos.TryGetValue(threatEnemy, out var enemyInfo))
+        protected void RefreshCombatGoal(float time, bool threat)
+        {
+            var current = BotOwner.Memory.GoalEnemy;
+            var changed = current != _decisionEnemy;
+            var hit = McsBotPlayerData.LastHitTime;
+            if ((threat || changed || current != null || _wasFightActive || time - _lastCanShootTime <= 2f)
+                && (changed || hit > _evaluatedHitTime || time >= _nextRecalcGoalTime))
             {
-                BotOwner.Memory.GoalEnemy = enemyInfo;
-                _nextRecalcGoalTime = 0f;
+                _nextRecalcGoalTime = time + 0.1f;
+                UpdateGoalEnemyWithHysteresis(time);
             }
+            _evaluatedHitTime = hit;
+            _decisionEnemy = BotOwner.Memory.GoalEnemy;
+            _nextBlockedGoalCheck = time + 1f;
+        }
+
+        private EnemyInfo GetPriorityThreat(float time, EnemyInfo current, EnemyInfo candidate)
+        {
+            var shooter = GetRecentShooter(time);
+            var threat = McsBotPlayerData.McsAILeadPlayer?.GetLeadThreatEnemy();
+            EnemyInfo lead = null;
+            if (threat != null) BotOwner.EnemiesController.EnemyInfos.TryGetValue(threat, out lead);
+            if (!IsValidEnemy(lead)) lead = null;
+            if (!IsValidEnemy(shooter)) shooter = null;
+            if (shooter is { IsVisible: true, CanShoot: true }) return shooter;
+            if (lead is { IsVisible: true, CanShoot: true }) return lead;
+            if (current is { IsVisible: true, CanShoot: true }) return null;
+            if (candidate is { IsVisible: true, CanShoot: true }) return candidate;
+
+            // The native chooser may prefer an occluded enemy over another clear shot.
+            EnemyInfo nearest = null;
+            foreach (var info in BotOwner.EnemiesController.EnemyInfos.Values)
+            {
+                if (info is { IsVisible: true, CanShoot: true } && IsValidEnemy(info)
+                    && (nearest == null || info.Distance < nearest.Distance)) nearest = info;
+            }
+            return nearest ?? shooter ?? lead;
         }
 
         public virtual bool TrySelectNearestLeadVisibleEnemy(float time)
@@ -2555,7 +2614,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             var minSqrDistance = float.MaxValue;
             foreach (var leadVisibleEnemy in leadVisibleEnemies)
             {
-                if (leadVisibleEnemy == null || !leadVisibleEnemy.HealthController.IsAlive || Tools.IsForbiddenEnemy(leadVisibleEnemy))
+                if (leadVisibleEnemy == null || leadVisibleEnemy.HealthController?.IsAlive != true || Tools.IsForbiddenEnemy(leadVisibleEnemy))
                 {
                     continue;
                 }
@@ -2578,8 +2637,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return false;
             }
 
-            BotOwner.Memory.GoalEnemy = nearestEnemyInfo;
-            _nextRecalcGoalTime = 0f;
+            AcceptGoalEnemy(nearestEnemyInfo, time);
             return true;
         }
 
@@ -2668,6 +2726,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             var candidateEnemy = BotOwner.EnemyChooser.FindDangerEnemy();
+            if (!IsValidEnemy(candidateEnemy)) candidateEnemy = null;
+            var priority = GetPriorityThreat(time, currentGoalEnemy, candidateEnemy);
+            if (priority != null)
+            {
+                AcceptGoalEnemy(priority, time);
+                return;
+            }
             if (candidateEnemy == null)
             {
                 if (BotOwner.Memory.GoalEnemy == null && BotOwner.Memory.HaveGoal)
@@ -2692,7 +2757,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             var currentAlive = currentPerson != null && currentPerson.HealthController != null && currentPerson.HealthController.IsAlive;
             var currentStillViable = currentAlive && currentGoalEnemy.IsVisible && currentGoalEnemy.CanShoot;
 
-            if (currentAlive && IsLeadThreatEnemy(currentPerson) && !IsLeadThreatEnemy(candidateEnemy.Person))
+            if (currentStillViable && IsLeadThreatEnemy(currentPerson) && !IsLeadThreatEnemy(candidateEnemy.Person))
             {
                 return;
             }
@@ -2703,6 +2768,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return;
             }
 
+            if (!candidateEnemy.IsVisible || !candidateEnemy.CanShoot) return;
             if (IsLeadThreatEnemy(candidateEnemy.Person))
             {
                 AcceptGoalEnemy(candidateEnemy, time);
@@ -2714,8 +2780,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return;
             }
 
-            if (candidateEnemy.IsVisible && candidateEnemy.CanShoot
-                && candidateEnemy.Distance <= currentGoalEnemy.Distance * 0.75f)
+            if (candidateEnemy.Distance <= currentGoalEnemy.Distance * 0.75f)
             {
                 AcceptGoalEnemy(candidateEnemy, time);
                 return;
@@ -2726,7 +2791,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
         public virtual void AcceptGoalEnemy(EnemyInfo goalEnemy, float time)
         {
             // 目标选择链路的最后落点：即使有遗漏入口把禁敌角色送进来，也在这里挡掉
-            if (goalEnemy != null && Tools.IsForbiddenEnemy(goalEnemy.Person))
+            if (goalEnemy == BotOwner.Memory.GoalEnemy || (goalEnemy != null && !IsValidEnemy(goalEnemy)))
             {
                 return;
             }

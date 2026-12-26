@@ -127,6 +127,7 @@ namespace MiyakoCarryService.Client.Datas
         public Dictionary<string, float> FastOpenDoorCooldowns = new();
         public float LastHitTime = -999f;
         public Player LastHitShooter = null;
+        public Vector3 LastHitDirection;
         public float LastShotAtTime = -999f;
         public float SuppressionNumber = 0f;
         public bool IsHeavySuppressed => SuppressionNumber >= 3f;

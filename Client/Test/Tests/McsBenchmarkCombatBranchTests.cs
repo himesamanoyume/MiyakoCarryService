@@ -136,7 +136,7 @@ namespace MiyakoCarryService.Client.Test.Tests
         /// </summary>
         private static readonly string[] FightLineAliveFamily =
         {
-            "Mcs:FightNoEnemy", "Mcs:ShiftCover", "Mcs:CoverPeak", "Mcs:MeleeAttack", "Mcs:SmokeGrenad",
+            "Mcs:FightNoEnemy", "Mcs:ReactToHit", "Mcs:ShiftCover", "Mcs:CoverPeak", "Mcs:MeleeAttack", "Mcs:SmokeGrenad",
             "Mcs:DogFight", "Mcs:AttackMovingClose", "Mcs:SuppressedSeekCover", "Mcs:SeekCover",
             "Mcs:AttackMoving", "Mcs:StandAndShoot", "Mcs:RushEnemyNear", "Mcs:SuppressFire",
             "Mcs:RushEnemy1", "Mcs:RushEnemy2", "Mcs:MonitorBlockedLine", "Mcs:FlankForClearShot",
