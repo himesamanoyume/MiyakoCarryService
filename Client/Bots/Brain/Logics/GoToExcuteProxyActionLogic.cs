@@ -150,7 +150,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             {
                 if (now < state.DoorDeadline) return;
                 data.Release(BotOwner);
-                if (++state.DoorAttempts >= 3 || !data.TryApproach(BotOwner, out var next, state.TargetPos))
+                if (state.ClearingGate || ++state.DoorAttempts >= 3 || !data.TryApproach(BotOwner, out var next, state.TargetPos))
                 {
                     FinishDoor(state, false);
                     return;
@@ -161,7 +161,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
             var at = BotOwner.Position;
-            if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, 0.4f))
+            state.ClearingGate = DoorData.WoodsGate(state.Player.Location, door.Id, door.GetViewDirection(at));
+            if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, state.ClearingGate ? 0.25f : 0.4f))
             {
                 BotOwner.GoToSomePointData.UpdateToGo(false, 0.9f);
                 BotOwner.Steering.LookToMovingDirection();
@@ -169,10 +170,16 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
             BotOwner.StopMove();
+            if (state.ClearingGate && (!state.Player.MovementContext.IsGrounded || at.z < 66.45f || state.Player.ExfiltrationPoint != null
+                || !NavGapDetector.CanStand(at) || TrapAvoidanceMgr.Blocked(at, at, BotOwner)))
+            {
+                FinishDoor(state, false);
+                return;
+            }
             var handle = door.GetViewDirection(at);
             BotOwner.Steering.LookToPoint(handle);
             if (door.DoorState is not (EDoorState.Locked or EDoorState.Shut) || state.Player.MovementContext.CanInteract != null
-                || !data.CanReachHandle(at) || Vector3.Angle(Vector3.ProjectOnPlane(handle - at, Vector3.up), state.Player.MovementContext.PlayerRealForward) > 35f
+                || !data.CanReachHandle(at, state.ClearingGate) || Vector3.Angle(Vector3.ProjectOnPlane(handle - at, Vector3.up), state.Player.MovementContext.PlayerRealForward) > 35f
                 || !data.Reserve(BotOwner))
             {
                 if (BotOwner.Mover._lastTimePosChanged + 5f < now) state.DoorDeadline = now;

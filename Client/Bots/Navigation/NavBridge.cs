@@ -355,7 +355,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 "bigmap" when start.x < 0f && Near(new(309.5f, -2.18f, -174.32f)) =>
                     [new(-89.9f, -9.85f, -135.02f), new(133.61f, 1.24f, -146.77f), new(306.66f, 1.39f, -177.4f)],
                 "bigmap" when start.z > -100f && Near(new(139.59f, 3.8f, -324.71f)) => [new(14.54f, 1.17f, -98.13f), new(45.49f, 1.18f, -172.9f)],
-                "bigmap" when Near(new(20.944f, -0.578f, 139.606f)) => [new(-2.98f, -4.87f, 117.32f), new(18.45f, -1.06f, 119.14f)],
+                "bigmap" when Near(new(20.944f, -0.578f, 139.606f), 7f) => CustomsRoad(start, alternate),
                 "TarkovStreets" when start.x > 50f && Near(new(-267.04f, -1.535f, 219.48f)) =>
                     [new(74.46f, 2.68f, 246.25f), new(-109.1f, 2.32f, 217.83f), new(-200.73f, 2.29f, 218.66f)],
                 "TarkovStreets" when start.x > -230f && Near(new(-263.41f, 2.9f, 43.19f)) => [new(-243.97f, 2.25f, 124.54f), new(-258.17f, 2.27f, 104.61f)],
@@ -368,6 +368,18 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             };
         }
 
+        internal static Vector3[] CustomsRoad(Vector3 start, bool alternate)
+        {
+            if (!alternate) return start.x > 150f
+                ? [new(132.68f, -0.81f, 51.24f), new(60.26f, -2.28f, 80.88f), new(34.19f, -1.44f, 87.22f), new(18.45f, -1.06f, 119.14f)]
+                : [new(-2.98f, -4.87f, 117.32f), new(18.45f, -1.06f, 119.14f)];
+            if (start.x < -120f && start.z < 0f)
+                return [new(-106.33f, 0.39f, 9.14f), new(-38.03f, 0.39f, 4.13f), new(16.38f, -1.14f, 26.55f), new(18.45f, -1.06f, 119.14f)];
+            return start.x > 365f && start.z > 75f
+                ? [new(319.61f, -1.33f, 16.4f), new(191.69f, -0.69f, 35.96f), new(132.68f, -0.81f, 51.24f),
+                    new(60.26f, -2.28f, 80.88f), new(18.45f, -1.06f, 119.14f)] : null;
+        }
+
         private bool TryReconnect(BotOwner owner, Vector3 start, Vector3 target, Vector3[] partial, out Vector3[] corners)
         {
             corners = null;
@@ -377,6 +389,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return RejectLeg("noMesh", 0, 1, start, target, null);
             var road = Road(owner.GetPlayer.Location, start, target, false);
             if (road != null && TryVia(start, target, road, out corners)) return true;
+            if (road != null && owner.GetPlayer.Location == "bigmap" && (target - new Vector3(20.944f, -0.578f, 139.606f)).sqrMagnitude <= 49f
+                && CustomsRoad(start, true) is { } alternative && TryVia(start, target, alternative, out corners)) return true;
             var at = origin.position;
             var legs = new List<Vector3[]>();
             var remaining = distance;
@@ -732,6 +746,89 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
             return NearWindow(start) && OfficeTarget(map, start, target)
                 && NavGapDetector.TryExit(owner, ENavPassage.OfficeEntry, start, target, out gap);
+        }
+
+        internal static Vector3[] TrimApproach(Vector3[] route, float limit)
+        {
+            var result = new List<Vector3> { route[0] };
+            for (var i = 1; i < route.Length && limit > 0f; i++)
+            {
+                var delta = route[i] - route[i - 1];
+                var length = delta.magnitude;
+                if (length < 0.001f) continue;
+                result.Add(length > limit ? route[i - 1] + delta * (limit / length) : route[i]);
+                limit -= length;
+            }
+            return result.ToArray();
+        }
+
+        private float _nextBusProbe;
+
+        internal bool TryBus(BotOwner owner, McsBotPlayerData state, TransitData bus, BoxCollider box, out Vector3[] corners)
+        {
+            corners = null;
+            if (Time.time < _nextBusProbe || CoolingDown || IsCrossing) return false;
+            _nextBusProbe = Time.time + 0.75f;
+            var start = owner.Position;
+            _routeFailure = null;
+            _recoveryQueries = 0;
+            var openings = 0;
+            var edges = 0;
+            string first = null;
+            for (var i = 0; i < 68 && openings < 3; i++)
+            {
+                if (!bus.BusEntrance(owner, box, i, out var edge, out var floor, out var face, out var issue))
+                {
+                    if (issue is not ("floor" or "edge")) { edges++; first ??= issue; }
+                    continue;
+                }
+                openings++;
+                Vector3[] approach = [start];
+                if (!Arrived(start, edge, 0.3f) && !TryLeg(start, edge, out approach)
+                    && (!TryVia(start, edge, CustomsRoad(start, false), out approach)
+                        && (CustomsRoad(start, true) is not { } alternate || !TryVia(start, edge, alternate, out approach)))) continue;
+                if (bus.Crosses(approach) || TrapAvoidanceMgr.Current is not { } traps
+                    || approach.Length > 1 && (!traps.ClearDetour(owner, approach, string.Empty) || traps.FirstBarrier(owner, start, approach, out _))
+                    || !traps.ClearDetour(owner, [edge, floor], string.Empty)) continue;
+                var remaining = NavGapDetector.PathLength(approach);
+                if (remaining > 8f)
+                {
+                    if (!bus.ReadyToFollow(state))
+                    {
+                        var prefix = TrimApproach(approach, Mathf.Min(15f, remaining - 3f));
+                        var stop = prefix[^1];
+                        if (!bus.Outside(stop, 2f)) continue;
+                        state.EscortStop = stop;
+                        state.RetryEscortStop = false;
+                        state.NextEscortReview = Time.time + 1f;
+                        corners = prefix;
+                        return true;
+                    }
+                    corners = approach;
+                    return true;
+                }
+                if (!bus.ReadyToFollow(state))
+                {
+                    if (!bus.Outside(start, 2f) || TrapAvoidanceMgr.Blocked(start, start, owner)) continue;
+                    state.EscortStop = start;
+                    state.RetryEscortStop = true;
+                    state.NextEscortReview = Time.time + 2f;
+                    corners = [start];
+                    return true;
+                }
+                _gapTarget = floor;
+                state.TargetPos = floor;
+                _gap = new NavGapInfo { Trigger = box, NearPoint = edge, FarPoint = floor, Way = [.. approach, floor],
+                    Type = face.collider == null ? ENavGapType.Bridge : ENavGapType.StepUp,
+                    Obstacle = face.collider, ObstacleFace = face.collider == null ? null : face.point };
+                corners = _gap.Way;
+                _executor.Begin(_gap, owner);
+                return true;
+            }
+            _routeFailure = $"bus edges={edges} openings={openings} first={first} {_routeFailure}";
+            _firstFailure ??= _routeFailure;
+            Trace(owner, "busRejected", start, box.bounds.center, true);
+            return false;
         }
 
         public bool TryPlanStepDown(BotOwner botOwner, Vector3 targetPos, NavMeshPath path)

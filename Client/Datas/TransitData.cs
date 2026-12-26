@@ -4,6 +4,10 @@ using EFT.Interactive;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
+using UnityEngine.AI;
+using EFT;
+using MiyakoCarryService.Client.Mgrs;
+using MiyakoCarryService.Client.Bots.Navigation;
 
 namespace MiyakoCarryService.Client.Datas
 {
@@ -16,6 +20,93 @@ namespace MiyakoCarryService.Client.Datas
         {
             _transitRef = new WeakReference<TransitPoint>(transitPoint);
             _colliders = transitPoint.transform.GetComponentsInChildren<Collider>().ToList();
+        }
+
+        internal static bool CustomsBus(string map, string name, int id, string destination, Vector3 center) =>
+            map == "bigmap" && name == "CUS_TRANSIT_42" && id == 42 && destination == "Shoreline"
+            && NavBridge.Arrived(center, new(20.944f, -0.578f, 139.606f), 0.5f);
+
+        internal BoxCollider BusTrigger(string map)
+        {
+            var point = TransitPoint;
+            if (map != "bigmap" || point == null || !point.IsActive || point.parameters.name != "CUS_TRANSIT_42") return null;
+            var box = point.GetComponent<BoxCollider>();
+            return box != null && box.enabled && box.isTrigger && box.gameObject.activeInHierarchy
+                && CustomsBus(map, point.parameters.name, point.parameters.id, point.parameters.location, box.bounds.center) ? box : null;
+        }
+
+        internal static Vector3 LandingProbe(int index) => index switch
+        {
+            0 => new(22.25f, 0f, 135.80f),
+            1 => new(21.60f, 0f, 135.80f),
+            2 => new(22.25f, 0f, 134.65f),
+            3 => new(21.60f, 0f, 137f),
+            _ => new(21.30f - (index - 4) / 3 * 0.3f, 0f, 135.80f + ((index - 4) % 3 - 1) * 0.55f)
+        };
+
+        internal static (float Side, float Along) BusDoor(int index)
+        {
+            var row = index / 2;
+            return (index % 2 == 0 ? 1f : -1f, (row + 1) / 2 * (row % 2 == 0 ? -0.4f : 0.4f));
+        }
+
+        private bool BusFloor(BotOwner owner, BoxCollider box, Vector3 probe, out Vector3 floor)
+        {
+            floor = default;
+            var bounds = box.bounds;
+            probe.y = bounds.max.y;
+            if (!Physics.Raycast(probe, Vector3.down, out var hit, bounds.size.y, LayersMaskController.PlayerStaticCollisionsMask,
+                QueryTriggerInteraction.Ignore) || hit.normal.y < 0.75f || hit.collider.GetComponentInParent<Door>() != null
+                || !Inside(hit.point) || !NavGapDetector.CanStand(hit.point) || TrapAvoidanceMgr.Blocked(hit.point, hit.point, owner)) return false;
+            floor = hit.point;
+            return true;
+        }
+
+        internal bool OnBusFloor(BotOwner owner, BoxCollider box, Vector3 at) => Inside(at)
+            && BusFloor(owner, box, at, out var floor) && NavBridge.Arrived(at, floor, 0.3f);
+
+        internal bool TryBusFloor(BotOwner owner, out Vector3 floor)
+        {
+            floor = default;
+            var box = BusTrigger(owner.GetPlayer.Location);
+            if (box == null) return false;
+            for (var i = 0; i < 10; i++)
+                if (BusFloor(owner, box, LandingProbe(i), out floor)) return true;
+            if (BusFloor(owner, box, box.bounds.center, out floor)) return true;
+            for (var i = 10; i < 68; i++)
+                if (BusEntrance(owner, box, i, out _, out floor, out _, out _)) return true;
+            return false;
+        }
+
+        internal bool BusEntrance(BotOwner owner, BoxCollider box, int index, out Vector3 edge, out Vector3 floor, out RaycastHit face, out string issue)
+        {
+            edge = floor = default;
+            face = default;
+            var sideDoor = index >= 10;
+            var outer = new Vector3(22.9f, -1.3f, 135.8f);
+            var inner = sideDoor ? default : LandingProbe(index);
+            if (sideDoor)
+            {
+                var transform = box.transform;
+                var axis = box.size.x * Mathf.Abs(transform.lossyScale.x) > box.size.z * Mathf.Abs(transform.lossyScale.z)
+                    ? transform.right : transform.forward;
+                axis = Vector3.ProjectOnPlane(axis, Vector3.up).normalized;
+                var (side, along) = BusDoor(index - 10);
+                var row = box.bounds.center + axis * along;
+                var across = Vector3.Cross(Vector3.up, axis) * side;
+                outer = row + across * 1.95f;
+                outer.y = -1.3f;
+                inner = row + across * 0.4f;
+            }
+            issue = "floor";
+            if (!BusFloor(owner, box, inner, out floor)) return false;
+            if (!sideDoor && (!Inside(floor + Vector3.right * 0.4f) || !Inside(floor - Vector3.right * 0.4f)
+                || !Inside(floor + Vector3.forward * 0.4f) || !Inside(floor - Vector3.forward * 0.4f))) return false;
+            issue = "edge";
+            if (!NavMesh.SamplePosition(outer, out var mesh, sideDoor ? 0.65f : 0.4f, -1)
+                || !NavGapDetector.Supported(mesh.position, out edge) || Mathf.Abs(edge.y - outer.y) > 0.6f
+                || Inside(edge) || !NavGapDetector.CanStand(edge) || NavGapExecutor.IsVaultBlacklisted(edge)) return false;
+            return NavGapDetector.BusClear(owner, edge, floor, sideDoor, out face, out issue);
         }
 
         public override string GetActionName() => TransitPoint.parameters.description.McsLocalized();

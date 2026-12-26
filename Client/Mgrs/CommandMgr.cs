@@ -688,7 +688,12 @@ namespace MiyakoCarryService.Client.Mgrs
                         TriggerData zone = exit;
                         zone ??= Gameloop.GetDatas<TransitData, TransitDataMgr>().FirstOrDefault(x => x.TransitPoint?.parameters.name == ctx.TargetId);
                         zone ??= MgrAccessor.Get<QuestDataMgr>().FindQuestData(ctx.TargetId);
-                        if (zone != null && zone.TryFloor(botOwner, ctx.Position, out var actual))
+                        if (zone is TransitData bus && bus.BusTrigger(mcsBotPlayer.Location) != null)
+                        {
+                            ctx.Position = bus.TryBusFloor(botOwner, out var landing) ? landing : null;
+                            mcsBotPlayerData.EscortZone = bus;
+                        }
+                        else if (zone != null && zone.TryFloor(botOwner, ctx.Position, out var actual))
                         {
                             ctx.Position = actual;
                             mcsBotPlayerData.EscortZone = zone;
