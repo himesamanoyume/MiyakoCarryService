@@ -114,6 +114,18 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 ReportFightState(fightActive, time);
 
                 needHeal = (BotOwner.Medecine.FirstAid.Damaged && BotOwner.Medecine.FirstAid.HaveSmth2Use) || (BotOwner.Medecine.SurgicalKit.Damaged && BotOwner.Medecine.SurgicalKit.HaveSmth2Use);
+                if (!fightActive && !McsBotPlayerData.IsTaskRunning && !NavBridge.IsCrossing)
+                {
+                    McsBotPlayerData.ReviewWounds(true);
+                    if (!McsBotPlayerData.KeepLootAfterContact())
+                    {
+                        _currentMoveRetries = 0;
+                        _currentMoveTarget = null;
+                        _nextUpdatePosTime = 0f;
+                    }
+                    if (McsBotPlayerData.UrgentWound)
+                        needHeal = BotOwner.Medecine.Using || McsBotPlayerData.CanTreatWound && BotOwner.Medecine.FirstAid.Damaged;
+                }
                 mcsLeadPlayerPos = BotOwner.GetMcsLeadPlayerPos(McsBotPlayerData);
                 sqrDistance = BotOwner.Position.McsSqrDistance(mcsLeadPlayerPos);
                 tooClose = sqrDistance <= TOO_CLOSE_FROM_LEAD_DISTANCE * TOO_CLOSE_FROM_LEAD_DISTANCE;
@@ -764,7 +776,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     return new Action(typeof(HoldPositionLogic), "Mcs:HoldPositionCommand3");
                 }
 
-                if (BotOwner.Medecine.Stimulators.HaveSmt && Time.time > _nextStimCheckTime)
+                if (!McsBotPlayerData.UrgentWound && BotOwner.Medecine.Stimulators.HaveSmt && Time.time > _nextStimCheckTime)
                 {
                     _nextStimCheckTime = Time.time + 30f;
                     return new Action(typeof(HealStimulatorsLogic), "Mcs:UseStim");
@@ -812,6 +824,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     }
                 }
 
+                if (!fightActive && McsBotPlayerData.UrgentWound && !hasTravelTask && !McsBotPlayerData.IsTaskRunning
+                    && McsBotPlayerData.LootingTarget == null && !McsBotPlayerData.HasAnyIntent(Intents.ShouldClearArea, Intents.ShouldExfil, Intents.ShouldFollowMe))
+                {
+                    if (sqrDistance <= 36f && !BotOwner.Memory.IsInCover && TryGetCombatCoverTarget(mcsLeadPlayerPos, out var shelter)
+                        && (shelter - mcsLeadPlayerPos).sqrMagnitude <= 36f && TryRefreshCommonTarget(shelter, time))
+                    {
+                        ApplyMovePoint();
+                        return new Action(typeof(GoToPointLogic), "Mcs:WoundedCover");
+                    }
+                    if (sqrDistance <= 16f && !tooClose) return new Action(typeof(HoldPositionLogic), "Mcs:WoundedHold");
+                }
                 TryRefreshLeadTarget(mcsLeadPlayerPos, time);
 
                 if (NavBridge.IsCrossing || sqrDistance >= TOO_FAR_FROM_LEAD_DISTANCE * 1 || tooClose)

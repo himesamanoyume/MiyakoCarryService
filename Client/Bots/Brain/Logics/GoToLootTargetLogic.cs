@@ -46,6 +46,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             if (now >= _nextCheck)
             {
                 _nextCheck = now + 0.25f;
+                if (!state.KeepLootAfterContact()) return;
                 if (!state.TryGetLootPosition(out var position))
                 {
                     state.FinishLoot(true);
@@ -152,6 +153,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 token.ThrowIfCancellationRequested();
                 if (taken)
                 {
+                    if (item is Meds && !BotOwner.Medecine.Using) BotOwner.Medecine.FirstAid.McsRefreshMeds();
                     BotOwner.TalkMsg(new McsMsg
                     {
                         PhraseTrigger = EPhraseTrigger.LootGeneric,

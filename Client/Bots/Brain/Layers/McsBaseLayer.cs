@@ -997,6 +997,14 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
         public virtual bool EndHoldPosition()
         {
             if (CurrentAction?.Reason == "Mcs:ReactToHit") return true;
+            if (CurrentAction?.Reason == "Mcs:WoundedHold")
+            {
+                var state = McsBotPlayerData;
+                if (state?.LeadPlayer == null) return true;
+                state.ReviewWounds(true);
+                return !state.UrgentWound || state.CanTreatWound || state.LootingTarget != null || CanShootNow() || IsApproachingThreat()
+                    || (BotOwner.Position - state.LeadPlayer.Position).sqrMagnitude > 16f;
+            }
             if (_currentMoveRetries > 0 || NavBridge.CoolingDown) return Time.time >= _nextUpdatePosTime || CanShootNow() || IsApproachingThreat();
             if (McsBotPlayerData == null)
             {
@@ -1123,6 +1131,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             if (CanShootNow() || IsApproachingThreat())
             {
                 state.FinishLoot(false);
+                _nextUpdatePosTime = 0f;
+                return true;
+            }
+            if (!NavBridge.IsCrossing && !state.KeepLootAfterContact())
+            {
+                BotOwner.StopMove();
+                _currentMoveTarget = null;
                 _nextUpdatePosTime = 0f;
                 return true;
             }

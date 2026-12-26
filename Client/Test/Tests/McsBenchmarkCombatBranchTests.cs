@@ -199,6 +199,12 @@ namespace MiyakoCarryService.Client.Test.Tests
 
         public override IEnumerator Execute(McsBenchmarkContext context)
         {
+            context.Check("combat.woundRisk", "出血、要害低血量和持续失血均阻止普通搜刮",
+                Datas.McsBotPlayerData.CriticalWound(true, 1f, 1f, false)
+                && Datas.McsBotPlayerData.CriticalWound(false, 0.64f, 1f, false)
+                && Datas.McsBotPlayerData.CriticalWound(false, 1f, 0.64f, false)
+                && Datas.McsBotPlayerData.CriticalWound(false, 1f, 1f, true)
+                && !Datas.McsBotPlayerData.CriticalWound(false, 0.65f, 1f, false));
             var leadPlayer = context.LeadPlayer;
             var botPlayers = context.BotPlayers;
 

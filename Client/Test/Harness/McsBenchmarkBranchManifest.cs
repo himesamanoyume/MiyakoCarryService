@@ -94,6 +94,8 @@ namespace MiyakoCarryService.Client.Test.Harness
             "Mcs:UseStim",
             "Mcs:CommonHealing2",
             "Mcs:GoToLootTarget",
+            "Mcs:WoundedCover",
+            "Mcs:WoundedHold",
             "Mcs:TooClose3",
             "Mcs:TooFar3",
             "Mcs:Partoling3",
@@ -199,7 +201,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             "Mcs:ClearAreaGoToPoint",
         };
 
-        /// <summary>通用层（10 条）：指令、拾取、用药、距离/巡逻——绝大多数测试项都会走到这一块。</summary>
+        /// <summary>通用层（12 条）：指令、拾取、用药、距离/巡逻——绝大多数测试项都会走到这一块。</summary>
         public static readonly string[] CommonReasons =
         {
             "Mcs:DropTargetLootCommand",
@@ -209,6 +211,8 @@ namespace MiyakoCarryService.Client.Test.Harness
             "Mcs:UseStim",
             "Mcs:CommonHealing2",
             "Mcs:GoToLootTarget",
+            "Mcs:WoundedCover",
+            "Mcs:WoundedHold",
             "Mcs:TooClose3",
             "Mcs:TooFar3",
             "Mcs:Partoling3",

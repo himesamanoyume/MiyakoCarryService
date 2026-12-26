@@ -10,6 +10,9 @@ using EFT.HealthSystem;
 using EFT.InventoryLogic;
 using EFT.Interactive;
 using MiyakoCarryService.Client.Enums;
+using MiyakoCarryService.Client.Bots.Navigation;
+using MiyakoCarryService.Client.Mgrs;
+using UnityEngine.AI;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Misc;
 using MiyakoCarryService.Client.Utils;
@@ -142,6 +145,7 @@ namespace MiyakoCarryService.Client.Datas
         {
             if (_lootInteraction != interaction) return;
             _lootInteraction = null;
+            _nextWoundCheck = _nextEmergencyNeedCheckTime = 0f;
             IsTaskRunning = false;
             _restoreLootWeaponRetries = 0;
             _nextRestoreLootWeaponTime = Time.time;
@@ -223,6 +227,17 @@ namespace MiyakoCarryService.Client.Datas
         private const int DEFAULT_MAG_CAPACITY = 30;
         private const int REQUIRED_MAG_COUNT = 3;
         private float _nextEmergencyNeedCheckTime = 0f;
+        private float _nextWoundCheck;
+        private float _nextWoundReport;
+        private float _nextMedicalPathCheck;
+        private Meds _woundMed;
+        private float _lastHealth;
+        private float _losingHealthUntil;
+        private EDamageEffectType? _bleeding;
+        private EBodyPart _woundPart;
+        private readonly List<Meds> _availableMeds = new();
+        internal bool UrgentWound { get; private set; }
+        internal bool CanTreatWound { get; private set; }
         private ELootNeedType _cachedEmergencyLootNeed = ELootNeedType.None;
         private HashSet<EDamageEffectType> _missingMedEffects = new();
         private string _enemyVelocityKey = null;
@@ -531,17 +546,117 @@ namespace MiyakoCarryService.Client.Datas
             }
         }
 
+        internal static bool CriticalWound(bool bleeding, float head, float chest, bool losingHealth) =>
+            bleeding || head < 0.65f || chest < 0.65f || losingHealth;
+
+        private bool TreatsWound(Meds med)
+        {
+            if (med == null) return false;
+            if (_bleeding.HasValue) return BotOwner.Medecine.FirstAid.CanTreatEffect(med, _bleeding.Value);
+            return med is MedKit && med.TryGetItemComponent(out MedKitComponent kit) && kit.HpResource > 0f
+                && Player.HealthController.CanApplyItem(med, _woundPart);
+        }
+
+        internal void ReviewWounds(bool report = false)
+        {
+            var now = Time.time;
+            var player = Player;
+            var health = player?.HealthController;
+            if (health?.IsAlive != true || BotOwner?.Medecine?.FirstAid == null) return;
+            if (now >= _nextWoundCheck)
+            {
+                _nextWoundCheck = now + 0.5f;
+                var heavy = health.FindExistingEffect<IHeavyBleeding>(EBodyPart.Common);
+                var light = health.FindExistingEffect<ILightBleeding>(EBodyPart.Common);
+                var head = health.GetBodyPartHealth(EBodyPart.Head, false).Normalized;
+                var chest = health.GetBodyPartHealth(EBodyPart.Chest, false).Normalized;
+                var total = health.GetBodyPartHealth(EBodyPart.Common, false).Current;
+                if (_lastHealth > total + 0.05f && now - LastHitTime > 1f) _losingHealthUntil = now + 2f;
+                _lastHealth = total;
+                _bleeding = heavy != null ? EDamageEffectType.HeavyBleeding : light != null ? EDamageEffectType.LightBleeding : null;
+                _woundPart = heavy?.BodyPart ?? light?.BodyPart ?? (head < chest ? EBodyPart.Head : EBodyPart.Chest);
+                var urgent = CriticalWound(_bleeding.HasValue, head, chest, now < _losingHealthUntil);
+                if (urgent != UrgentWound) _nextEmergencyNeedCheckTime = 0f;
+                UrgentWound = urgent;
+                CanTreatWound = false;
+                _woundMed = null;
+                if (!urgent) return;
+                if (BotOwner.Settings.FileSettings.Mind.CAN_USE_MEDS && player.InventoryController != null)
+                {
+                    _availableMeds.Clear();
+                    player.InventoryController.GetAcceptableItemsNonAlloc(BotMedecine.anySlots, _availableMeds);
+                    foreach (var med in _availableMeds)
+                    {
+                        if (!TreatsWound(med)) continue;
+                        CanTreatWound = true;
+                        _woundMed = med;
+                        break;
+                    }
+                    _availableMeds.Clear();
+                }
+            }
+            if (report && _woundMed != null && !BotOwner.Medecine.Using && !IsTaskRunning
+                && BotOwner.Medecine.FirstAid.CurUsingMeds != _woundMed)
+            {
+                BotOwner.Medecine.FirstAid.CurUsingMeds = _woundMed;
+                BotOwner.Medecine.FirstAid.GetDamaged();
+            }
+            if (report && UrgentWound && !CanTreatWound && now >= _nextWoundReport && !IsTaskRunning)
+            {
+                _nextWoundReport = now + 30f;
+                BotOwner.TalkMsg(new Models.McsMsg { PhraseTrigger = EPhraseTrigger.NeedMedkit });
+            }
+        }
+
+        internal bool KeepLootAfterContact()
+        {
+            if (HasIntent(Intents.ShouldLootProxyAction) || IsTaskRunning || LootingTarget == null) return true;
+            ReviewWounds();
+            if (!UrgentWound) return true;
+            if (!CanTreatWound && LootingTarget.Item is Meds med && TreatsWound(med) && TryGetLootPosition(out var at)
+                && (at - BotOwner.Position).sqrMagnitude <= 64f && (Time.time < _nextMedicalPathCheck || SafeMedicalPickup(at)))
+            {
+                if (Time.time >= _nextMedicalPathCheck) _nextMedicalPathCheck = Time.time + 0.5f;
+                return true;
+            }
+            FinishLoot(false);
+            return false;
+        }
+
+        private bool SafeMedicalPickup(Vector3 at)
+        {
+            var from = BotOwner.Position;
+            if ((at - from).sqrMagnitude > 64f || Mathf.Abs(at.y - from.y) > 1.8f
+                || !NavMesh.SamplePosition(at, out var floor, 1.6f, -1) || Mathf.Abs(floor.position.y - from.y) > 0.65f
+                || TrapAvoidanceMgr.Blocked(floor.position, floor.position) || !NavGapDetector.CanStand(floor.position)) return false;
+            if (Physics.Linecast(floor.position + Vector3.up, at + Vector3.up * 0.1f, out var barrier,
+                LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore) && (barrier.point - at).sqrMagnitude > 0.25f) return false;
+            if (NavBridge.Arrived(from, floor.position, 0.35f)) return true;
+            if (!NavBridge.TryLeg(from, floor.position, out var path) || NavGapDetector.PathLength(path) > 10f) return false;
+            for (var i = 1; i < path.Length; i++)
+                if (TrapAvoidanceMgr.Blocked(path[i - 1], path[i])) return false;
+            return true;
+        }
+
         public void SetLootingTarget(List<ItemData> itemDatas)
         {
             if (LootingTarget != null || IsTaskRunning || NeedRestoreLootWeapon || Player?.HealthController?.IsAlive != true
                 || HasAnyIntent(Intents.ShouldLootProxyAction, Intents.ShouldQuestProxyAction, Intents.ShouldFollowMe,
                     Intents.ShouldHoldPosition, Intents.ShouldInteractionProxyAction, Intents.ShouldStationaryWeaponProxyAction,
-                    Intents.ShouldUseStationaryWeapon, Intents.ShouldExfil, Intents.ShouldClearArea, Intents.ShouldEscort, Intents.ShouldGoToPoint))
+                    Intents.ShouldUseStationaryWeapon, Intents.ShouldExfil, Intents.ShouldClearArea, Intents.ShouldEscort, Intents.ShouldGoToPoint,
+                    Intents.ShouldEscortToBtr, Intents.ShouldDropTargetLoot))
             {
                 return;
             }
 
+            ReviewWounds();
             var emergencyLootNeed = GetEmergencyLootNeed();
+            if (UrgentWound)
+            {
+                if (!CanTreatWound && emergencyLootNeed == ELootNeedType.Meds && BotOwner.Settings.FileSettings.Mind.CAN_USE_MEDS)
+                    TrySetEmergencyLootingTarget(itemDatas, ELootNeedType.Meds);
+                return;
+            }
             if (emergencyLootNeed != ELootNeedType.None)
             {
                 if (TrySetEmergencyLootingTarget(itemDatas, emergencyLootNeed))
@@ -1045,6 +1160,8 @@ namespace MiyakoCarryService.Client.Datas
                 return ELootNeedType.None;
             }
 
+            ReviewWounds();
+            if (UrgentWound) return CanTreatWound ? ELootNeedType.None : ELootNeedType.Meds;
             if (Time.time < _nextEmergencyNeedCheckTime)
             {
                 return _cachedEmergencyLootNeed;
@@ -1457,7 +1574,9 @@ namespace MiyakoCarryService.Client.Datas
                         break;
                     case ELootNeedType.Meds:
                         {
-                            var coveredCount = GetCoveredMissingMedEffectCount(lootData, missingMedEffects);
+                            if (UrgentWound && (lootData.Item is not Meds med || !TreatsWound(med) || med.QuestItem
+                                || (lootData.RootTransform.position - botOwner.Position).sqrMagnitude > 64f)) continue;
+                            var coveredCount = UrgentWound ? 1 : GetCoveredMissingMedEffectCount(lootData, missingMedEffects);
                             if (coveredCount > 0)
                             {
                                 candidateLootDatas.Add(lootData);
@@ -1506,6 +1625,12 @@ namespace MiyakoCarryService.Client.Datas
                 candidateLootDatas.Sort((a, b) => a.RootTransform.position.McsSqrDistance(botPos).CompareTo(b.RootTransform.position.McsSqrDistance(botPos)));
             }
 
+            if (UrgentWound)
+            {
+                for (var i = 0; i < Math.Min(4, candidateLootDatas.Count); i++)
+                    if (SafeMedicalPickup(candidateLootDatas[i].RootTransform.position) && TryReserveLoot(candidateLootDatas[i])) return true;
+                return false;
+            }
             return TryReserveLoot(candidateLootDatas.FirstOrDefault());
         }
 
