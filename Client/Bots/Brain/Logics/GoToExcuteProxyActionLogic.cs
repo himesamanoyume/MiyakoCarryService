@@ -96,6 +96,20 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 var offset = BotOwner.Position - targetPos.Value;
                 var sqrDistance = BotOwner.Position.McsSqrDistance(targetPos.Value);
 
+                if (mcsBotPlayerData.Player.Location == "RezervBase" && mcsBotPlayerData.ProxyTargetId == Navigation.NavBridge.PowerSwitchId
+                    && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction))
+                {
+                    if (!Navigation.NavBridge.InPowerRoom(BotOwner.Position) || !Navigation.NavBridge.Arrived(BotOwner.Position, targetPos.Value, 0.65f)) return;
+                    if (Singleton<GameWorld>.Instance.FindInteractableObjectData(mcsBotPlayerData.ProxyTargetId) is not SwitchData power
+                        || !power.PowerStance(mcsBotPlayerData.Player.Location, out var stance) || power.Switch.DoorState != EDoorState.Shut
+                        || !Navigation.NavBridge.Arrived(BotOwner.Position, stance, 0.65f) || !mcsBotPlayerData.Player.MovementContext.IsGrounded
+                        || TrapAvoidanceMgr.Blocked(BotOwner.Position, BotOwner.Position, BotOwner))
+                    {
+                        InteractionCallback(mcsBotPlayerData);
+                        mcsBotPlayerData.MoveResetRequested = true;
+                        return;
+                    }
+                }
                 if (mcsBotPlayerData.Player.Location == "laboratory" && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction)
                     && Singleton<GameWorld>.Instance.FindInteractableObjectData(mcsBotPlayerData.ProxyTargetId) is SwitchData { CabinButton: true } cabin
                     && !cabin.CabinFloor(BotOwner.Position, out _, true))
@@ -139,7 +153,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             {
                 if (now < state.DoorDeadline) return;
                 data.Release(BotOwner);
-                if (++state.DoorAttempts >= 3 || !data.TryApproach(BotOwner, out var next, state.TargetPos))
+                if (state.ClearingGate || ++state.DoorAttempts >= 3 || !data.TryApproach(BotOwner, out var next, state.TargetPos))
                 {
                     FinishDoor(state, false);
                     return;
@@ -150,7 +164,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
             var at = BotOwner.Position;
-            if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, 0.4f))
+            state.ClearingGate = DoorData.WoodsGate(state.Player.Location, door.Id, door.GetViewDirection(at));
+            if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, state.ClearingGate ? 0.25f : 0.4f))
             {
                 BotOwner.GoToSomePointData.UpdateToGo(false, 0.9f);
                 BotOwner.Steering.LookToMovingDirection();
@@ -158,10 +173,16 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
             BotOwner.StopMove();
+            if (state.ClearingGate && (!state.Player.MovementContext.IsGrounded || at.z < 66.45f || state.Player.ExfiltrationPoint != null
+                || !NavGapDetector.CanStand(at) || TrapAvoidanceMgr.Blocked(at, at, BotOwner)))
+            {
+                FinishDoor(state, false);
+                return;
+            }
             var handle = door.GetViewDirection(at);
             BotOwner.Steering.LookToPoint(handle);
             if (door.DoorState is not (EDoorState.Locked or EDoorState.Shut) || state.Player.MovementContext.CanInteract != null
-                || !data.CanReachHandle(at) || Vector3.Angle(Vector3.ProjectOnPlane(handle - at, Vector3.up), state.Player.MovementContext.PlayerRealForward) > 35f
+                || !data.CanReachHandle(at, state.ClearingGate) || Vector3.Angle(Vector3.ProjectOnPlane(handle - at, Vector3.up), state.Player.MovementContext.PlayerRealForward) > 35f
                 || !data.Reserve(BotOwner))
             {
                 if (BotOwner.Mover._lastTimePosChanged + 5f < now) state.DoorDeadline = now;
@@ -226,9 +247,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     var interactionResult = new InteractionResult(EInteractionType.Open);
                     if (interactableObjectData is SwitchData switchData)
                     {
+                        var version = mcsBotPlayerData.IntentVersion;
                         mcsBotPlayerData.Player.ExecuteInteraction(switchData.Switch, interactionResult);
                         await Task.Delay(1000);
-                        InteractionCallback(mcsBotPlayerData);
+                        if (mcsBotPlayerData.IntentVersion == version) InteractionCallback(mcsBotPlayerData);
                     }
                 }
                 else if (mcsBotPlayerData.HasIntent(Intents.ShouldStationaryWeaponProxyAction))

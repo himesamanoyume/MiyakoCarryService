@@ -52,9 +52,68 @@ namespace MiyakoCarryService.Client.Test.Tests
                 NavBridge.Road("Sandbox", Vector3.zero, exit, true)?.Length == 3
                 && NavBridge.Road("Sandbox_high", Vector3.zero, exit, true, true)?.Length == 8
                 && NavBridge.Road("Sandbox", Vector3.zero, exit, false) == null);
+            var south = new Vector3(-282.1f, 6.02f, 422.2f);
+            var road = NavBridge.Road("Lighthouse", new(111.74f, 0.23f, -161.5f), south, false);
+            context.Check("nav.south", "灯塔南路按实际进度跳过已走节点，末段不折返",
+                road?.Length == 4 && NavBridge.Road("Lighthouse", road[0], south, false)?.Length == 3
+                && NavBridge.Road("Lighthouse", road[1], south, false)?.Length == 2
+                && NavBridge.Road("Lighthouse", road[2], south, false)?.Length == 1
+                && NavBridge.Road("Lighthouse", road[3], south, false) == null
+                && NavBridge.Road("Lighthouse", Vector3.zero, south + Vector3.up, false) == null);
+            context.Check("nav.retry", "同一护送目标重试间隔逐次延长至两秒",
+                NavBridge.EscortRetryDelay(1) == 0.8f && NavBridge.EscortRetryDelay(2) == 1.2f
+                && NavBridge.EscortRetryDelay(3) == 1.5f && NavBridge.EscortRetryDelay(4) == 2f);
+            var west = new Vector3(-170.17f, 0.94f, -91.43f);
+            var east = new Vector3(390f, 0f, 90f);
+            context.Check("nav.customs", "海关两岸按起点选择道路，近点不回绕远岸",
+                NavBridge.CustomsRoad(west, false).Length == 2 && NavBridge.CustomsRoad(west, true)?.Length == 4
+                && NavBridge.CustomsRoad(east, false).Length == 4 && NavBridge.CustomsRoad(east, true)?.Length == 5
+                && NavBridge.CustomsRoad(Vector3.zero, true) == null);
+            var center = new Vector3(20.944f, -0.578f, 139.606f);
+            context.Check("nav.bus", "巴士限定海关转海岸线的触发器与车内平台高度",
+                Datas.TransitData.CustomsBus("bigmap", "CUS_TRANSIT_42", 42, "Shoreline", center)
+                && !Datas.TransitData.CustomsBus("bigmap", "CUS_TRANSIT_42", 42, "Woods", center)
+                && !Datas.TransitData.CustomsBus("bigmap", "CUS_TRANSIT_42", 42, "Shoreline", center + Vector3.up)
+                && Datas.TransitData.BusLevel(-0.33f) && !Datas.TransitData.BusLevel(-1.3f) && !Datas.TransitData.BusLevel(1.5f));
+            var rows = new HashSet<(float, float)>();
+            var landings = new HashSet<Vector3>();
+            for (var i = 0; i < 58; i++) rows.Add(Datas.TransitData.BusDoor(i));
+            for (var i = 0; i < 10; i++) landings.Add(Datas.TransitData.LandingProbe(i));
+            context.Check("nav.busProbes", "车身两侧各 29 个探点，车内另有 10 个落脚候选",
+                rows.Count == 58 && rows.Contains((1f, -5.6f)) && rows.Contains((-1f, 5.6f)) && landings.Count == 10);
+            var prefix = NavBridge.TrimApproach([Vector3.zero, new(9f, 0f, 0f), new(9f, 0f, 20f)], 15f);
+            context.Check("nav.prefix", "等候前缀沿折线裁剪，保留拐角",
+                prefix.Length == 3 && prefix[1] == new Vector3(9f, 0f, 0f) && prefix[2] == new Vector3(9f, 0f, 6f));
+            var rail = new Vector3(238.746f, -7.064f, -124.282f);
+            context.Check("nav.rail", "储备站铁路同时核对地图、目标名、位置与铁丝网分区",
+                NavBridge.ReserveTransit("RezervBase", "REZ_TRANSIT_20", rail) == 20
+                && NavBridge.ReserveTransit("RezervBase", "REZ_TRANSIT_19", rail) == 0
+                && NavBridge.ReserveTransit("Woods", "REZ_TRANSIT_20", rail) == 0
+                && NavBridge.ReserveWire(new(42.87f, -5.75f, 85.83f)) == 1
+                && NavBridge.ReserveWire(new(27.28f, -5.90f, -48.41f)) == 2
+                && NavBridge.ReserveWire(new(-12.83f, -5.90f, -37.66f)) == 2
+                && NavBridge.ReserveWire(new(74.12f, -5.90f, -60.97f)) == 3 && NavBridge.ReserveWire(Vector3.zero) == 0);
+            context.Check("nav.railFallback", "铁路东侧备选与中央绕行独立，未知分区不套用",
+                NavBridge.RailRoad(20, 3)[0] != NavBridge.RailRoad(20, 3, true)[0]
+                && NavBridge.RailRoad(19, 2)?.Length == 6 && NavBridge.RailRoad(20, 0) == null);
+            var power = NavBridge.PowerSwitch;
+            var bunker = new Vector3(62.1f, -6.914f, -189.6f);
+            context.Check("nav.powerRoom", "供电房区分门槛内外和楼层，去程与地堡返程分别规划",
+                NavBridge.InPowerRoom(power) && NavBridge.InPowerRoom(new(-63.30f, -6.864f, 75.90f))
+                && !NavBridge.InPowerRoom(new(-62.445f, -7.048f, 74.332f)) && !NavBridge.InPowerRoom(power + Vector3.up)
+                && NavBridge.Road("RezervBase", bunker, power, true)?.Length == 6
+                && NavBridge.Road("RezervBase", power, bunker, false)?.Length == 6
+                && NavBridge.Road("RezervBase", Vector3.zero, bunker, false) == null);
+            var gate = Datas.DoorData.GateOrigin;
+            context.Check("nav.woodsGate", "森林地堡门按门号和把手定位，三个站位均在门扇外侧",
+                Datas.DoorData.WoodsGate("Woods", "door_woods_combined_00025", gate + Vector3.up)
+                && !Datas.DoorData.WoodsGate("Woods", "door_woods_combined_00025", gate + Vector3.up * 3f)
+                && !Datas.DoorData.WoodsGate("Woods", "other", gate + Vector3.up)
+                && (gate + Datas.DoorData.GateOffset(0)).z >= 66.45f && (gate + Datas.DoorData.GateOffset(1)).z >= 66.45f
+                && (gate + Datas.DoorData.GateOffset(2)).z >= 66.45f);
             var wire = Datas.ObstacleData.Area.FromWire(Vector3.left, Vector3.right);
             context.Check("nav.wireBox", "绊雷阻挡同层穿越，其他楼层保持通行",
-                wire.Intersect(Vector3.back, Vector3.forward, out _, out _)
+                !wire.Wire && wire.Intersect(Vector3.back, Vector3.forward, out _, out _)
                 && !wire.Intersect(Vector3.back + Vector3.up * 3f, Vector3.forward + Vector3.up * 3f, out _, out _));
             context.Check("nav.queue", "相向通道互斥，异层独立",
                 NavGapExecutor.SamePassage(Vector3.left, Vector3.right, Vector3.right, Vector3.left)

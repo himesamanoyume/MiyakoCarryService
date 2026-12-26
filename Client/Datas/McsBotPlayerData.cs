@@ -70,6 +70,7 @@ namespace MiyakoCarryService.Client.Datas
         internal DoorData ProxyDoor;
         internal int DoorAttempts;
         internal float DoorDeadline;
+        internal bool ClearingGate;
         public LootData LootingTarget = null;
         private Transform _reservedLootRoot;
         private float _bestLootDistance;
@@ -387,6 +388,7 @@ namespace MiyakoCarryService.Client.Datas
             ProxyDoor?.Release(BotOwner);
             ProxyDoor = null;
             DoorAttempts = 0;
+            ClearingGate = false;
             DoorDeadline = 0f;
             EscortExit = null;
             EscortZone = QuestZone = null;
@@ -475,6 +477,7 @@ namespace MiyakoCarryService.Client.Datas
                 if (intent == Intents.ShouldQuestProxyAction) QuestZone = null;
                 if (intent == Intents.ShouldInteractionProxyAction)
                 {
+                    ClearingGate = false;
                     ProxyDoor?.Release(BotOwner);
                     ProxyDoor = null;
                 }

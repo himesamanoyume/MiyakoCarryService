@@ -38,7 +38,7 @@ namespace MiyakoCarryService.Client.Datas
                 dir.y = 0f;
                 var length = dir.magnitude;
                 var rotation = Quaternion.LookRotation(length > 0.001f ? dir / length : Vector3.forward);
-                return new Area(Matrix4x4.Rotate(rotation), (a + b) * 0.5f, new Vector3(0.2f, 1.8f, length + 0.3f), true);
+                return new Area(Matrix4x4.Rotate(rotation), (a + b) * 0.5f, new Vector3(0.2f, 1.8f, length + 0.3f), false);
             }
 
             private static bool Clip(float a, float b, float half, ref float enter, ref float leave)

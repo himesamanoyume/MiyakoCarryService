@@ -84,6 +84,18 @@ namespace MiyakoCarryService.Client.Datas
             return Vector3.Dot(at - handle, normal) > 0f;
         }
 
+        internal static readonly Vector3 GateOrigin = new(448.624f, -14.173f, 66.384f);
+
+        internal static bool WoodsGate(string map, string id, Vector3 handle) => map == "Woods" && id == "door_woods_combined_00025"
+            && (handle - GateOrigin - Vector3.up).sqrMagnitude < 1f;
+
+        internal static Vector3 GateOffset(int index) => index switch
+        {
+            0 => new(-0.85f, 0f, 0.35f),
+            1 => new(-0.7f, 0f, 0.5f),
+            _ => new(-0.6f, 0f, 0.25f)
+        };
+
         internal bool TryApproach(BotOwner owner, out Vector3 point, Vector3? previous = null)
         {
             point = default;
@@ -94,6 +106,7 @@ namespace MiyakoCarryService.Client.Datas
             at.y = door.transform.position.y;
             var first = door.GetInteractionPosition(at);
             var handle = door.GetViewDirection(at);
+            var woods = WoodsGate(owner.GetPlayer.Location, door.Id, handle);
             var second = door.GetInteractionPosition(handle + (handle - first) * 2f);
             var best = float.MaxValue;
             foreach (var side in new[] { first, second })
@@ -105,13 +118,14 @@ namespace MiyakoCarryService.Client.Datas
                 var tangent = Vector3.Cross(Vector3.up, side - handle).normalized;
                 for (var i = 0; i < 3; i++)
                 {
-                    var probe = stance + tangent * (i == 0 ? 0f : i == 1 ? 0.2f : -0.2f);
+                    var probe = woods ? GateOrigin + GateOffset(i) : stance + tangent * (i == 0 ? 0f : i == 1 ? 0.2f : -0.2f);
                     if (!Physics.Raycast(probe + Vector3.up * 0.85f, Vector3.down, out var floor, 2.2f,
                         LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore) || floor.normal.y < 0.75f
                         || !NavMesh.SamplePosition(floor.point, out var hit, 0.25f, -1)) continue;
                     var pos = hit.position;
-                    if (cellars && (pos.x > 66.15f || !NavBridge.Arrived(probe, pos, 0.25f)) || !SameSide(pos, side, handle)
-                        || !NavGapDetector.CanStand(pos) || TrapAvoidanceMgr.Blocked(pos, pos, owner) || !CanReachHandle(pos)) continue;
+                    if (woods && (pos.z < 66.45f || !NavBridge.Arrived(probe, pos, 0.16f))
+                        || cellars && (pos.x > 66.15f || !NavBridge.Arrived(probe, pos, 0.25f)) || !SameSide(pos, side, handle)
+                        || !NavGapDetector.CanStand(pos) || TrapAvoidanceMgr.Blocked(pos, pos, owner) || !CanReachHandle(pos, woods)) continue;
                     Vector3[] path = [start];
                     if (!NavBridge.Arrived(start, pos, 0.25f) && !NavBridge.TryLeg(start, pos, out path)) continue;
                     if (TrapAvoidanceMgr.Current != null && (!TrapAvoidanceMgr.Current.TryRoute(owner, start, ref path, 1) || path.Length > 1 && !TrapAvoidanceMgr.Current.ClearDetour(owner, path))) continue;
@@ -134,11 +148,12 @@ namespace MiyakoCarryService.Client.Datas
             return best < float.MaxValue;
         }
 
-        internal bool CanReachHandle(Vector3 at)
+        internal bool CanReachHandle(Vector3 at, bool woods)
         {
             var door = Door;
             var handle = door.GetViewDirection(at);
-            return NavBridge.Arrived(at, door.GetInteractionPosition(at), 0.5f) && (at - handle).sqrMagnitude <= 6.25f
+            return (woods ? at.z >= 66.45f && Vector3.ProjectOnPlane(at - handle, Vector3.up).sqrMagnitude <= 2.25f
+                : NavBridge.Arrived(at, door.GetInteractionPosition(at), 0.5f)) && (at - handle).sqrMagnitude <= 6.25f
                 && (!Physics.Linecast(at + Vector3.up, handle, out var wall, LayersMaskController.PlayerStaticCollisionsMask,
                     QueryTriggerInteraction.Ignore) || wall.collider.GetComponentInParent<Door>() == door);
         }

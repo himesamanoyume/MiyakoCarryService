@@ -272,8 +272,8 @@ namespace MiyakoCarryService.Client.Mgrs
         }
 
         [HideFromIl2Cpp]
-        internal bool HitsWire(BotOwner owner, Vector3 start, Vector3[] path) => path.Length > 1
-            && FirstHit(owner, start, path, 1, out var area, out _) >= 0 && area.Wire;
+        internal bool FirstBarrier(BotOwner owner, Vector3 start, Vector3[] path, out ObstacleData.Area area) =>
+            FirstHit(owner, start, path, 1, out area, out _) >= 0;
 
         [HideFromIl2Cpp]
         private bool Leg(Vector3 start, Vector3 end, out Vector3[] corners, ref int budget)

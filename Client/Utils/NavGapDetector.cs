@@ -48,7 +48,8 @@ namespace MiyakoCarryService.Client.Utils
             var length = travel.magnitude;
             if (length < 0.1f || maxHeight <= 0f) return false;
             var mask = LayersMaskController.PlayerStaticCollisionsMask;
-            for (var height = maxHeight; height >= 0.35f; height -= 0.15f)
+            var minimum = Mathf.Max(0.35f, end.y - start.y);
+            for (var height = maxHeight; height >= minimum; height -= 0.15f)
             {
                 var bottom = start + Vector3.up * (height + BodyRadius + 0.02f);
                 var top = bottom + Vector3.up * 0.34f;
@@ -261,6 +262,31 @@ namespace MiyakoCarryService.Client.Utils
                 last = floor;
             }
             return Mathf.Abs(last.y - to.y) <= 0.3f;
+        }
+
+        internal static bool BusClear(BotOwner owner, Vector3 edge, Vector3 floor, bool sideDoor, out RaycastHit face, out string issue)
+        {
+            face = default;
+            issue = "span";
+            var flat = Vector3.ProjectOnPlane(floor - edge, Vector3.up);
+            var rise = floor.y - edge.y;
+            if (flat.magnitude is < 0.5f or > 2f || TrapAvoidanceMgr.Blocked(edge, floor, owner)) return false;
+            if (sideDoor || Mathf.Abs(rise) <= 0.5f)
+            {
+                issue = "wallOrSteps";
+                return Mathf.Abs(rise) <= 1.3f && Corridor(edge, floor, 1.75f, owner);
+            }
+            issue = "height";
+            if (rise < 0.6f || !Singleton<GlobalConfiguration>.Instantiated) return false;
+            var limit = Singleton<GlobalConfiguration>.Instance.VaultingSettings.MovesSettings.ClimbSettings.MoveRestrictions.MaxHeight;
+            if (rise > limit) return false;
+            issue = "face";
+            var dir = flat.normalized;
+            if (!TryRaycastObstacle(edge, dir, out face) || face.distance < 0.05f || face.distance > flat.magnitude - 0.3f
+                || face.collider.GetComponentInParent<EFT.Interactive.Door>() != null
+                || Vector3.Dot(dir, Vector3.ProjectOnPlane(-face.normal, Vector3.up).normalized) < 0.8f) return false;
+            issue = "climbOpening";
+            return HasOpening(edge, floor, limit);
         }
 
         internal static bool BridgeSpan(Vector3 near, Vector3 far)
