@@ -61,6 +61,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
         private float _evaluatedHitTime = -999f;
         private float _nextBlockedGoalCheck;
         private EnemyInfo _decisionEnemy;
+        private float _nextTurnCover;
+        private float _lastLargeTurn = -999f;
+        private float _lastAlternative = -999f;
         protected float _goToStationaryStuckTime = -999f;
         protected float _lastSqrToOperator = float.MaxValue;
         protected float _lastCanShootTime = -999f;
@@ -157,7 +160,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             var type = CurrentAction.Type;
             if ((type == typeof(GoToPointLogic) || type == typeof(RunToPointLogic)
                 || type == typeof(EscortToPointByWayLogic) || type == typeof(GoToExcuteProxyActionLogic))
-                && CurrentAction.Reason is not ("Mcs:MoveOutFriend" or "Mcs:FlankForClearShot")
+                && CurrentAction.Reason is not ("Mcs:MoveOutFriend" or "Mcs:FlankForClearShot" or "Mcs:TurnCover")
                 && CanShootNow() && BotOwner.Memory.GoalEnemy != _decisionEnemy)
             {
                 _nextRecalcGoalTime = 0f;
@@ -173,8 +176,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 if (goal != _decisionEnemy || (goal == null && type != typeof(HoldPositionLogic))
                     || (goal != null && (goal.IgnoreUntilAggression || goal.Person?.HealthController?.IsAlive != true))
                     || (hit > _evaluatedHitTime && now - hit <= 2f)
-                    || (goal != null && (!goal.IsVisible || !goal.CanShoot) && now >= _nextBlockedGoalCheck
-                        && HasClearAlternative(goal)))
+                    || (goal != null && now >= _nextBlockedGoalCheck && HasClearAlternative(goal)))
                 {
                     _nextRecalcGoalTime = 0f;
                     return true;
@@ -585,10 +587,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool EndGoToPoint()
         {
-            if (CurrentAction?.Reason is "Mcs:MoveOutFriend" or "Mcs:FlankForClearShot")
+            if (CurrentAction?.Reason is "Mcs:MoveOutFriend" or "Mcs:FlankForClearShot" or "Mcs:TurnCover")
             {
                 var goalEnemy = BotOwner.Memory.GoalEnemy;
-                if (goalEnemy != _decisionEnemy || !IsValidEnemy(goalEnemy) || !goalEnemy.IsVisible || McsBotPlayerData.LastHitTime > _evaluatedHitTime
+                if (McsBotPlayerData == null || goalEnemy != _decisionEnemy || !IsValidEnemy(goalEnemy) || !goalEnemy.IsVisible || McsBotPlayerData.LastHitTime > _evaluatedHitTime
+                    || (CurrentAction.Reason == "Mcs:TurnCover" && (BotOwner.Memory.IsInCover || TurnAngle(goalEnemy) < 35f && CanShootNow()))
                     || Time.time >= _combatMoveEndTime || BotOwner.GoToSomePointData.IsCome()
                     || (CurrentAction.Reason == "Mcs:FlankForClearShot" && CanShootNow()))
                 {
@@ -610,6 +613,16 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return true;
             }
 
+            if (CurrentAction?.Reason == "Mcs:WoundedCover")
+            {
+                McsBotPlayerData.ReviewWounds(true);
+                if (!McsBotPlayerData.UrgentWound || McsBotPlayerData.ReadyToTreatWound || McsBotPlayerData.LootingTarget != null || CanShootNow())
+                {
+                    BotOwner.StopMove();
+                    _nextUpdatePosTime = 0f;
+                    return true;
+                }
+            }
             if (BotOwner.GoToSomePointData.IsCome())
             {
                 _nextUpdatePosTime = 0f;
@@ -636,6 +649,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 {
                     BotOwner.StopMove();
                     BotOwner.Mover.AllowTeleport();
+                    NavBridge.Trace(BotOwner, "regroupTeleportFallback", BotOwner.Position, McsBotPlayerData.LeadPlayer.Position, true);
                     BotOwner.GetPlayer.Teleport(McsBotPlayerData.LeadPlayer.Position, true);
                     var playerPosition = McsBotPlayerData.Player.Position;
                     BotOwner.Mover._lastGoodCastPoint = BotOwner.Mover._prevSuccessLinkedFrom = BotOwner.Mover._prevLinkPos = BotOwner.Mover.PositionOnWayInner = playerPosition;
@@ -725,9 +739,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 if (Time.time >= McsBotPlayerData.NextClearanceCheck)
                 {
                     McsBotPlayerData.NextClearanceCheck = Time.time + 1f;
-                    if (TrapAvoidanceMgr.Current?.HasClearance(BotOwner) == true || TrapAvoidanceMgr.Blocked(stop, stop, BotOwner))
+                    var cleared = TrapAvoidanceMgr.Current?.HasClearance(BotOwner) == true;
+                    if (cleared || TrapAvoidanceMgr.Blocked(stop, stop, BotOwner))
                     {
-                        if (McsBotPlayerData.EscortZone is ExfilData exit && !exit.Inside(targetPos.Value))
+                        if (cleared && McsBotPlayerData.EscortZone is ExfilData exit && !exit.Inside(targetPos.Value))
                         {
                             if (exit.TryFloor(BotOwner, null, out var floor)) McsBotPlayerData.TargetPos = floor;
                             else
@@ -760,11 +775,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 if (Time.time >= McsBotPlayerData.NextEscortReview)
                 {
                     McsBotPlayerData.NextEscortReview = Time.time + 1f;
-                    if (!zone.Outside(wait, 2f) || TrapAvoidanceMgr.Blocked(wait, wait, BotOwner)
-                        || NavBridge.Arrived(BotOwner.Position, wait, 0.6f) && !TriggerData.ClearLeg(BotOwner, wait, targetPos.Value, McsBotPlayerData.EscortExit ?? string.Empty, 25f)
-                        || zone.ReadyToFollow(McsBotPlayerData) && TriggerData.ClearLeg(BotOwner, BotOwner.Position, targetPos.Value, McsBotPlayerData.EscortExit ?? string.Empty, 25f))
+                    var arrived = NavBridge.Arrived(BotOwner.Position, wait, 0.6f);
+                    var ready = zone.ReadyToFollow(McsBotPlayerData);
+                    var clear = (ready || arrived) && TriggerData.ClearLeg(BotOwner, BotOwner.Position, targetPos.Value,
+                        McsBotPlayerData.EscortExit ?? string.Empty, 25f);
+                    if (McsBotPlayerData.RetryEscortStop || !zone.Outside(wait, 2f) || TrapAvoidanceMgr.Blocked(wait, wait, BotOwner)
+                        || !NavGapDetector.CanStand(wait) || !NavGapDetector.Supported(wait, out _)
+                        || ready && clear || arrived && (!zone.Outside(BotOwner.Position, 2f) || !clear))
                     {
+                        BotOwner.StopMove();
                         McsBotPlayerData.EscortStop = null;
+                        McsBotPlayerData.RetryEscortStop = false;
                         McsBotPlayerData.MoveResetRequested = true;
                         return true;
                     }
@@ -848,6 +869,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 {
                     BotOwner.StopMove();
                     BotOwner.Mover.AllowTeleport();
+                    NavBridge.Trace(BotOwner, "regroupTeleportFallback", BotOwner.Position, McsBotPlayerData.LeadPlayer.Position, true);
                     BotOwner.GetPlayer.Teleport(McsBotPlayerData.LeadPlayer.Position, true);
                     var playerPosition = McsBotPlayerData.Player.Position;
                     BotOwner.Mover._lastGoodCastPoint = BotOwner.Mover._prevSuccessLinkedFrom = BotOwner.Mover._prevLinkPos = BotOwner.Mover.PositionOnWayInner = playerPosition;
@@ -905,6 +927,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 {
                     BotOwner.StopMove();
                     BotOwner.Mover.AllowTeleport();
+                    NavBridge.Trace(BotOwner, "regroupTeleportFallback", BotOwner.Position, McsBotPlayerData.LeadPlayer.Position, true);
                     BotOwner.GetPlayer.Teleport(McsBotPlayerData.LeadPlayer.Position, true);
                     var playerPosition = McsBotPlayerData.Player.Position;
                     BotOwner.Mover._lastGoodCastPoint = BotOwner.Mover._prevSuccessLinkedFrom = BotOwner.Mover._prevLinkPos = BotOwner.Mover.PositionOnWayInner = playerPosition;
@@ -1065,7 +1088,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 var state = McsBotPlayerData;
                 if (state?.LeadPlayer == null) return true;
                 state.ReviewWounds(true);
-                return !state.UrgentWound || state.CanTreatWound || state.LootingTarget != null || CanShootNow() || IsApproachingThreat()
+                return !state.UrgentWound || state.ReadyToTreatWound || state.LootingTarget != null || CanShootNow() || IsApproachingThreat()
+                    || state.HasAnyIntent(Classification.TravelTaskIntents) || state.HasAnyIntent(Intents.ShouldFollowMe, Intents.ShouldClearArea, Intents.ShouldExfil)
                     || (BotOwner.Position - state.LeadPlayer.Position).sqrMagnitude > 16f;
             }
             if (_currentMoveRetries > 0 || NavBridge.CoolingDown) return Time.time >= _nextUpdatePosTime || CanShootNow() || IsApproachingThreat();
@@ -1502,6 +1526,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             {
                 BotOwner.StopMove();
                 BotOwner.Mover.AllowTeleport();
+                NavBridge.Trace(BotOwner, "exfilTeleportFallback", BotOwner.Position, BotOwner.PatrollingData.ExfiltrationData.CachedExfiltrationPoint.Position, true);
                 BotOwner.GetPlayer.Teleport(BotOwner.PatrollingData.ExfiltrationData.CachedExfiltrationPoint.Position, true);
                 var playerPosition = McsBotPlayerData.Player.Position;
                 BotOwner.Mover._lastGoodCastPoint = BotOwner.Mover._prevSuccessLinkedFrom = BotOwner.Mover._prevLinkPos = BotOwner.Mover.PositionOnWayInner = playerPosition;
@@ -1964,6 +1989,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             if (TrapAvoidanceMgr.FlareExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
                 && TrapAvoidanceMgr.Current?.HasClearance(BotOwner) != true)
             {
+                McsBotPlayerData.EscortStop = null;
                 var stop = groundPos;
                 if (TrapAvoidanceMgr.Current is { } traps && NavBridge.TryLeg(groundPos, escortPos.Value, out var original)
                     && traps.TryBoundary(BotOwner, original, out var boundary)) stop = boundary;
@@ -1976,6 +2002,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 escortPos = reserved;
             }
             else McsBotPlayerData.EscortStop = null;
+            if ((McsBotPlayerData.ClearanceStop.HasValue || McsBotPlayerData.EscortStop.HasValue)
+                && NavBridge.Arrived(groundPos, escortPos.Value, 0.35f))
+            {
+                BotOwner.StopMove();
+                _lastCalcCorners = [groundPos];
+                _currentMoveTarget = groundPos;
+                nextUpdateTime = 1f;
+                return;
+            }
             if (!CanGetPathToRun(groundPos, escortPos.Value, McsBotPlayerData, out Vector3[] corners))
             {
                 McsBotPlayerData.EscortStop = null;
@@ -1983,15 +2018,22 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return;
             }
 
-            if (McsBotPlayerData.ClearanceStop == null && !NavBridge.IsCrossing && McsBotPlayerData.EscortZone is ExfilData or TransitData)
+            if (McsBotPlayerData.ClearanceStop == null && McsBotPlayerData.EscortZone is ExfilData or TransitData)
             {
                 var zone = McsBotPlayerData.EscortZone;
-                if (McsBotPlayerData.EscortStop == null && !zone.Inside(groundPos) && zone.Inside(corners[^1]) && !zone.ReadyToFollow(McsBotPlayerData))
+                var entering = McsBotPlayerData.EscortStop == null && !zone.Inside(groundPos)
+                    && (zone.Inside(corners[^1]) || zone.Crosses(corners));
+                if (entering && (!zone.ReadyToFollow(McsBotPlayerData) || corners.Length > 1
+                    && !NavBridge.IsCrossing && TrapAvoidanceMgr.Current?.ClearDetour(BotOwner, corners, McsBotPlayerData.EscortExit ?? string.Empty) == false))
                 {
-                    if (!zone.TryWaitPoint(McsBotPlayerData, corners, out var wait))
+                    // 若特殊动作直接落入触发区，等放行后重新规划，不能把跨越段当作步行路径。
+                    var crossing = NavBridge.IsCrossing;
+                    if (crossing) NavBridge.Cancel();
+                    McsBotPlayerData.RetryEscortStop = false;
+                    if (crossing || !zone.Inside(corners[^1]) || !zone.TryWaitPoint(McsBotPlayerData, corners, out var wait))
                     {
-                        if (!zone.Outside(groundPos, 2f) || TrapAvoidanceMgr.Blocked(groundPos, groundPos, BotOwner)
-                            || !TriggerData.ClearLeg(BotOwner, groundPos, corners[^1], McsBotPlayerData.EscortExit, 25f))
+                        // 暂无合适站位时留在安全地面，保留指令，限频重选。
+                        if (TrapAvoidanceMgr.Blocked(groundPos, groundPos, BotOwner) || !NavGapDetector.Supported(groundPos, out _))
                         {
                             BotOwner.StopMove();
                             McsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
@@ -2001,7 +2043,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                             return;
                         }
                         wait = groundPos;
-                        McsBotPlayerData.NextEscortReview = Time.time + 2f;
+                        McsBotPlayerData.RetryEscortStop = true;
+                        McsBotPlayerData.NextEscortReview = Time.time + 3f;
                     }
                     McsBotPlayerData.EscortStop = wait;
                     if (NavBridge.Arrived(groundPos, wait, 0.35f)) corners = [groundPos];
@@ -2013,8 +2056,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     }
                     _lastCalcCorners = corners;
                 }
-                if (McsBotPlayerData.EscortStop.HasValue && zone.Crosses(corners))
+                if (McsBotPlayerData.EscortStop.HasValue && (zone.Crosses(corners) || corners.Length > 1
+                    && TrapAvoidanceMgr.Current?.ClearDetour(BotOwner, corners, string.Empty) == false))
                 {
+                    if (NavBridge.IsCrossing) NavBridge.Cancel();
                     BotOwner.StopMove();
                     McsBotPlayerData.EscortStop = _currentMoveTarget = null;
                     _lastCalcCorners = null;
@@ -2722,12 +2767,50 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             return true;
         }
 
+        internal static float ThreatCost(float distance, float angle, bool attacking) =>
+            distance + Mathf.Clamp(angle, 0f, 180f) * 0.1f - (attacking ? 6f : 0f);
+
+        private float TurnAngle(EnemyInfo enemy) => Vector3.Angle(BotOwner.GetPlayer.LookDirection,
+            enemy.CurrPosition + Vector3.up * 1.1f - BotOwner.WeaponRoot.position);
+
+        private bool ClearShot(EnemyInfo enemy)
+        {
+            if (enemy is not { IsVisible: true, CanShoot: true } || !IsValidEnemy(enemy)) return false;
+            var from = BotOwner.WeaponRoot.position;
+            var to = enemy.GetPartToShoot();
+            if (Physics.Linecast(from, to, LayersMaskController.HighPolyWithTerrainMask, QueryTriggerInteraction.Ignore)) return false;
+            // 原生 CheckFriendlyFire 只排除当前目标，这里还在比较未切换的候选。
+            var hit = BotOwner.ShootData.GetHittedPlayer(from, to);
+            return hit == null || hit.Id == BotOwner.Id || hit.Id == enemy.Person.Id;
+        }
+
+        protected bool TryTurnCover(EnemyInfo target, Vector3 lead, float time)
+        {
+            if (NavBridge.IsCrossing || time < _nextTurnCover || time - _lastLargeTurn > 0.85f || BotOwner.Memory.IsInCover || !target.IsVisible
+                || TurnAngle(target) < 90f || time - McsBotPlayerData.LastHitTime > 2f && !McsBotPlayerData.IsHeavySuppressed) return false;
+            var exposed = false;
+            foreach (var other in BotOwner.EnemiesController.EnemyInfos.Values)
+            {
+                if (other != target && other.IsVisible && IsValidEnemy(other) && IsEnemyLookingAtMe(other)
+                    && Vector3.Angle(other.CurrPosition - BotOwner.Position, target.CurrPosition - BotOwner.Position) > 60f)
+                { exposed = true; break; }
+            }
+            if (!exposed) return false;
+            _nextTurnCover = time + 2f;
+            if (!TryGetCombatCoverTarget(lead, out var cover) || !TriggerData.ClearLeg(BotOwner, BotOwner.Position, cover, string.Empty, 8f)) return false;
+            _combatMoveEndTime = time + 2f;
+            BotOwner.ShootData.EndShoot();
+            BotOwner.GoToSomePointData.SetPoint(cover);
+            return true;
+        }
+
         private bool HasClearAlternative(EnemyInfo current)
         {
             _nextBlockedGoalCheck = Time.time + 0.5f;
+            if (Time.time - _lastAlternative < 0.6f || ClearShot(current)) return false;
             foreach (var info in BotOwner.EnemiesController.EnemyInfos.Values)
             {
-                if (info != current && info is { IsVisible: true, CanShoot: true, IgnoreUntilAggression: false } && IsValidEnemy(info)) return true;
+                if (info != current && ClearShot(info)) return true;
             }
             return false;
         }
@@ -2829,19 +2912,24 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             if (threat != null) BotOwner.EnemiesController.EnemyInfos.TryGetValue(threat, out lead);
             if (!IsValidEnemy(lead)) lead = null;
             if (!IsValidEnemy(shooter)) shooter = null;
-            if (shooter is { IsVisible: true, CanShoot: true }) return shooter;
-            if (lead is { IsVisible: true, CanShoot: true }) return lead;
-            if (current is { IsVisible: true, CanShoot: true }) return null;
-            if (candidate is { IsVisible: true, CanShoot: true }) return candidate;
+            if (ClearShot(shooter)) return shooter;
+            if (ClearShot(lead)) return lead;
+            if (ClearShot(current)) return null;
+            if (current != null && time - _lastAlternative < 0.6f && IsValidEnemy(current) && current.IsVisible) return current;
 
-            // The native chooser may prefer an occluded enemy over another clear shot.
-            EnemyInfo nearest = null;
+            EnemyInfo best = null;
+            var minimum = float.PositiveInfinity;
             foreach (var info in BotOwner.EnemiesController.EnemyInfos.Values)
             {
-                if (info is { IsVisible: true, CanShoot: true } && IsValidEnemy(info)
-                    && (nearest == null || info.Distance < nearest.Distance)) nearest = info;
+                if (info == current || !ClearShot(info)) continue;
+                var score = ThreatCost(info.Distance, TurnAngle(info), IsEnemyLookingAtMe(info));
+                if (info == candidate) score -= 2f;
+                if (score >= minimum) continue;
+                best = info;
+                minimum = score;
             }
-            return nearest ?? shooter ?? (lead?.IsVisible == true ? lead : null);
+            if (best != null && current != null) _lastAlternative = time;
+            return best ?? shooter ?? (lead?.IsVisible == true ? lead : null);
         }
 
         public virtual bool TrySelectNearestLeadVisibleEnemy(float time)
@@ -3087,7 +3175,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return;
             }
 
-            if (!candidateEnemy.IsVisible || !candidateEnemy.CanShoot) return;
+            if (!ClearShot(candidateEnemy)) return;
             if (IsLeadThreatEnemy(candidateEnemy.Person))
             {
                 AcceptGoalEnemy(candidateEnemy, time);
@@ -3115,7 +3203,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return;
             }
 
+            var previous = BotOwner.Memory.GoalEnemy;
             BotOwner.Memory.GoalEnemy = goalEnemy;
+            if (previous != null && goalEnemy?.IsVisible == true && BotOwner.Memory.GoalEnemy == goalEnemy)
+            {
+                if (TurnAngle(goalEnemy) >= 100f) _lastLargeTurn = time;
+                BotOwner.Steering.LookToPoint(goalEnemy.GetPartToShoot());
+            }
             _lastAcceptedGoalEnemyId = goalEnemy?.Person?.ProfileId;
             _lastAcceptedGoalSetTime = time;
         }

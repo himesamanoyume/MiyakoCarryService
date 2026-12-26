@@ -456,7 +456,7 @@ namespace MiyakoCarryService.Client.Test.Config
                 SectionOrder,
                 "批量勾选测试项",
                 string.Empty,
-                "一行两个按钮：全选 / 取消全选「首轮测试」，全选 / 取消全选「转移测试」。勾选状态会自动保存，热重载后不用重新勾",
+                "一行两个按钮：全选 / 取消全选「首轮测试」，全选 / 取消全选「转移测试」。勾选状态会自动保存，热重载后不用重新勾。正常伤害专项须单独勾选，不参与全选和恢复。",
                 customAttributes: new ConfigurationManagerAttributes
                 {
                     HideDefaultButton = true,
@@ -551,18 +551,20 @@ namespace MiyakoCarryService.Client.Test.Config
         {
             GUILayout.BeginHorizontal();
 
-            var firstRound = GUILayout.Toggle(test.EnabledFirstRound, "首轮测试", GUILayout.ExpandWidth(false));
-            var transfer = GUILayout.Toggle(test.EnabledTransfer, "转移测试", GUILayout.ExpandWidth(false));
+            var benchmarkMgr = McsBenchmarkMgr.Instance;
+            var live = test.IsLiveCombat;
+            GUI.enabled = live ? benchmarkMgr?.CanSelectLiveCombat != false : !McsBenchmarkTestRegistry.LiveCombatSelected;
+            var firstRound = GUILayout.Toggle(test.EnabledFirstRound, live ? "单独首轮（可能阵亡）" : "首轮测试", GUILayout.ExpandWidth(false));
+            var transfer = !live && GUILayout.Toggle(test.EnabledTransfer, "转移测试", GUILayout.ExpandWidth(false));
 
             // 勾选一变就存盘：热重载会清掉静态状态，不存就得每次重头勾一遍
             if (firstRound != test.EnabledFirstRound || transfer != test.EnabledTransfer)
             {
                 test.EnabledFirstRound = firstRound;
                 test.EnabledTransfer = transfer;
-                SaveTestsSelection();
+                if (!live) SaveTestsSelection();
             }
 
-            var benchmarkMgr = McsBenchmarkMgr.Instance;
             var canRunDirectTest = benchmarkMgr != null && benchmarkMgr.CanRunDirectTest(test);
 
             GUI.enabled = canRunDirectTest;
@@ -580,6 +582,7 @@ namespace MiyakoCarryService.Client.Test.Config
         {
             GUILayout.BeginHorizontal();
 
+            GUI.enabled = !McsBenchmarkTestRegistry.LiveCombatSelected;
             if (GUILayout.Button(BuildToggleAllLabel(EMcsBenchmarkPhase.FirstRound), GUILayout.ExpandWidth(true)))
             {
                 ToggleAllTests(EMcsBenchmarkPhase.FirstRound);
@@ -589,7 +592,7 @@ namespace MiyakoCarryService.Client.Test.Config
             {
                 ToggleAllTests(EMcsBenchmarkPhase.Transfer);
             }
-
+            GUI.enabled = true;
             GUILayout.EndHorizontal();
         }
 
@@ -615,6 +618,7 @@ namespace MiyakoCarryService.Client.Test.Config
 
             foreach (var test in tests)
             {
+                if (test.IsLiveCombat) continue;
                 if (!IsTestEnabledIn(test, phase))
                 {
                     return false;
@@ -630,12 +634,13 @@ namespace MiyakoCarryService.Client.Test.Config
             var target = !AreAllTestsEnabled(phase);
             foreach (var test in McsBenchmarkTestRegistry.Tests)
             {
-                SetTestEnabledIn(test, phase, target);
+                if (test.IsLiveCombat) test.EnabledFirstRound = test.EnabledTransfer = false;
+                else SetTestEnabledIn(test, phase, target);
             }
 
             SaveTestsSelection();
             McsBenchmarkLog.Info($"批量勾选：{PhaseDisplayName(phase)} → {(target ? "全选" : "取消全选")}"
-                               + $"（共 {McsBenchmarkTestRegistry.Tests.Count} 个测试项）");
+                               + $"（不含正常伤害专项）");
         }
 
         private static bool IsTestEnabledIn(McsBenchmarkTestBase test, EMcsBenchmarkPhase phase)
@@ -668,10 +673,10 @@ namespace MiyakoCarryService.Client.Test.Config
             }
 
             var firstRoundIds = McsBenchmarkTestRegistry.Tests
-                .Where(test => test.EnabledFirstRound)
+                .Where(test => test.EnabledFirstRound && !test.IsLiveCombat)
                 .Select(test => test.Id);
             var transferIds = McsBenchmarkTestRegistry.Tests
-                .Where(test => test.EnabledTransfer)
+                .Where(test => test.EnabledTransfer && !test.IsLiveCombat)
                 .Select(test => test.Id);
 
             var value = $"{FirstRoundKeyName}={string.Join(",", firstRoundIds)};"
@@ -748,8 +753,8 @@ namespace MiyakoCarryService.Client.Test.Config
             var changed = 0;
             foreach (var test in McsBenchmarkTestRegistry.Tests)
             {
-                var firstRound = firstRoundIds.Contains(test.Id);
-                var transfer = transferIds.Contains(test.Id);
+                var firstRound = !test.IsLiveCombat && firstRoundIds.Contains(test.Id);
+                var transfer = !test.IsLiveCombat && transferIds.Contains(test.Id);
                 if (test.EnabledFirstRound == firstRound && test.EnabledTransfer == transfer)
                 {
                     continue;

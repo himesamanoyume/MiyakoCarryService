@@ -168,11 +168,18 @@ namespace MiyakoCarryService.Client.Mgrs
         internal static bool Contains(Collider box, Vector3 point) => box != null && box.enabled && box.gameObject.activeInHierarchy
             && box.bounds.Contains(point) && (box.ClosestPoint(point) - point).sqrMagnitude < 0.0001f;
 
-        internal bool ClearDetour(BotOwner owner, Vector3[] path, string allowedExit = null)
+        internal bool ClearDetour(BotOwner owner, Vector3[] path, string allowedExit = null) => ClearDetour(owner, path, allowedExit, out _);
+
+        internal bool ClearDetour(BotOwner owner, Vector3[] path, string allowedExit, out string issue)
         {
+            issue = "invalidDetour";
             if (path == null || path.Length < 2) return false;
             var state = owner?.GetMcsBotPlayerData();
-            if (allowedExit == null && state?.EscortStop != null && state.EscortZone?.Crosses(path) == true) return false;
+            if (allowedExit == null && state?.EscortStop != null && state.EscortZone?.Crosses(path) == true)
+            {
+                issue = "escortBoundary";
+                return false;
+            }
             allowedExit ??= state?.EscortStop == null ? state?.EscortExit : string.Empty;
             for (var i = 1; i < path.Length; i++)
             {
@@ -189,17 +196,26 @@ namespace MiyakoCarryService.Client.Mgrs
                     foreach (var shape in data.GetColliders())
                     {
                         if (shape is not BoxCollider box || !box.enabled || !box.gameObject.activeInHierarchy || Contains(box, from)) continue;
-                        if (Contains(box, to) || box.bounds.IntersectRay(ray, out var distance) && distance <= length && box.Raycast(ray, out _, length)) return false;
+                        if (Contains(box, to) || box.bounds.IntersectRay(ray, out var distance) && distance <= length && box.Raycast(ray, out _, length))
+                        {
+                            issue = $"otherExit={exit.Settings.Name} segment={i}";
+                            return false;
+                        }
                     }
                 }
                 var count = Physics.RaycastNonAlloc(ray, _hits, length, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore);
-                if (count == _hits.Length) return false;
+                if (count == _hits.Length) { issue = "colliderBudget"; return false; }
                 for (var j = 0; j < count; j++)
                 {
                     var door = _hits[j].collider.GetComponentInParent<Door>();
-                    if (door != null && door.DoorState != EDoorState.Open && (!door.Operatable || door.DoorState != EDoorState.Shut)) return false;
+                    if (door != null && door.DoorState != EDoorState.Open && (!door.Operatable || door.DoorState != EDoorState.Shut))
+                    {
+                        issue = $"door={door.Id} state={door.DoorState} segment={i}";
+                        return false;
+                    }
                 }
             }
+            issue = null;
             return true;
         }
 

@@ -47,6 +47,11 @@ namespace MiyakoCarryService.Client.Patches.Bots
 
                 if (__instance._goalEnemy != null)
                 {
+                    if (McsMgr.IsMcsBotPlayer(__instance._owner.ProfileId))
+                    {
+                        __instance._owner.ShootData?.EndShoot();
+                        Extensibility.McsSubsystemBootstrap.OnRetarget?.Invoke(__instance._owner, __instance._goalEnemy, value);
+                    }
                     var oldPerson = __instance._goalEnemy.Person;
                     var oldPlayer = oldPerson == null ? null : Singleton<GameWorld>.Instance.GetEverExistedPlayerByID(oldPerson.ProfileId);
                     if (oldPlayer != null)

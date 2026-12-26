@@ -2,12 +2,86 @@ using System;
 using System.Collections;
 using System.Collections.Generic;
 using EFT;
+using MiyakoCarryService.Client.Bots.Brain.Layers;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Test.Harness;
 using UnityEngine;
 
 namespace MiyakoCarryService.Client.Test.Tests
 {
+    internal sealed class McsBenchmarkLiveCombatTest : McsBenchmarkTestBase
+    {
+        public override string Id => "Combat.LiveDamage";
+        public override string Title => "正常伤害交战与战后复核";
+        public override string Description => "独立专项：两名正常反击的 Scav，测试护航临时关闭调试免伤和锁血，可能阵亡。仅单机或主机可用；单独运行一次，保留其他测试的勾选。";
+
+        public override IEnumerator Execute(McsBenchmarkContext context)
+        {
+            var bots = context.BotPlayers;
+            var participants = new List<Player>();
+            foreach (var bot in bots)
+                if (bot?.HealthController?.IsAlive == true) participants.Add(bot);
+            if (!Utils.Tools.IsHost || McsBenchmarkSession.LocalRole == Model.EMcsBenchmarkRole.Client
+                || !McsBenchmarkRunState.IsSessionActive || participants.Count == 0 || McsBenchmarkEnvironment.SpawnedEnemyIds.Count != 0
+                || McsBenchmarkEnvironment.LiveCombat || McsBenchmarkEnvironment.LiveCombatExpired)
+            {
+                EnabledFirstRound = false;
+                context.Check("live.setup", "单机或主机，有存活测试护航且无其他测试敌人", false);
+                yield break;
+            }
+            var shots = McsBenchmarkObservation.ShotCount;
+            var changes = McsBenchmarkObservation.RetargetCount;
+            var resumed = McsBenchmarkObservation.ResumedFireCount;
+            McsBenchmarkObservation.LiveDamage = 0f;
+            var wounded = false;
+            var resumedLoot = false;
+            var survivors = participants.Count;
+            var token = McsBenchmarkEnvironment.BeginLiveCombat();
+            try
+            {
+                var spawn = McsBenchmarkEnvironment.SpawnEnemiesAsync(2, 14f, 26f, token);
+                var deadline = Time.realtimeSinceStartup + 40f;
+                while (!spawn.IsCompleted && !token.IsCancellationRequested && Time.realtimeSinceStartup < deadline) yield return null;
+                var ready = !token.IsCancellationRequested && spawn.Status == System.Threading.Tasks.TaskStatus.RanToCompletion && spawn.Result == 2;
+                context.Check("live.enemies", "两名敌人按原生 AI 交战，无被动层和伤害上限", ready, spawn.Exception?.Message);
+                if (!ready)
+                {
+                    if (!spawn.IsCompleted) TasksExtensions.HandleExceptions(spawn);
+                    yield break;
+                }
+                var interval = new WaitForSecondsRealtime(0.2f);
+                deadline = Time.realtimeSinceStartup + 45f;
+                while (!token.IsCancellationRequested && Time.realtimeSinceStartup < deadline)
+                {
+                    survivors = 0;
+                    foreach (var bot in participants)
+                    {
+                        if (bot == null || bot.HealthController?.IsAlive != true) continue;
+                        survivors++;
+                        var state = bot.AIData?.BotOwner?.GetMcsBotPlayerData();
+                        if (state?.UrgentWound != true) continue;
+                        wounded = true;
+                        if (state.IsLooting && !state.IsTaskRunning && !state.HasIntent(Utils.Intents.ShouldLootProxyAction)
+                            && state.LootingTarget?.Item is not EFT.InventoryLogic.Meds) resumedLoot = true;
+                    }
+                    if (survivors == 0) break;
+                    yield return interval;
+                }
+                context.Check("live.shots", "测试护航实际开火", McsBenchmarkObservation.ShotCount > shots,
+                    $"开火 {McsBenchmarkObservation.ShotCount - shots} 次，换敌 {McsBenchmarkObservation.RetargetCount - changes} 次，恢复射击 {McsBenchmarkObservation.ResumedFireCount - resumed} 次");
+                context.Check("live.hit", "本次生成的敌人造成护航实际扣血", McsBenchmarkObservation.LiveDamage > 0f,
+                    $"扣血 {McsBenchmarkObservation.LiveDamage:F2}，存活 {survivors}/{participants.Count}，阵亡 {participants.Count - survivors}");
+                context.Check("live.survival", "观测结束时仍有护航存活", survivors > 0 && !token.IsCancellationRequested);
+                if (wounded) context.Check("live.wounds", "急需治疗时没有恢复普通自动搜刮", !resumedLoot);
+                else McsBenchmarkLog.Warning("live.wounds 未覆盖：现场没有采集到急需治疗状态。");
+            }
+            finally
+            {
+                McsBenchmarkEnvironment.EndLiveCombat(token);
+            }
+        }
+    }
+
     /// <summary>
     /// P0 测试项：敌人生成 + 护航是否能够正常交战（用户 2026-10-07 指定）。
     ///
@@ -132,6 +206,9 @@ namespace MiyakoCarryService.Client.Test.Tests
                 ammoRefilled,
                 string.Join("；", ammoSummary));
 
+            context.Check("combat.turnCost", "相同距离优先小角度目标，近距离威胁仍可胜出",
+                McsBaseLayer.ThreatCost(20f, 20f, false) < McsBaseLayer.ThreatCost(20f, 145f, false)
+                && McsBaseLayer.ThreatCost(4f, 140f, true) < McsBaseLayer.ThreatCost(22f, 5f, false));
             var mainHealthBefore = TotalHealth(mainPlayer);
 
             // —— ① 生成敌对靶子 ——
@@ -569,6 +646,14 @@ namespace MiyakoCarryService.Client.Test.Tests
                         yield return context.WaitUntil(() => owner.Memory.GoalEnemy?.Person?.ProfileId == enemy.ProfileId, 1.5f, pending, 0.05f);
                         context.Check("combat.hitRetarget", "第二名可射击的靶子成为模拟命中者后，护航切换目标",
                             pending.Completed, $"{first.ProfileId} → {enemy.ProfileId}，用时 {pending.ElapsedSeconds:F2}s");
+                        if (pending.Completed)
+                        {
+                            var delay = -1f;
+                            yield return context.WaitUntil(() => McsBenchmarkObservation.FiredAfter(owner, enemy.ProfileId, start, out delay),
+                                4f, pending, 0.05f);
+                            context.Check("combat.reopenFire", "换敌后四秒内对新可见目标恢复开火", pending.Completed && delay <= 4f,
+                                delay < 0f ? "未观察到对应目标的实际开火事件" : $"首发耗时 {delay:F3}s");
+                        }
                     }
                     finally
                     {

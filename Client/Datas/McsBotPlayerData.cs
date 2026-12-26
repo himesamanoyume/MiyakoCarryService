@@ -54,6 +54,7 @@ namespace MiyakoCarryService.Client.Datas
         internal TriggerData EscortZone;
         internal Vector3? EscortStop;
         internal float NextEscortReview;
+        internal bool RetryEscortStop;
         internal TriggerData QuestZone;
         internal Vector3? ClearanceStop;
         internal float NextClearanceCheck;
@@ -235,6 +236,7 @@ namespace MiyakoCarryService.Client.Datas
         private const int REQUIRED_MAG_COUNT = 3;
         private float _nextEmergencyNeedCheckTime = 0f;
         private float _nextWoundCheck;
+        private bool _refreshFirstAid;
         private float _nextWoundReport;
         private float _nextMedicalPathCheck;
         private Meds _woundMed;
@@ -245,6 +247,7 @@ namespace MiyakoCarryService.Client.Datas
         private readonly List<Meds> _availableMeds = new();
         internal bool UrgentWound { get; private set; }
         internal bool CanTreatWound { get; private set; }
+        internal bool ReadyToTreatWound => BotOwner.Medecine.Using || CanTreatWound && BotOwner.Medecine.FirstAid.Damaged;
         private ELootNeedType _cachedEmergencyLootNeed = ELootNeedType.None;
         private HashSet<EDamageEffectType> _missingMedEffects = new();
         private string _enemyVelocityKey = null;
@@ -388,6 +391,7 @@ namespace MiyakoCarryService.Client.Datas
             EscortZone = QuestZone = null;
             EscortStop = null;
             NextEscortReview = 0f;
+            RetryEscortStop = false;
             ClearanceStop = null;
             NextClearanceCheck = 0f;
             IntentVersion++;
@@ -478,6 +482,7 @@ namespace MiyakoCarryService.Client.Datas
                     EscortExit = null;
                     EscortZone = null;
                     EscortStop = null;
+                    RetryEscortStop = false;
                     ClearanceStop = null;
                     TrainExit = null;
                     BoardingTrain = false;
@@ -607,6 +612,7 @@ namespace MiyakoCarryService.Client.Datas
                     {
                         if (!TreatsWound(med)) continue;
                         CanTreatWound = true;
+                        _refreshFirstAid = true;
                         _woundMed = med;
                         break;
                     }
@@ -614,8 +620,9 @@ namespace MiyakoCarryService.Client.Datas
                 }
             }
             if (report && _woundMed != null && !BotOwner.Medecine.Using && !IsTaskRunning
-                && BotOwner.Medecine.FirstAid.CurUsingMeds != _woundMed)
+                && (_refreshFirstAid || BotOwner.Medecine.FirstAid.CurUsingMeds != _woundMed))
             {
+                _refreshFirstAid = false;
                 BotOwner.Medecine.FirstAid.CurUsingMeds = _woundMed;
                 BotOwner.Medecine.FirstAid.GetDamaged();
             }

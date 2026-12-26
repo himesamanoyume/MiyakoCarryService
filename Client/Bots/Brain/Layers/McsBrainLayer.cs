@@ -124,7 +124,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         _nextUpdatePosTime = 0f;
                     }
                     if (McsBotPlayerData.UrgentWound)
-                        needHeal = BotOwner.Medecine.Using || McsBotPlayerData.CanTreatWound && BotOwner.Medecine.FirstAid.Damaged;
+                        needHeal = McsBotPlayerData.ReadyToTreatWound;
                 }
                 mcsLeadPlayerPos = BotOwner.GetMcsLeadPlayerPos(McsBotPlayerData);
                 sqrDistance = BotOwner.Position.McsSqrDistance(mcsLeadPlayerPos);
@@ -436,6 +436,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         {
                             return new Action(typeof(GoToPointLogic), "Mcs:MoveOutFriend");
                         }
+
+                        if (canMove && TryTurnCover(goalEnemy, mcsLeadPlayerPos, time))
+                            return new Action(typeof(GoToPointLogic), "Mcs:TurnCover");
 
                         if (haveBullets && safeFire && canMove && botToEnemySqrDist <= 15f * 15f)
                         {

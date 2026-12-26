@@ -30,6 +30,64 @@ namespace MiyakoCarryService.Client.Test.Harness
 
         private static readonly List<McsActionRecord> _actionTimeline = new();
         public static event Action<BotOwner, string, float> OnDecision;
+        private static readonly Dictionary<string, (string Target, float Start, float Angle)> _switches = new();
+        private static readonly Dictionary<string, (string Target, float Start, float Delay)> _firstShots = new();
+        private static readonly Dictionary<string, string> _routes = new();
+        internal static float LiveDamage { get; set; }
+        internal static int ShotCount { get; private set; }
+        internal static int RetargetCount { get; private set; }
+        internal static int ResumedFireCount { get; private set; }
+
+        internal static void RecordRoute(BotOwner owner, string detail)
+        {
+            if (!McsBenchmarkRunState.IsSessionActive || !McsBenchmarkEnvironment.IsSpawnedBotPlayer(owner.ProfileId)) return;
+            _routes[owner.ProfileId.ToString()] = detail;
+            McsBenchmarkLog.Info($"[Nav] {owner.ProfileId} {detail}");
+        }
+
+        internal static void RecordRetarget(BotOwner owner, EnemyInfo previous, EnemyInfo next)
+        {
+            if (!McsBenchmarkRunState.IsSessionActive || !McsBenchmarkEnvironment.IsSpawnedBotPlayer(owner.ProfileId)) return;
+            var id = owner.ProfileId.ToString();
+            _switches.Remove(id);
+            _firstShots.Remove(id);
+            if (next?.Person == null || !next.IsVisible || previous.Person?.ProfileId == next.Person.ProfileId || owner.GetPlayer == null) return;
+            var angle = Vector3.Angle(owner.GetPlayer.LookDirection, next.CurrPosition - owner.Position);
+            _switches[id] = (next.Person.ProfileId, Time.time, angle);
+            RetargetCount++;
+        }
+
+        internal static void RecordShot(BotOwner owner)
+        {
+            if (!McsBenchmarkRunState.IsSessionActive || !McsBenchmarkEnvironment.IsSpawnedBotPlayer(owner.ProfileId)) return;
+            ShotCount++;
+            var id = owner.ProfileId.ToString();
+            var goal = owner.Memory?.GoalEnemy;
+            if (!_switches.TryGetValue(id, out var change) || goal?.Person?.ProfileId != change.Target || !goal.IsVisible || !goal.CanShoot) return;
+            // OnMakingShot 的 force 是枪根与发射点之差，不能当成弹道方向。
+            var player = owner.GetPlayer;
+            if (player?.HandsController is not Player.FirearmController gun) return;
+            var eyes = gun.IsAIShootFromEyes?.Invoke() == true;
+            var direction = eyes ? player.LookDirection : gun.WeaponDirection;
+            var from = eyes ? owner.LookSensor.ShootStartPos : gun.CurrentFireport.position;
+            if (!FacingTarget(direction, goal.GetBodyPartPosition() - from)) return;
+            var elapsed = Time.time - change.Start;
+            _switches.Remove(id);
+            _firstShots[id] = (change.Target, change.Start, elapsed);
+            ResumedFireCount++;
+            McsBenchmarkLog.Info($"换敌后首发：{id} → {change.Target}，初始偏角 {change.Angle:F1}°，耗时 {elapsed:F3}s");
+        }
+
+        internal static bool FacingTarget(Vector3 direction, Vector3 offset) => direction.sqrMagnitude > 0.001f
+            && offset.sqrMagnitude > 0.001f && Vector3.Angle(direction, offset) <= Mathf.Clamp(6f + 45f / offset.magnitude, 8f, 30f);
+
+        internal static bool FiredAfter(BotOwner owner, string target, float since, out float delay)
+        {
+            delay = -1f;
+            if (!_firstShots.TryGetValue(owner.ProfileId.ToString(), out var shot) || shot.Target != target || shot.Start < since) return false;
+            delay = shot.Delay;
+            return true;
+        }
         private static readonly HashSet<string> _usedReasons = new();
 
         /// <summary>每条 reason **最后一次**被记录的时间（`Time.time`）。判"本项期间有没有走到"靠它。</summary>
@@ -379,6 +437,7 @@ namespace MiyakoCarryService.Client.Test.Harness
                           + $"(+{RaidRelativeTime(record.Time):F1}s)");
             }
 
+            if (_routes.TryGetValue(botPlayerId, out var detail)) parts.Add(detail);
             return parts.Count == 0 ? "（无）" : string.Join("；", parts);
         }
 
@@ -493,6 +552,11 @@ namespace MiyakoCarryService.Client.Test.Harness
             _navGaps.Clear();
             _landings.Clear();
             _teleports.Clear();
+            _routes.Clear();
+            _switches.Clear();
+            _firstShots.Clear();
+            LiveDamage = 0f;
+            ShotCount = RetargetCount = ResumedFireCount = 0;
             _reasonsActiveAtScenarioStart.Clear();
             _reasonsActiveAtTestItemStart.Clear();
             _reasonScenarioStartTime = 0f;

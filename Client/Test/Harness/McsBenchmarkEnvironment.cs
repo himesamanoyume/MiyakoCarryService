@@ -62,6 +62,30 @@ namespace MiyakoCarryService.Client.Test.Harness
         /// 用完由 <see cref="DespawnEnemies"/> 收掉 —— 否则它们会干扰后面的跟随 / 战利品等测试项。
         /// </summary>
         private static readonly List<MongoID> _spawnedEnemyIds = new();
+        internal static bool LiveCombat => _liveCombat is { IsCancellationRequested: false };
+        internal static bool LiveCombatExpired => _liveCombat?.IsCancellationRequested == true;
+        private static CancellationTokenSource _liveCombat;
+
+        internal static CancellationToken BeginLiveCombat()
+        {
+            if (_liveCombat != null) throw new InvalidOperationException("上一场正常伤害测试尚未收尾");
+            _liveCombat = new CancellationTokenSource(TimeSpan.FromSeconds(95));
+            return _liveCombat.Token;
+        }
+
+        internal static void EndLiveCombat(CancellationToken token = default)
+        {
+            var source = _liveCombat;
+            if (source == null || token.CanBeCanceled && token != source.Token) return;
+            _liveCombat = null;
+            McsBenchmarkTestRegistry.ClearLiveSelection();
+            try { source.Cancel(); }
+            finally
+            {
+                source.Dispose();
+                DespawnEnemies();
+            }
+        }
 
         /// <summary>本局已生成的敌对靶子 ProfileId。</summary>
         public static IReadOnlyList<MongoID> SpawnedEnemyIds => _spawnedEnemyIds;
@@ -152,6 +176,7 @@ namespace MiyakoCarryService.Client.Test.Harness
             var origin = mainPlayer.Position;
             var profileLevel = McsBenchmarkBotPlayerSpec.ToProfileLevel(McsBenchmarkConfig.BotPlayerLevel);
 
+            EndLiveCombat();
             _spawnedBotPlayerIds.Clear();
             _spawnedEnemyIds.Clear();
             McsBenchmarkBotProbe.Reset();
@@ -518,7 +543,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         ///
         /// 返回**实际成功**的数量（可能少于 <paramref name="count"/>）。
         /// </summary>
-        public static async Task<int> SpawnEnemiesAsync(int count, float minDistanceFromLead, float maxDistanceFromLead)
+        public static async Task<int> SpawnEnemiesAsync(int count, float minDistanceFromLead, float maxDistanceFromLead, CancellationToken live = default)
         {
             var gameWorld = Singleton<GameWorld>.Instance;
             var mainPlayer = gameWorld?.MainPlayer;
@@ -556,9 +581,11 @@ namespace MiyakoCarryService.Client.Test.Harness
             var spawnedCount = 0;
             for (var index = 0; index < count; index++)
             {
+                live.ThrowIfCancellationRequested();
                 var enemyPlayer = await SpawnEnemyAsync(
                     botGame, botsController, botSpawner, mainPlayer, leadPlayer,
-                    index, minDistanceFromLead, maxDistanceFromLead, enemySide, wildSpawnType, profileLevel);
+                    index, minDistanceFromLead, maxDistanceFromLead, enemySide, wildSpawnType, profileLevel, live);
+                live.ThrowIfCancellationRequested();
 
                 if (enemyPlayer == null)
                 {
@@ -566,12 +593,12 @@ namespace MiyakoCarryService.Client.Test.Harness
                     continue;
                 }
 
-                _spawnedEnemyIds.Add(enemyPlayer.ProfileId);
+                if (!live.CanBeCanceled) _spawnedEnemyIds.Add(enemyPlayer.ProfileId);
                 spawnedCount++;
             }
 
             McsBenchmarkLog.Info($"敌对靶子生成完成：{spawnedCount}/{count} 名（阵营 {enemySide}，"
-                               + $"围绕老板 {minDistanceFromLead:F0}~{maxDistanceFromLead:F0}m，均挂「完全不还击」被动层）");
+                               + $"围绕老板 {minDistanceFromLead:F0}~{maxDistanceFromLead:F0}m，正常交战={live.CanBeCanceled}）");
 
             return spawnedCount;
         }
@@ -580,7 +607,7 @@ namespace MiyakoCarryService.Client.Test.Harness
         private static async Task<Player> SpawnEnemyAsync(
             IBotGame botGame, BotsController botsController, BotSpawner botSpawner,
             Player mainPlayer, Player leadPlayer, int enemyIndex,
-            float minDistance, float maxDistance, EPlayerSide enemySide, WildSpawnType wildSpawnType, int profileLevel)
+            float minDistance, float maxDistance, EPlayerSide enemySide, WildSpawnType wildSpawnType, int profileLevel, CancellationToken live)
         {
             if (!TryBuildEnemySpawnPosition(
                     leadPlayer.Position, enemyIndex, minDistance, maxDistance, out var spawnPosition, out var positionReason))
@@ -606,8 +633,7 @@ namespace MiyakoCarryService.Client.Test.Harness
                 return null;
             }
 
-            var cancellationToken = new CancellationToken();
-
+            live.ThrowIfCancellationRequested();
             var botCreatorClient = botCreator as BotCreatorClient;
             var botProfileClient = botCreatorClient?._creatorProfile as BotProfileClient;
             var backendSession = botProfileClient?._backEndSession as IClientSession;
@@ -634,6 +660,7 @@ namespace MiyakoCarryService.Client.Test.Harness
                 return null;
             }
 
+            live.ThrowIfCancellationRequested();
             var enemyProfile = PickBestProfile(loadedProfiles, enemySide, wildSpawnType);
             if (enemyProfile == null)
             {
@@ -680,8 +707,9 @@ namespace MiyakoCarryService.Client.Test.Harness
             await Singleton<ObjectsFactory>.Instance.LoadBundlesAndCreatePools(
                 ObjectsFactory.PoolsCategory.Raid, ObjectsFactory.AssemblyType.Local,
                 enemyProfile.GetAllPrefabPaths(false).ToArray(), JobYieldPriority.Immediate,
-                new Progress<InitLevelProgress>(), default);
+                new Progress<InitLevelProgress>(), live);
 
+            live.ThrowIfCancellationRequested();
             botCreationData.AddProfile(enemyProfile);
 
             var closestGroupPoint = botsController.CoversData.GetClosest(spawnPosition);
@@ -721,9 +749,14 @@ namespace MiyakoCarryService.Client.Test.Harness
             {
                 var stopWatch = new Stopwatch();
                 stopWatch.Start();
+                // 采用原生 SpawnStopped 分支处理迟到的激活：配平生成计数并直接移出地图。
+                if (live.IsCancellationRequested && !botCreationData.SpawnStopped) botCreationData.StopSpawn();
+                if (live.CanBeCanceled && !botCreationData.SpawnStopped && botOwner?.GetPlayer != null)
+                    _spawnedEnemyIds.Add(botOwner.GetPlayer.ProfileId);
                 botSpawner.ActivateBotCallback(botOwner, botCreationData, null, botCreationData.SpawnParams.ShallBeGroup != null, stopWatch);
-
+                if (botCreationData.SpawnStopped || botOwner == null) return;
                 spawnedEnemy = botOwner.GetPlayer;
+                if (live.CanBeCanceled) return;
 
                 // 尽早挂上"完全不还击"的被动层；先登记再挂层（`IsActive()` 靠登记表判定）
                 McsBenchmarkPassiveEnemyLayer.Track(botOwner);
@@ -742,12 +775,14 @@ namespace MiyakoCarryService.Client.Test.Harness
                                    + " —— 已挂「完全不还击」被动层");
             });
 
+            live.ThrowIfCancellationRequested();
             botSpawner._inSpawnProcess += 1;
 
+            // 激活一旦开始就让原生回调配平生成计数；取消后迟到的敌人在回调里立即收掉。
             await botCreator.ActivateBot(
                 botCreationData.Profiles[0],
                 new PositionNote(spawnPosition, botCreationData.GetPosition().CorePointId, true),
-                closestZone, true, groupAction, onActivate, cancellationToken);
+                closestZone, true, groupAction, onActivate, CancellationToken.None);
 
             return spawnedEnemy;
         }

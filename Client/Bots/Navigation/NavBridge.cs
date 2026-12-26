@@ -50,7 +50,33 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         internal static bool TryLeg(Vector3 start, Vector3 end, out Vector3[] corners) =>
             BotPathFinderCorePoints.FindPath(start, end, out corners) && Connected(corners, start, end);
 
-        internal static bool TryVia(Vector3 start, Vector3 target, Vector3[] via, out Vector3[] corners)
+        private string _routeFailure;
+#if DEBUG
+        private float _nextRouteLog;
+#endif
+        private int _recoveryQueries;
+        private int _detours;
+
+        internal void Trace(BotOwner owner, string action, Vector3 from, Vector3 to, bool important = false)
+        {
+#if DEBUG
+            if (!important && Time.time < _nextRouteLog) return;
+            _nextRouteLog = Time.time + 1f;
+            var text = $"{action} from={from:F2} to={to:F2} recoveryQueries={_recoveryQueries} detours={_detours} {_routeFailure}";
+            McsLogger.LogDebug($"[Nav] {owner.ProfileId} {text}");
+            Extensibility.McsSubsystemBootstrap.OnRouteReview?.Invoke(owner, text);
+#endif
+        }
+
+        private bool RejectLeg(string cause, int index, int count, Vector3 from, Vector3 to, Vector3? end)
+        {
+#if DEBUG
+            _routeFailure ??= $"leg={index + 1}/{count} reason={cause} start={from:F2} target={to:F2} end={end:F2}";
+#endif
+            return false;
+        }
+
+        internal bool TryVia(Vector3 start, Vector3 target, Vector3[] via, out Vector3[] corners)
         {
             corners = null;
             var points = new List<Vector3> { start };
@@ -58,15 +84,46 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             {
                 var next = i == via.Length ? target : via[i];
                 if ((points[^1] - next).sqrMagnitude < 0.04f) continue;
-                if (!NavMesh.SamplePosition(next, out var hit, 0.4f, -1) || !TryLeg(points[^1], hit.position, out var leg)) return false;
+                if (!NavMesh.SamplePosition(next, out var hit, 0.4f, -1))
+                    return RejectLeg("noMesh", i, via.Length + 1, points[^1], next, null);
+                _recoveryQueries++;
+                NavMesh.CalculatePath(points[^1], hit.position, -1, _detourPath);
+                var leg = _detourPath.corners;
+                if (_detourPath.status != NavMeshPathStatus.PathComplete || !Connected(leg, points[^1], hit.position))
+                    return RejectLeg(_detourPath.status == NavMeshPathStatus.PathComplete ? "endpointMismatch" : _detourPath.status.ToString(),
+                        i, via.Length + 1, points[^1], hit.position, leg.Length > 0 ? leg[^1] : null);
                 for (var j = 1; j < leg.Length; j++)
                     if ((points[^1] - leg[j]).sqrMagnitude > 0.000001f) points.Add(leg[j]);
             }
             corners = points.ToArray();
-            return Connected(corners, start, target) && NavGapDetector.PathLength(corners) <= Vector3.Distance(start, target) * 2f + 120f;
+            if (!Connected(corners, start, target)) return RejectLeg("joinedEndpointMismatch", via.Length, via.Length + 1, start, target, points[^1]);
+            return NavGapDetector.PathLength(corners) <= Vector3.Distance(start, target) * 2f + 120f
+                || RejectLeg("lengthLimit", via.Length, via.Length + 1, start, target, points[^1]);
         }
 
         internal bool TryRoute(BotOwner owner, Vector3 start, Vector3 target, NavMeshPath path, bool travel, out Vector3[] corners)
+        {
+            _routeFailure = null;
+            _recoveryQueries = 0;
+            var detours = _detours;
+            var result = PlanRoute(owner, start, target, path, travel, out corners);
+            if (!result)
+            {
+                var original = path.corners;
+                RejectLeg(path.status == NavMeshPathStatus.PathComplete ? "endpointMismatch" : path.status.ToString(),
+                    0, 1, start, target, original.Length > 0 ? original[^1] : null);
+                Trace(owner, "failed", start, target);
+            }
+            else
+            {
+                _routeFailure = null;
+                if (_recoveryQueries > 0 && detours == _detours)
+                    Trace(owner, Connected(corners, start, target) ? "reconnected" : "approach", start, target);
+            }
+            return result;
+        }
+
+        private bool PlanRoute(BotOwner owner, Vector3 start, Vector3 target, NavMeshPath path, bool travel, out Vector3[] corners)
         {
             corners = path.corners;
             var approaching = false;
@@ -105,17 +162,36 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 complete = true;
             }
             if (!complete) return false;
-            if (path.status != NavMeshPathStatus.PathComplete && corners.Length > 1 && TrapAvoidanceMgr.Current?.ClearDetour(owner, corners) == false) return false;
+            _routeFailure = null;
+            if (corners != null && corners.Length > 1 && (path.status != NavMeshPathStatus.PathComplete || _recoveryQueries > 0)
+                && TrapAvoidanceMgr.Current is { } current
+                && !current.ClearDetour(owner, corners, null, out var issue)) return RejectLeg(issue, 0, 1, start, target, corners[^1]);
             var traps = TrapAvoidanceMgr.Current;
-            if (traps == null || traps.TryRoute(owner, start, ref corners, corners.Length > 1 ? 1 : 0)) return true;
+            var before = corners;
+            if (traps == null || traps.TryRoute(owner, start, ref corners, corners.Length > 1 ? 1 : 0))
+            {
+                if (corners != before) { _detours++; Trace(owner, "hazardDetour", start, target); }
+                return true;
+            }
+            _routeFailure = "hazardBlocked";
             if (!travel || approaching || !traps.HitsWire(owner, start, corners)) return false;
             var map = owner.GetPlayer.Location;
             var bypass = Road(map, start, target, true);
             if (bypass == null) return false;
             for (var attempt = 0; attempt < 2; attempt++)
             {
-                if (TryVia(start, target, bypass, out corners) && traps.ClearDetour(owner, corners)
-                    && traps.TryRoute(owner, start, ref corners, 1)) return true;
+                _routeFailure = null;
+                if (TryVia(start, target, bypass, out corners))
+                {
+                    if (!traps.ClearDetour(owner, corners, null, out var barrier)) _routeFailure = barrier;
+                    else if (traps.TryRoute(owner, start, ref corners, 1))
+                    {
+                        _detours++;
+                        Trace(owner, "wireBypass", start, target);
+                        return true;
+                    }
+                    else _routeFailure = "wireBlocked";
+                }
                 var other = Road(map, start, target, true, true);
                 if (other == null || other[0] == bypass[0]) break;
                 bypass = other;
@@ -173,8 +249,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         {
             corners = null;
             var distance = Vector3.Distance(start, target);
-            if (distance < 3f || !NavMesh.SamplePosition(start, out var origin, 0.4f, -1)
-                || !NavMesh.SamplePosition(target, out var end, 0.4f, -1)) return false;
+            if (distance < 3f) return false;
+            if (!NavMesh.SamplePosition(start, out var origin, 0.4f, -1) || !NavMesh.SamplePosition(target, out var end, 0.4f, -1))
+                return RejectLeg("noMesh", 0, 1, start, target, null);
             var road = Road(owner.GetPlayer.Location, start, target, false);
             if (road != null && TryVia(start, target, road, out corners)) return true;
             var at = origin.position;
@@ -184,24 +261,30 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             {
                 var frontier = partial[^1];
                 var nextDistance = Vector3.Distance(frontier, end.position);
-                if (remaining - nextDistance < 1.5f || !TryLeg(at, frontier, out var leg)) break;
+                if (remaining - nextDistance < 1.5f) { RejectLeg("noProgress", i, 6, at, target, frontier); break; }
+                _recoveryQueries++;
+                if (!TryLeg(at, frontier, out var leg)) { RejectLeg("frontier", i, 6, at, frontier, null); break; }
                 legs.Add(leg);
                 at = leg[^1];
                 remaining = nextDistance;
-                if (!NavMesh.CalculatePath(at, end.position, -1, _detourPath)) break;
+                _recoveryQueries++;
+                if (!NavMesh.CalculatePath(at, end.position, -1, _detourPath)) { RejectLeg("splitInvalid", i, 6, at, target, null); break; }
                 partial = _detourPath.corners;
                 if (_detourPath.status != NavMeshPathStatus.PathComplete || !Connected(partial, at, end.position)) continue;
                 legs.Add(partial);
                 corners = BotPathFinderCorePoints.LinkWays(legs);
                 if (ValidJoinedPath(start, target, ref corners)) return true;
+                RejectLeg("joinedEndpointMismatch", i, 6, at, target, partial[^1]);
                 break;
             }
+            if (legs.Count >= 6) RejectLeg("splitBudget", 5, 6, at, target, at);
             var covers = Singleton<IBotGame>.Instance?.BotsController?.CoversData;
             var cores = covers?.AICorePointsHolder?.CorePoints;
             if (cores is { Count: > 0 } && owner.StartCorePoint != null)
             {
                 try
                 {
+                    _recoveryQueries++;
                     if (BotPathFinderCorePoints.CalculatePathFull(owner.StartCorePoint.ConnectionGroupId, start, target, covers, out corners)
                         == EPathCalcResult.PathComplete && ValidJoinedPath(start, target, ref corners)) return true;
                 }
@@ -212,6 +295,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
             if (distance < 30f) return false;
             // 反向查询只提供候选位置，所有实际路段仍按前进方向验证。
+            _recoveryQueries++;
             if (NavMesh.CalculatePath(end.position, origin.position, -1, _detourPath))
             {
                 var reverse = _detourPath.corners;

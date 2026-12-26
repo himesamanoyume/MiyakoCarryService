@@ -94,6 +94,10 @@ namespace MiyakoCarryService.Client.Extensibility
         public static Func<bool> SuppressHopTeleportGuard;
         internal static Action<BotOwner, Enums.ENavGapType, UnityEngine.Vector3, UnityEngine.Vector3> OnNavLanded { get; set; }
         internal static Action<BotOwner> OnNavTeleport { get; set; }
+        internal static Action<BotOwner, string> OnRouteReview { get; set; }
+        internal static Action<BotOwner, EnemyInfo, EnemyInfo> OnRetarget { get; set; }
+        internal static Action<BotOwner> OnShot { get; set; }
+        internal static Func<Player, bool> NormalDamage { get; set; }
 
         /// <summary>
         /// 返回 true 时 `ApplyDamagePatch` 的"**护航免伤 / 护航锁血**"两道调试闸门被整体跳过（伤害按原值生效）。

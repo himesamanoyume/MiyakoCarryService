@@ -19,11 +19,14 @@ namespace MiyakoCarryService.Client.Datas
             return TryFloor(null, null, out var floor) ? floor : Vector3.zero;
         }
 
+        private static bool ValidTrigger(Collider shape) => shape != null && shape.enabled && shape.gameObject.activeInHierarchy
+            && shape.isTrigger && shape is not MeshCollider { convex: false };
+
         internal bool Inside(Vector3 at)
         {
             if (_colliders == null) return false;
             foreach (var shape in _colliders)
-                if (shape != null && shape.isTrigger && shape is not MeshCollider { convex: false } && ContainsBody(shape, at)) return true;
+                if (ValidTrigger(shape) && ContainsBody(shape, at)) return true;
             return false;
         }
 
@@ -48,7 +51,7 @@ namespace MiyakoCarryService.Client.Datas
             var reachable = false;
             foreach (var shape in _colliders)
             {
-                if (shape == null || !shape.isTrigger || !shape.enabled || !shape.gameObject.activeInHierarchy || shape is MeshCollider { convex: false }) continue;
+                if (!ValidTrigger(shape)) continue;
                 var bounds = shape.bounds;
                 for (var i = -1; i < 18 && budget > 0; i++)
                 {
@@ -96,8 +99,11 @@ namespace MiyakoCarryService.Client.Datas
                 var delta = path[i] - path[i - 1];
                 if (delta.sqrMagnitude < 0.0001f) continue;
                 var ray = new Ray(path[i - 1] + Vector3.up * 0.75f, delta.normalized);
-                if (!box.Raycast(ray, out var hit, delta.magnitude)) continue;
-                inside = delta.magnitude - hit.distance;
+                var low = new Ray(path[i - 1] + Vector3.up * 0.1f, delta.normalized);
+                var entry = box.Raycast(ray, out var hit, delta.magnitude) ? hit.distance : float.PositiveInfinity;
+                if (box.Raycast(low, out var foot, delta.magnitude)) entry = Mathf.Min(entry, foot.distance);
+                if (entry > delta.magnitude) continue;
+                inside = delta.magnitude - entry;
                 for (var j = i + 1; j < path.Length; j++) inside += Vector3.Distance(path[j - 1], path[j]);
                 return true;
             }
@@ -112,7 +118,7 @@ namespace MiyakoCarryService.Client.Datas
             var inside = -1f;
             foreach (var shape in _colliders)
             {
-                if (shape == null || !shape.enabled || !shape.gameObject.activeInHierarchy || !shape.isTrigger) continue;
+                if (!ValidTrigger(shape)) continue;
                 if (FirstEntry(shape, route, out var remainder)) inside = Mathf.Max(inside, remainder);
             }
             if (inside < 0f) return false;
@@ -142,7 +148,7 @@ namespace MiyakoCarryService.Client.Datas
                             || teammates.Exists(p => (p - mesh.position).sqrMagnitude < 1.44f)) continue;
                         var candidate = mesh.position;
                         if (!ClearLeg(owner, owner.Position, candidate, string.Empty, float.PositiveInfinity, this)
-                            || !ClearLeg(owner, candidate, route[^1], state.EscortExit, 25f)) continue;
+                            || !ClearLeg(owner, candidate, state.TargetPos ?? route[^1], state.EscortExit ?? string.Empty, 25f)) continue;
                         stop = candidate;
                         return true;
                     }
@@ -170,7 +176,7 @@ namespace MiyakoCarryService.Client.Datas
             if (_colliders == null || path == null || path.Length == 0) return true;
             if (Inside(path[0])) return true;
             foreach (var shape in _colliders)
-                if (shape != null && shape.isTrigger && shape.enabled && shape.gameObject.activeInHierarchy && FirstEntry(shape, path, out _)) return true;
+                if (ValidTrigger(shape) && FirstEntry(shape, path, out _)) return true;
             return false;
         }
 
@@ -181,9 +187,11 @@ namespace MiyakoCarryService.Client.Datas
             var found = false;
             foreach (var shape in _colliders)
             {
-                if (shape == null || !shape.isTrigger || !shape.enabled || !shape.gameObject.activeInHierarchy || shape is MeshCollider { convex: false }) continue;
+                if (!ValidTrigger(shape)) continue;
                 found = true;
-                if ((shape.ClosestPoint(body) - body).sqrMagnitude < clearance * clearance) return false;
+                var foot = at + Vector3.up * 0.1f;
+                if ((shape.ClosestPoint(body) - body).sqrMagnitude < clearance * clearance
+                    || (shape.ClosestPoint(foot) - foot).sqrMagnitude < clearance * clearance) return false;
             }
             return found;
         }
