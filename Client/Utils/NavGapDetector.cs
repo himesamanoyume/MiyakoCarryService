@@ -124,6 +124,115 @@ namespace MiyakoCarryService.Client.Utils
             return false;
         }
 
+        private static readonly (Vector3 Pos, ENavPassage Passage)[] SpawnPoints =
+        [
+            (new(-2.814f, -2.598f, 18.476f), ENavPassage.Cistern), (new(-4.302f, -2.598f, 14.318f), ENavPassage.Cistern),
+            (new(-6.689f, -2.598f, 17.303f), ENavPassage.Cistern), (new(-6.471f, -2.598f, 15.79f), ENavPassage.Cistern),
+            (new(-5.58f, -2.598f, 14.757f), ENavPassage.Cistern), (new(12.63f, 1.797f, 60.15f), ENavPassage.Office),
+            (new(10.23f, 1.14f, 58.76f), ENavPassage.Office), (new(12.56f, 1.21f, 52.73f), ENavPassage.Office),
+            (new(14.018f, 1.19f, 58.119f), ENavPassage.Office), (new(13.76f, 1.1f, 54.64f), ENavPassage.Office),
+            (new(274.053f, 4.782f, 518.326f), ENavPassage.Bedroom), (new(273.202f, 4.781f, 516.697f), ENavPassage.Bedroom),
+            (new(274.738f, 4.782f, 517.334f), ENavPassage.Bedroom), (new(275.417f, 4.782f, 516.126f), ENavPassage.Bedroom),
+            (new(272.043f, 4.773f, 516.173f), ENavPassage.Bedroom)
+        ];
+
+        internal static ENavPassage SpawnAt(string map, Vector3 pos)
+        {
+            if (map is not ("factory4_day" or "factory4_night" or "TarkovStreets")) return ENavPassage.None;
+            foreach (var point in SpawnPoints)
+                if ((map == "TarkovStreets") == (point.Passage == ENavPassage.Bedroom)
+                    && (point.Pos - pos).sqrMagnitude <= 0.49f) return point.Passage;
+            return ENavPassage.None;
+        }
+
+        internal static bool Inside(ENavPassage passage, Vector3 p) => passage switch
+        {
+            ENavPassage.Cistern => p.x is > -7.6f and < -0.35f && p.y is > -3.15f and < -2f && p.z is > 13f and < 20f,
+            ENavPassage.Office or ENavPassage.Crate => p.x is > 7.5f and < 34.5f && p.z is > 44.9f and < 67.5f
+                && (p.y is > 0.7f and < 2f || p.y is > 3.7f and < 5.5f && p.z > 48.25f),
+            ENavPassage.Bedroom => p.x is > 268f and < 277f && p.z is > 507f and < 521f && p.y is > 4.35f and < 6f,
+            _ => false
+        };
+
+        internal static bool Beyond(ENavPassage passage, Vector3 p) => passage switch
+        {
+            ENavPassage.Cistern => p.x > -0.35f && p.y is > -3.1f and < -2f && p.z is > 14.7f and < 16.6f,
+            ENavPassage.Office => p.x is > 13.7f and < 15.7f && p.z < 43.95f && p.y is > 0.7f and < 1.8f,
+            ENavPassage.OfficeEntry => p.x is > 13.5f and < 15.6f && p.z > 45.2f && p.y is > 0.7f and < 1.8f,
+            ENavPassage.Crate => p.x is > 11.2f and < 13.6f && p.z < 48.25f && p.y is > 4.2f and < 5.25f,
+            ENavPassage.Bedroom => p.x > 275.4f && p.y is > 3.1f and < 4.2f && p.z is > 507f and < 510f,
+            _ => false
+        };
+
+        internal static bool TryExit(ENavPassage passage, Vector3 start, Vector3 target, out NavGapInfo gap)
+        {
+            gap = null;
+            (Vector3 near, Vector3 far) = passage switch
+            {
+                ENavPassage.Cistern => (new Vector3(-3.35f, -2.61f, 15.94f), new Vector3(0.3f, -2.66f, 15.69f)),
+                ENavPassage.Office => (new Vector3(14.23f, 1.17f, 45.85f), new Vector3(14.5f, 1.25f, 42.5f)),
+                ENavPassage.OfficeEntry => (new Vector3(14.5f, 1.25f, 42.5f), new Vector3(14.23f, 1.17f, 45.85f)),
+                ENavPassage.Crate => (new Vector3(11.08f, 4.08f, 50.91f), new Vector3(12f, 4.54f, 46.8f)),
+                ENavPassage.Bedroom => (new Vector3(271.2208f, 4.8005f, 511.8036f), new Vector3(277.176f, 3.681f, 508.704f)),
+                _ => (Vector3.zero, Vector3.zero)
+            };
+            if (passage == ENavPassage.None || IsBlocked(near, far) || !Supported(near, out near) || !Supported(far, out far)
+                || !NavMesh.SamplePosition(near, out var entry, 0.38f, -1) || !NavMesh.SamplePosition(far, out var exit, 0.45f, -1)
+                || !CanStand(exit.position) || !Beyond(passage, exit.position)) return false;
+            Vector3[] approach = [start];
+            if (!NavBridge.Arrived(start, entry.position, 0.32f) && !NavBridge.TryLeg(start, entry.position, out approach)) return false;
+            if (!NavBridge.Arrived(exit.position, target, 0.65f) && !NavBridge.TryLeg(exit.position, target, out _)) return false;
+            if (TrapAvoidanceMgr.Current != null && !TrapAvoidanceMgr.Current.TryRoute(start, ref approach)) return false;
+            var result = new NavGapInfo { Passage = passage, Type = ENavGapType.Crouch, NearPoint = entry.position,
+                FarPoint = exit.position, Way = BuildWay(approach, exit.position) };
+            if (passage == ENavPassage.Cistern)
+            {
+                var bend = new Vector3(-2.7f, -2.61f, 15.94f);
+                var lip = new Vector3(-1.45f, -2.61f, 15.69f);
+                if (!Corridor(near, bend, 1.25f) || !Corridor(bend, lip, 1.25f) || !Corridor(lip, far, 1.25f)) return false;
+            }
+            else if (passage == ENavPassage.Bedroom)
+            {
+                if (!Supported(Bed, out _) || !Supported(Sill, out _) || IsBlocked(near, Bed) || IsBlocked(Bed, Sill)
+                    || IsBlocked(Sill, far) || !HasOpening(Bed, Sill, 0.5f)) return false;
+                result.Type = ENavGapType.StepUp;
+            }
+            else
+            {
+                var crate = passage == ENavPassage.Crate;
+                var delta = (crate ? Crate : far) - near;
+                delta.y = 0f;
+                var mask = LayersMaskController.PlayerStaticCollisionsMask;
+                if (!Physics.Raycast(near + Vector3.up * 0.65f, delta.normalized, out var face, delta.magnitude, mask, QueryTriggerInteraction.Ignore)
+                    || face.collider.GetComponentInParent<EFT.Interactive.Door>() != null || !HasOpening(near, near + delta, 1.2f)) return false;
+                if (crate)
+                {
+                    if (!Supported(Crate, out _) || !Supported(Window, out _) || IsBlocked(near, Crate) || IsBlocked(Window, far)) return false;
+                }
+                else
+                {
+                    if (face.point.z is < 43.4f or > 45.25f || Physics.SphereCast(near + Vector3.up * 1.55f, 0.12f,
+                        delta.normalized, out _, delta.magnitude, mask, QueryTriggerInteraction.Ignore)) return false;
+                    var strip = new Vector3(14.36f, 1.992f, 44.56f);
+                    if (Supported(strip, out var top) && (strip - top).sqrMagnitude <= 0.0025f
+                        && Physics.Raycast(strip + Vector3.up * 0.2f, Vector3.down, out var sill, 0.3f, mask, QueryTriggerInteraction.Ignore)
+                        && (sill.point - strip).sqrMagnitude <= 0.0025f && sill.normal.y >= 0.75f
+                        && sill.collider.GetComponentInParent<EFT.Interactive.Door>() == null) result.Sill = sill.collider;
+                }
+                result.Obstacle = face.collider;
+                result.ObstacleFace = face.point;
+                result.Type = crate ? ENavGapType.StepUp : ENavGapType.Vault;
+            }
+            gap = result;
+            return true;
+        }
+
+        internal static readonly Vector3 Crate = new(12.05f, 5.18f, 49.68f);
+        internal static readonly Vector3 Window = new(12.35f, 5.18f, 49.55f);
+        internal static readonly Vector3 Bed = new(272.602f, 5.62f, 509.696f);
+        internal static readonly Vector3 Sill = new(272.8385f, 5.3228f, 508.1544f);
+        private static bool IsBlocked(Vector3 near, Vector3 far) => NavGapExecutor.IsVaultBlacklisted(near) || TrapAvoidanceMgr.Blocked(near, far);
+
         internal static bool Supported(Vector3 point, out Vector3 floor)
         {
             floor = default;

@@ -42,10 +42,12 @@ namespace MiyakoCarryService.Client.Misc
             }
         }
         public Player McsLeadPlayer;
+        internal readonly Vector3 SpawnPosition;
         public GamePlayerOwner GamePlayerOwner => McsLeadPlayer.GetGamePlayerOwner();
         public McsAILeadPlayer(Player player) : base(player)
         {
             McsLeadPlayer = player;
+            SpawnPosition = player.Position;
         }
 
         public Vector3 ClearAreaCacheCenter;

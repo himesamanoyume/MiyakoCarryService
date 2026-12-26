@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using Comfort.Common;
 using EFT;
 using MiyakoCarryService.Client.Enums;
+using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Models;
 using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Utils;
@@ -15,6 +16,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private readonly NavGapExecutor _executor = new NavGapExecutor();
         private NavGapInfo _gap;
         private Vector3 _gapTarget;
+        private ENavPassage? _spawn;
+        private int _spawnAttempts;
         private readonly NavMeshPath _detourPath = new NavMeshPath();
         private Vector3 _detourTarget;
         private Vector3 _detourPoint;
@@ -318,6 +321,37 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return false;
         }
 
+        private bool TrySpawnExit(BotOwner owner, Vector3 target, out NavGapInfo gap)
+        {
+            gap = null;
+            var start = owner.Position;
+            var map = owner.GetPlayer.Location;
+            if (!_spawn.HasValue)
+            {
+                _spawn = NavGapDetector.SpawnAt(map, start);
+                var lead = owner.GetMcsBotPlayerData()?.McsAILeadPlayer;
+                if (_spawn == ENavPassage.None && lead != null && (lead.SpawnPosition - start).sqrMagnitude <= 36f)
+                    _spawn = NavGapDetector.SpawnAt(map, lead.SpawnPosition);
+                if (!NavGapDetector.Inside(_spawn.Value, start)) _spawn = ENavPassage.None;
+            }
+            if (_spawn != ENavPassage.None && !NavGapDetector.Inside(_spawn.Value, start)) _spawn = ENavPassage.None;
+            if (_spawn != ENavPassage.None && _spawnAttempts < 4 && !NavGapDetector.Inside(_spawn.Value, target))
+            {
+                var site = _spawn.Value;
+                if (site == ENavPassage.Office && _executor.FailedOffice) site = ENavPassage.Crate;
+                if (NavGapDetector.TryExit(site, start, target, out gap)
+                    || site == ENavPassage.Office && NavGapDetector.TryExit(ENavPassage.Crate, start, target, out gap))
+                {
+                    _spawnAttempts++;
+                    return true;
+                }
+            }
+            return map == "factory4_day" && start.z < 44f && start.y is > 0.65f and < 1.9f
+                && (start - new Vector3(14.5f, 1.25f, 42.5f)).sqrMagnitude < 144f
+                && (NavGapDetector.Inside(ENavPassage.Office, target) || (target - new Vector3(23.764f, 1.362f, 68.938f)).sqrMagnitude < 4f)
+                && NavGapDetector.TryExit(ENavPassage.OfficeEntry, start, target, out gap);
+        }
+
         public bool TryPlanStepDown(BotOwner botOwner, Vector3 targetPos, NavMeshPath path)
         {
             if (IsCrossing || HasDetour)
@@ -337,7 +371,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 path = new NavMeshPath();
                 NavMesh.CalculatePath(start, targetPos, -1, path);
             }
-            if (!NavGapDetector.TryDetectGap(start, targetPos, path, out var gap)
+            var disconnected = path.status != NavMeshPathStatus.PathComplete || !Connected(path.corners, start, targetPos);
+            if (!(disconnected && TrySpawnExit(botOwner, targetPos, out var gap)) && !NavGapDetector.TryDetectGap(start, targetPos, path, out gap)
                 || TrapAvoidanceMgr.Blocked(gap.NearPoint, gap.FarPoint))
             {
                 return false;
