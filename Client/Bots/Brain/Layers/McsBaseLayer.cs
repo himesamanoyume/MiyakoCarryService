@@ -52,7 +52,6 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
         protected Vector3[] _lastCalcCorners = null;
         protected bool _lastCanRunResult = false;
         protected int _currentMoveRetries = 0;
-        protected int _currentLootingRetries = 0;
         protected int _currentDeactivateRetries = 0;
         protected float _nextAnimatorFixTime = 0f;
         protected string _cachedProxyTargetId;
@@ -121,7 +120,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public override bool IsCurrentActionEnding()
         {
-            UpdateFastOpenDoor();
+            if (McsBotPlayerData?.IsTaskRunning != true) UpdateFastOpenDoor();
 
             if (CurrentAction == null)
             {
@@ -130,6 +129,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
             if (CurrentAction.Type != typeof(RunAwayGrenadeLogic) && BotOwner.BewareGrenade.McsShallRunAway())
             {
+                if (CurrentAction.Type == typeof(GoToLootTargetLogic)) McsBotPlayerData?.FinishLoot(false);
                 return true;
             }
 
@@ -974,39 +974,58 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
         public virtual bool EndGoToLootTarget()
         {
-            if (IsApproachingThreat())
+            var state = McsBotPlayerData;
+            if (state == null || !state.IsLooting || state.LootingTarget == null || state.MoveResetRequested)
             {
-                return true;
-            }
-
-            if (McsBotPlayerData == null)
-            {
-                return true;
-            }
-
-            if (BotOwner.Mover._lastTimePosChanged + 1f < Time.time)
-            {
-                CheckStuck();
-            }
-
-            if (Time.time > _nextLootingCheckTime && !McsBotPlayerData.IsTaskRunning && !McsBotPlayerData.IsLooting)
-            {
-                _currentLootingRetries += 1;
                 _nextLootingCheckTime = Time.time + 1f;
+                _nextUpdatePosTime = 0f;
                 return true;
             }
 
-            if (_currentLootingRetries >= 15)
+            if (CanShootNow() || IsApproachingThreat())
             {
-                _currentLootingRetries = 0;
-                McsBotPlayerData.IsLooting = false;
+                state.FinishLoot(false);
+                _nextUpdatePosTime = 0f;
                 return true;
             }
-
+            if (state.IsTaskRunning || NavBridge.IsCrossing)
+            {
+                RefreshStuckTimer();
+                return false;
+            }
             if (BotOwner.GoToSomePointData.IsCome())
             {
+                // Replan intermediate waypoints; leave the final interaction to Update().
+                if (Time.time < _nextUpdatePosTime || !state.TryGetLootPosition(out var pos)) return false;
+                var distance = Vector3.Distance(BotOwner.Position, pos);
+                if (distance <= 3f) return false;
+                if (state.LootApproachStalled(BotOwner.Position, distance, Time.time)) state.FinishLoot(true);
                 return true;
             }
+            if (BotOwner.Mover._lastTimePosChanged + 1f < Time.time) CheckStuck();
+            return false;
+        }
+
+        protected bool TryApproachLoot(float time)
+        {
+            var state = McsBotPlayerData;
+            if (state.IsTaskRunning) return false;
+            if (state.TryGetLootPosition(out var position))
+            {
+                if (_lastTargetPos != position) _nextUpdatePosTime = 0f;
+                if (Vector3.Distance(BotOwner.Position, position) <= 3f)
+                {
+                    if (NavBridge.IsCrossing) NavBridge.Cancel();
+                    return true;
+                }
+                if (TryRefreshCommonTarget(position, time))
+                {
+                    ApplyMovePoint();
+                    return true;
+                }
+            }
+            state.FinishLoot(true);
+            _nextUpdatePosTime = 0f;
             return false;
         }
 
@@ -2139,7 +2158,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return true;
             }
 
-            if (!McsBotPlayerData.HasAnyIntent(Intents.ShouldInteractionProxyAction, Intents.ShouldLootProxyAction, Intents.ShouldQuestProxyAction))
+            if (!McsBotPlayerData.HasAnyIntent(Intents.ShouldInteractionProxyAction, Intents.ShouldQuestProxyAction))
             {
                 return true;
             }

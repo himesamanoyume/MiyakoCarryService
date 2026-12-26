@@ -6,6 +6,7 @@ using System.Linq;
 using EFT.InventoryLogic;
 using MiyakoCarryService.Client.Enums;
 using System.Threading.Tasks;
+using System.Threading;
 using MiyakoCarryService.Client.Datas;
 using Comfort.Common;
 using System;
@@ -22,23 +23,40 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         protected QuestDataMgr QuestDataMgr => field ??= MgrAccessor.Get<QuestDataMgr>();
         protected CommandMgr CommandMgr => field ??= MgrAccessor.Get<CommandMgr>();
         
-        protected async Task Execute(McsBotPlayerData mcsBotPlayerData, IItemOperationResult action, LootData targetLootData)
+        private static async Task AwaitInventory(Task transaction, CancellationToken token)
         {
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);
+            var deadline = Task.Delay(15000, timeout.Token);
+            if (await Task.WhenAny(transaction, deadline) != transaction)
+            {
+                // EFT owns an already submitted transaction. Never retry it from this continuation.
+                TasksExtensions.HandleExceptions(transaction);
+                token.ThrowIfCancellationRequested();
+                throw new TimeoutException("Inventory transaction did not complete within 15 seconds.");
+            }
+            timeout.Cancel();
+            await transaction;
+        }
+
+        protected async Task<bool> Execute(McsBotPlayerData mcsBotPlayerData, IItemOperationResult action, LootData targetLootData, CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested();
             var mcsBotPlayer = mcsBotPlayerData.Player;
+            var itemId = targetLootData.Item.Id;
+            var completed = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
             var callback = new Callback((IResult result) =>
             {
-                if (result.Succeed)
+                if (completed.TrySetResult(result.Succeed) && result.Succeed && mcsBotPlayer != null)
                 {
                     mcsBotPlayer.UpdateInteractionCast();
-                    mcsBotPlayer.AIData.BotOwner.ExternalItemsController._pickUpedItems.Add(targetLootData.Item.Id);
+                    mcsBotPlayer.AIData.BotOwner.ExternalItemsController._pickUpedItems.Add(itemId);
                 }
-
-                mcsBotPlayer.CurrentManagedState.Pickup(false, null);
             });
 
-            mcsBotPlayer.CurrentManagedState.Pickup(true, new Action(() =>
+            void Submit()
             {
-                if (action is MoveResult moveResult)
+                if (completed.Task.IsCompleted || token.IsCancellationRequested) return;
+                if (action is MoveResult)
                 {
                     if (targetLootData.Item is Magazine magazineItemClass && magazineItemClass != null)
                     {
@@ -56,11 +74,24 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 }
 
                 mcsBotPlayer.InventoryController.RunNetworkTransaction(action, callback);
-            }));
+            }
+
+            try
+            {
+                mcsBotPlayer.CurrentManagedState.Pickup(true, Submit);
+                await AwaitInventory(completed.Task, token);
+                return await completed.Task;
+            }
+            finally
+            {
+                completed.TrySetResult(false);
+                if (mcsBotPlayer != null) mcsBotPlayer.CurrentManagedState?.Pickup(false, null);
+            }
         }
 
-        protected async Task<bool> HandleLootAction(McsBotPlayerData mcsBotPlayerData, LootData targetLootData)
+        protected async Task<bool> HandleLootAction(McsBotPlayerData mcsBotPlayerData, LootData targetLootData, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             if (!targetLootData.LootProps.TryGetValue(mcsBotPlayerData.McsAILeadPlayer, out var lootProp))
             {
                 return false;
@@ -81,8 +112,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 #if DEBUG
                 // McsLogger.LogWarning("触发拿取战利品1");
 #endif
-                await InteractionDelay(targetLootData);
-                return await Take(mcsBotPlayerData, targetLootData);
+                await InteractionDelay(targetLootData, token);
+                return await Take(mcsBotPlayerData, targetLootData, null, token);
             }
             else
             {
@@ -91,29 +122,29 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 #if DEBUG
                     // McsLogger.LogWarning("触发装备战利品");
 #endif
-                    return await Equip(mcsBotPlayerData, targetLootData);
+                    return await Equip(mcsBotPlayerData, targetLootData, token);
                 }
                 else if (lootProp.IsShouldNestContainer(mcsBotPlayerData.BotOwner) is ENestType.In or ENestType.Out)
                 {
 #if DEBUG
                     // McsLogger.LogWarning("触发嵌套战利品");
 #endif
-                    return await Nest(mcsBotPlayerData, targetLootData, lootProp.IsShouldNestContainer(mcsBotPlayerData.BotOwner));
+                    return await Nest(mcsBotPlayerData, targetLootData, lootProp.IsShouldNestContainer(mcsBotPlayerData.BotOwner), token);
                 }
                 else if (lootProp.IsShouldSwapContainer(mcsBotPlayerData.BotOwner))
                 {
 #if DEBUG
                     // McsLogger.LogWarning("触发交换战利品");
 #endif
-                    return await Swap(mcsBotPlayerData, targetLootData);
+                    return await Swap(mcsBotPlayerData, targetLootData, token);
                 }
                 else if (lootProp.IsShouldTakeContainer(mcsBotPlayerData.BotOwner))
                 {
 #if DEBUG
                     // McsLogger.LogWarning("触发拿取战利品2");
 #endif
-                    await InteractionDelay(targetLootData);
-                    return await Take(mcsBotPlayerData, targetLootData);
+                    await InteractionDelay(targetLootData, token);
+                    return await Take(mcsBotPlayerData, targetLootData, null, token);
                 }
                 else
                 {
@@ -122,8 +153,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             }
         }
 
-        protected async Task<bool> Swap(McsBotPlayerData mcsBotPlayerData, LootData targetLootData)
+        protected async Task<bool> Swap(McsBotPlayerData mcsBotPlayerData, LootData targetLootData, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var mcsBotPlayerInventoryController = mcsBotPlayerData.Player.InventoryController;
             var currentSlot = targetLootData.ItemType == EItemType.Backpack ? mcsBotPlayerInventoryController.Inventory.Equipment.GetSlot(EquipmentSlot.Backpack) :
                     targetLootData.ItemType == EItemType.Equipment ? mcsBotPlayerInventoryController.Inventory.Equipment.GetSlot(EquipmentSlot.TacticalVest) : null;
@@ -147,17 +179,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
             if (targetLootData.ItemType == EItemType.Equipment || (targetLootData.ItemType == EItemType.Backpack && !currentLootData.IsContainerWithAdditionalGrid))
             {
-                await Throw(mcsBotPlayerData, currentLootData, targetLootData);
-                await InteractionDelay(3);
-                await Equip(mcsBotPlayerData, targetLootData);
-                return true;
+                await Throw(mcsBotPlayerData, currentLootData, targetLootData, token);
+                await InteractionDelay(3, token);
+                return await Equip(mcsBotPlayerData, targetLootData, token);
             }
 
             return false;
         }
 
-        protected async Task<bool> Equip(McsBotPlayerData mcsBotPlayerData, LootData targetLootData)
+        protected async Task<bool> Equip(McsBotPlayerData mcsBotPlayerData, LootData targetLootData, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var mcsBotPlayerInventoryController = mcsBotPlayerData.Player.InventoryController;
             var toAddress = mcsBotPlayerInventoryController.FindSlotToPickUp(targetLootData.Item);
 
@@ -172,8 +204,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
                 if (result.Succeeded)
                 {
-                    await Execute(mcsBotPlayerData, result.Value, targetLootData);
-                    await Sort(mcsBotPlayerInventoryController);
+                    if (!await Execute(mcsBotPlayerData, result.Value, targetLootData, token)) return false;
+                    await Sort(mcsBotPlayerInventoryController, token);
                     return true;
                 }
             }
@@ -183,17 +215,20 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         /// <summary>
         /// 丢东西之前需要先将内部的物品进行转移
         /// </summary>
-        protected async Task Throw(McsBotPlayerData mcsBotPlayerData, LootData throwLootData, LootData retainLootData)
+        protected async Task Throw(McsBotPlayerData mcsBotPlayerData, LootData throwLootData, LootData retainLootData, CancellationToken token)
         {
-            await Transfer(mcsBotPlayerData, throwLootData, retainLootData);
+            token.ThrowIfCancellationRequested();
+            await Transfer(mcsBotPlayerData, throwLootData, retainLootData, token);
+            token.ThrowIfCancellationRequested();
             mcsBotPlayerData.Player.InventoryController.ThrowItem(throwLootData.Item);
         }
 
         /// <summary>
         /// 转移原容器中最顶层的物品至新容器
         /// </summary>
-        protected async Task Transfer(McsBotPlayerData mcsBotPlayerData, LootData fromLootData, LootData toLootData)
+        protected async Task Transfer(McsBotPlayerData mcsBotPlayerData, LootData fromLootData, LootData toLootData, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             if (fromLootData.Item is ContainerCollection containerClass)
             {
                 var firstLevelItems = containerClass.GetFirstLevelItems().ToList();
@@ -207,15 +242,16 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
                     if (firstLevelItemData is LootData firstLevelLootData)
                     {
-                        await Take(mcsBotPlayerData, firstLevelLootData, toLootData);
-                        await InteractionDelay(1);
+                        await Take(mcsBotPlayerData, firstLevelLootData, toLootData, token);
+                        await InteractionDelay(1, token);
                     }
                 }
             }
         }
 
-        protected async Task<bool> Nest(McsBotPlayerData mcsBotPlayerData, LootData targetLootData, ENestType nestType)
+        protected async Task<bool> Nest(McsBotPlayerData mcsBotPlayerData, LootData targetLootData, ENestType nestType, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var mcsBotPlayerInventoryController = mcsBotPlayerData.Player.InventoryController;
             var currentSlot = targetLootData.ItemType == EItemType.Backpack ? mcsBotPlayerInventoryController.Inventory.Equipment.GetSlot(EquipmentSlot.Backpack) :
                     targetLootData.ItemType == EItemType.Equipment ? mcsBotPlayerInventoryController.Inventory.Equipment.GetSlot(EquipmentSlot.TacticalVest) : null;
@@ -239,14 +275,14 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
             if (nestType == ENestType.Out)
             {
-                var result = await Take(mcsBotPlayerData, currentLootData, targetLootData);
-                await InteractionDelay(1);
-                return result && await Equip(mcsBotPlayerData, targetLootData);
+                var result = await Take(mcsBotPlayerData, currentLootData, targetLootData, token);
+                await InteractionDelay(1, token);
+                return result && await Equip(mcsBotPlayerData, targetLootData, token);
             }
             else if (nestType == ENestType.In)
             {
-                await Transfer(mcsBotPlayerData, currentLootData, targetLootData);
-                return await Take(mcsBotPlayerData, targetLootData, currentLootData);
+                await Transfer(mcsBotPlayerData, currentLootData, targetLootData, token);
+                return await Take(mcsBotPlayerData, targetLootData, currentLootData, token);
             }
 
             return false;
@@ -255,8 +291,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         /// <summary>
         /// 拾取不再只是单纯往胸挂、背包、口袋槽位内拾取，而是包括胸挂、背包、口袋本身以外还有其中嵌套的容器，全部都要进行尝试放入
         /// </summary>
-        protected async Task<bool> Take(McsBotPlayerData mcsBotPlayerData, LootData fromLootData, LootData toLootData = null)
+        protected async Task<bool> Take(McsBotPlayerData mcsBotPlayerData, LootData fromLootData, LootData toLootData, CancellationToken token)
         {
+            token.ThrowIfCancellationRequested();
             var mcsBotPlayerInventoryController = mcsBotPlayerData.Player.InventoryController;
             var targets = new List<CompoundItem>();
 
@@ -309,8 +346,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
             if (result.Succeeded)
             {
-                await Execute(mcsBotPlayerData, result.Value, fromLootData);
-                await Sort(mcsBotPlayerInventoryController);
+                if (!await Execute(mcsBotPlayerData, result.Value, fromLootData, token)) return false;
+                if (toLootData == null) await Sort(mcsBotPlayerInventoryController, token);
                 return true;
             }
 
@@ -320,50 +357,41 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         /// <summary>
         /// 对包括背包、胸挂及其内部的容器全部进行整理，确保空间利用最大化
         /// </summary>
-        protected async Task Sort(InventoryController mcsBotPlayerInventoryController, List<Item> allContainers = null)
+        protected async Task Sort(InventoryController mcsBotPlayerInventoryController, CancellationToken token)
         {
-            await InteractionDelay(2);
+            token.ThrowIfCancellationRequested();
+            await InteractionDelay(2, token);
 
-            if (allContainers == null)
+            var allContainers = new List<Item>();
+            foreach (var slot in new[] { EquipmentSlot.TacticalVest, EquipmentSlot.Backpack })
             {
-                allContainers = new();
-
-                var tacticalVestSlot = mcsBotPlayerInventoryController.Inventory.Equipment.GetSlot(EquipmentSlot.TacticalVest);
-                if (tacticalVestSlot.ContainedItem != null)
-                {
-                    tacticalVestSlot.ContainedItem.GetAllItemsNonAlloc(allContainers, false, false);
-                }
-
-                var backpckSlot = mcsBotPlayerInventoryController.Inventory.Equipment.GetSlot(EquipmentSlot.Backpack);
-                if (backpckSlot.ContainedItem != null)
-                {
-                    backpckSlot.ContainedItem.GetAllItemsNonAlloc(allContainers, false, false);
-                }
-
-                allContainers = allContainers.Where(i => i.IsContainer).ToList();
+                mcsBotPlayerInventoryController.Inventory.Equipment.GetSlot(slot).ContainedItem?.GetAllItemsNonAlloc(allContainers, false, false);
             }
 
             foreach (var item in allContainers)
             {
-                if (item is SearchableItem searchableItemItemClass)
+                if (item.IsContainer && item is SearchableItem searchableItemItemClass)
                 {
                     var sortResult = ItemManipulator.Sort(searchableItemItemClass, mcsBotPlayerInventoryController, true);
                     if (sortResult.Succeeded)
                     {
-                        await mcsBotPlayerInventoryController.TryRunNetworkTransaction(sortResult, null);
+                        token.ThrowIfCancellationRequested();
+                        await AwaitInventory(mcsBotPlayerInventoryController.TryRunNetworkTransaction(sortResult, null), token);
                     }
                 }
             }
         }
 
-        protected async Task InteractionDelay(LootData lootData)
+        protected async Task InteractionDelay(LootData lootData, CancellationToken token)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(lootData.Item.ExamineTime * 300f));
+            token.ThrowIfCancellationRequested();
+            await Task.Delay(TimeSpan.FromMilliseconds(lootData.Item.ExamineTime * 300f), token);
         }
 
-        protected async Task InteractionDelay(float time)
+        protected async Task InteractionDelay(float time, CancellationToken token)
         {
-            await Task.Delay(TimeSpan.FromMilliseconds(time * 1000f));
+            token.ThrowIfCancellationRequested();
+            await Task.Delay(TimeSpan.FromMilliseconds(time * 1000f), token);
         }
 
         protected bool AimAndShootAtPoint(Vector3 targetPos, bool requireClearShot = true)

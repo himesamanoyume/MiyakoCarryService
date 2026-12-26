@@ -16,9 +16,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 {
     public class GoToLootTargetLogic : McsBotBaseLogic
     {
-        private GoToSomePoint _baseLogic;
-        private int _currentLootingRetries = 0;
-        private float _lastTimeCheckDistance = 0f;
+        private readonly GoToSomePoint _baseLogic;
+        private float _nextCheck;
+
         public GoToLootTargetLogic(BotOwner botOwner) : base(botOwner)
         {
             _baseLogic = new(botOwner);
@@ -27,124 +27,68 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         public override void Start()
         {
             base.Start();
-            var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
-
-            if (mcsBotPlayerData != null)
-            {
-                mcsBotPlayerData.IsLooting = true;
-                BotOwner.TalkMsg(new McsMsg
-                {
-                    PhraseTrigger = EPhraseTrigger.GoLoot
-                });
-            }
+            _nextCheck = 0f;
+            var state = BotOwner.GetMcsBotPlayerData();
+            if (state?.LootingTarget == null || state.IsLooting) return;
+            state.IsLooting = true;
+            BotOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.GoLoot });
         }
 
         public override void Update(CustomLayer.ActionData data)
         {
-            _baseLogic.UpdateNodeByMain(data);
-            BotOwner.SetTargetMoveSpeed(1f);
-            BotOwner.Sprint(true, false);
-            BotOwner.SetPose(1f);
-            BotOwner.Steering.LookToMovingDirection();
-            var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
+            var state = BotOwner.GetMcsBotPlayerData();
+            if (state == null || !state.IsLooting || state.IsTaskRunning) return;
 
-            if (mcsBotPlayerData == null)
+            var now = Time.time;
+            if (now >= _nextCheck)
             {
-                return;
-            }
-
-            if (!mcsBotPlayerData.IsLooting)
-            {
-                return;
-            }
-
-            if (mcsBotPlayerData.IsTaskRunning)
-            {
-                return;
-            }
-
-            if (_lastTimeCheckDistance < Time.time)
-            {
-                _currentLootingRetries++;
-                if (_currentLootingRetries > 15)
+                _nextCheck = now + 0.25f;
+                if (!state.TryGetLootPosition(out var position))
                 {
-                    mcsBotPlayerData.IsLooting = false;
-                    _currentLootingRetries = 0;
+                    state.FinishLoot(true);
                     return;
                 }
 
-                _lastTimeCheckDistance = Time.time + 2f;
-
-                if (!mcsBotPlayerData.LootingTarget.IsLocked())
+                var distance = Vector3.Distance(BotOwner.Position, position);
+                if (distance <= 3f && !Navigation.NavGapExecutor.IsHopping(BotOwner) && !Navigation.NavGapExecutor.IsApproaching(BotOwner))
                 {
-                    mcsBotPlayerData.IsLooting = false;
-                    return;
-                }
-
-                var lootPos = mcsBotPlayerData.LootingTarget.RootTransform.position;
-                var offset = BotOwner.Position - lootPos;
-                var sqrDistance = BotOwner.Position.McsSqrDistance(lootPos);
-
-#if DEBUG
-                // McsLogger.LogWarning($"{mcsBotPlayerData.Player.Profile.McsNickname}, 目标: {mcsBotPlayerData.LootingTarget.Item.Name.McsLocalized()}, 价值: {mcsBotPlayerData.LootingTarget.Offer.Price}, 战利品坐标: {lootPos}, 自身坐标: {BotOwner.Position}, Sqr距离: {sqrDistance}, 高度差: {Math.Abs(offset.y)}");
-#endif
-
-                if (sqrDistance <= 9f && Math.Abs(offset.y) < 3f)
-                {
+                    BotOwner.StopMove();
+                    BotOwner.Sprint(false, false);
                     BotOwner.SetTargetMoveSpeed(0f);
                     BotOwner.SetPose(0f);
-                    BotOwner.Steering.LookToPoint(lootPos);
-                    TasksExtensions.HandleExceptions(StartLooting());
+                    BotOwner.Steering.LookToPoint(position);
+                    TasksExtensions.HandleExceptions(StartLooting(state, state.LootingTarget));
                     return;
                 }
 
-                if (sqrDistance <= 100f)
+                if (state.LootApproachStalled(BotOwner.Position, distance, now))
                 {
-                    BotOwner.SetTargetMoveSpeed(1f);
-                    BotOwner.Steering.LookToMovingDirection();
-                    BotOwner.SetPose(1f);
-                    BotOwner.Mover.Sprint(false);
+                    state.FinishLoot(true);
+                    return;
                 }
             }
+
+            _baseLogic.UpdateNodeByMain(data);
+            BotOwner.SetTargetMoveSpeed(1f);
+            BotOwner.SetPose(1f);
+            BotOwner.Steering.LookToMovingDirection();
         }
 
-        private async Task StartLooting()
+        private async Task StartLooting(McsBotPlayerData state, LootData target)
         {
-            var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
+            using var interaction = state.BeginLootInteraction();
+            var token = interaction.Token;
             try
             {
-                if (mcsBotPlayerData == null)
-                {
-                    return;
-                }
-
-                if (mcsBotPlayerData.LootingTarget == null)
-                {
-                    return;
-                }
-
+                var item = target.Item;
                 BotOwner.TalkMsg(new McsMsg
                 {
                     PhraseTrigger = EPhraseTrigger.OnLoot,
-                    Keys = [mcsBotPlayerData.LootingTarget.Item.Name, $"{mcsBotPlayerData.LootingTarget.Offer.Price} {mcsBotPlayerData.LootingTarget.Offer.CurrencySignal}"]
+                    Keys = [item.Name, $"{target.Offer.Price} {target.Offer.CurrencySignal}"]
                 });
-
-                mcsBotPlayerData.IsTaskRunning = true;
-                await Task.Delay(1000);
-                if (!mcsBotPlayerData.LootingTarget.IsLocked())
-                {
-                    return;
-                }
-
+                await Task.Delay(1000, token);
+                if (!state.TryGetLootPosition(out _) || item.Parent == null) return;
                 var player = BotOwner.GetPlayer;
-                var inventoryController = player.InventoryController;
-                var item = mcsBotPlayerData.LootingTarget?.Item;
-
-                if (item == null || item.Parent == null)
-                {
-                    return;
-                }
-
                 var rootItem = item.GetRootItem();
                 if (rootItem == null || rootItem.Owner == null)
                 {
@@ -152,12 +96,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 }
 
                 var rootItemData = rootItem.GetData();
-                if (rootItemData is PlayerData playerData && playerData.Player.HealthController.IsAlive)
+                if (rootItemData is PlayerData playerData && playerData.Player?.HealthController?.IsAlive != false)
                 {
                     return;
                 }
 
-                if (!Singleton<GameWorld>.Instance.ItemOwners.TryGetValue(rootItem.Owner, out var itemOwner))
+                if (!Singleton<GameWorld>.Instance.ItemOwners.TryGetValue(rootItem.Owner, out var itemOwner) || itemOwner.Transform == null)
                 {
                     return;
                 }
@@ -172,9 +116,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                         var interactionResult = new InteractionResult(EInteractionType.Open);
                         player.CurrentManagedState.StartDoorInteraction(lootableContainer, interactionResult, null);
 
-                        await Task.Delay(2500);
+                        await Task.Delay(2500, token);
 
-                        if (lootableContainer.DoorState < EDoorState.Open)
+                        if (lootableContainer == null || lootableContainer.DoorState < EDoorState.Open)
                         {
                             BotOwner.TalkMsg(new McsMsg
                             {
@@ -185,9 +129,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                         }
                     }
 
-                    await Task.Delay(3000);
+                    await Task.Delay(3000, token);
                 }
 
+                if (!state.TryGetLootPosition(out var pos) || Vector3.Distance(pos, BotOwner.Position) > 3f) return;
                 if (item.QuestItem)
                 {
                     BotOwner.TalkMsg(new McsMsg
@@ -198,7 +143,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     return;
                 }
 
-                if (await HandleLootAction(mcsBotPlayerData, mcsBotPlayerData.LootingTarget))
+                var taken = await HandleLootAction(state, target, token);
+                token.ThrowIfCancellationRequested();
+                if (taken)
                 {
                     BotOwner.TalkMsg(new McsMsg
                     {
@@ -217,10 +164,14 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
                 if (isActuallyInContainer)
                 {
-                    await Task.Delay(2000);
+                    await Task.Delay(2000, token);
                     var interactionResult2 = new InteractionResult(EInteractionType.Close);
-                    lootableContainer.Interact(interactionResult2);
+                    if (lootableContainer != null) lootableContainer.Interact(interactionResult2);
                 }
+            }
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
+            {
+                // A new command or combat released the reservation.
             }
             catch (Exception e)
             {
@@ -228,16 +179,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             }
             finally
             {
-                if (mcsBotPlayerData != null)
-                {
-                    var target = mcsBotPlayerData.LootingTarget;
-                    if (target != null && target.LootProps.TryGetValue(mcsBotPlayerData.McsAILeadPlayer, out var lootProp))
-                    {
-                        lootProp.SetLootCooldown(BotOwner);
-                    }
-                    mcsBotPlayerData.IsLooting = false;
-                    mcsBotPlayerData.IsTaskRunning = false;
-                }
+                state.EndLootInteraction(interaction);
             }
         }
     }

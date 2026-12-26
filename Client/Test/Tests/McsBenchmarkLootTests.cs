@@ -776,7 +776,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                     //
                     // 为什么必须连续采样，而不是"动作结束后读一次"：`_pickUpedItems.Add` 只发生在
                     // `McsBotBaseLogic.Execute` 发起的**网络事务成功回调**里（`McsBotBaseLogic.cs:28-34、58`），
-                    // 而 `Execute` **不 await** 那个事务 —— `await HandleLootAction(...)` 返回时它可能还没跑完。
+                    // Execute now waits for that callback. Keep sampling across the entire interaction.
                     // 实测（2026-10-06）：15 轮里"进入拾取 0.0s"的 6 轮**全部**被判成"没捡到"，
                     // 也就是说漏读集中在"拾取早就开始、我们把采样窗口开晚了"的那些轮次。
                     // 全程每次轮询都扫一眼、命中就记下来，这种假阴性就不存在了。

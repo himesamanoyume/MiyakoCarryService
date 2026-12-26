@@ -72,7 +72,6 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 _currentLootingRetries++;
                 if (_currentLootingRetries > 15)
                 {
-                    mcsBotPlayerData.IsLooting = false;
                     _currentLootingRetries = 0;
                     return;
                 }
@@ -128,12 +127,6 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     BotOwner.SetPose(0f);
                     mcsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
                     await QuestProxyActionReadyToStart();
-                }
-                else if (mcsBotPlayerData.HasIntent(Intents.ShouldLootProxyAction))
-                {
-                    BotOwner.SetPose(0f);
-                    mcsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
-                    await StartLooting();
                 }
                 else if (mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction))
                 {
@@ -233,135 +226,6 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 if (questData != null)
                 {
                     await questData.ForceCompleteQuest(mcsBotPlayer);
-                }
-            }
-        }
-
-        private async Task StartLooting()
-        {
-            var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
-            try
-            {
-                if (mcsBotPlayerData == null)
-                {
-                    return;
-                }
-
-                if (mcsBotPlayerData.LootingTarget == null)
-                {
-                    return;
-                }
-
-                BotOwner.TalkMsg(new McsMsg
-                {
-                    PhraseTrigger = EPhraseTrigger.OnLoot,
-                    Keys = [mcsBotPlayerData.LootingTarget.Item.Name, $"{mcsBotPlayerData.LootingTarget.Offer.Price} {mcsBotPlayerData.LootingTarget.Offer.CurrencySignal}"]
-                });
-
-                mcsBotPlayerData.IsTaskRunning = true;
-                await Task.Delay(1000);
-                if (!mcsBotPlayerData.LootingTarget.IsLocked())
-                {
-                    return;
-                }
-
-                var player = BotOwner.GetPlayer;
-                var inventoryController = player.InventoryController;
-                var item = mcsBotPlayerData.LootingTarget?.Item;
-
-                if (item == null || item.Parent == null)
-                {
-                    return;
-                }
-
-                var rootItem = item.GetRootItem();
-                if (rootItem == null || rootItem.Owner == null)
-                {
-                    return;
-                }
-
-                var rootItemData = rootItem.GetData();
-                if (rootItemData is PlayerData playerData && playerData.Player.HealthController.IsAlive)
-                {
-                    return;
-                }
-
-                if (!Singleton<GameWorld>.Instance.ItemOwners.TryGetValue(rootItem.Owner, out var itemOwner))
-                {
-                    return;
-                }
-
-                var lootableContainer = itemOwner.Transform.GetComponent<LootableContainer>();
-                var isActuallyInContainer = lootableContainer != null;
-
-                if (isActuallyInContainer)
-                {
-                    if (lootableContainer.DoorState == EDoorState.Shut || lootableContainer.DoorState == EDoorState.Locked)
-                    {
-                        var interactionResult = new InteractionResult(EInteractionType.Open);
-                        player.CurrentManagedState.StartDoorInteraction(lootableContainer, interactionResult, null);
-
-                        await Task.Delay(2500);
-
-                        if (lootableContainer.DoorState < EDoorState.Open)
-                        {
-                            BotOwner.TalkMsg(new McsMsg
-                            {
-                                PhraseTrigger = EPhraseTrigger.PhraseNone,
-                                Keys = [Locales.ONLOOTOPENCONTAINERFAILED]
-                            });
-                            return;
-                        }
-                    }
-
-                    await Task.Delay(3000);
-                }
-
-                if (item.QuestItem)
-                {
-                    BotOwner.TalkMsg(new McsMsg
-                    {
-                        PhraseTrigger = EPhraseTrigger.PhraseNone,
-                        Keys = [Locales.ONLOOTQUESTITEM]
-                    });
-                    return;
-                }
-
-                if (await HandleLootAction(mcsBotPlayerData, mcsBotPlayerData.LootingTarget))
-                {
-                    BotOwner.TalkMsg(new McsMsg
-                    {
-                        PhraseTrigger = EPhraseTrigger.LootGeneric,
-                        Keys = [item.Name]
-                    });
-                }
-                else
-                {
-                    BotOwner.TalkMsg(new McsMsg
-                    {
-                        PhraseTrigger = EPhraseTrigger.PhraseNone,
-                        Keys = [Locales.ONLOOTNOSPACE]
-                    });
-                }
-
-                if (isActuallyInContainer)
-                {
-                    await Task.Delay(2000);
-                    var interactionResult2 = new InteractionResult(EInteractionType.Close);
-                    lootableContainer.Interact(interactionResult2);
-                }
-            }
-            catch (Exception e)
-            {
-                McsLogger.LogError(e);
-            }
-            finally
-            {
-                if (mcsBotPlayerData != null)
-                {
-                    mcsBotPlayerData.IsLooting = false;
-                    mcsBotPlayerData.IsTaskRunning = false;
-                    InteractionCallback(mcsBotPlayerData);
                 }
             }
         }

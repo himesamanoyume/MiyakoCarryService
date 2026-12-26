@@ -121,9 +121,11 @@ namespace MiyakoCarryService.Client.Mgrs
                             continue;
                         }
 
+                        if (mcsBotPlayerData.IsTaskRunning) continue;
                         if (mcsBotPlayerData.LootingTarget != null)
                         {
-                            continue;
+                            if (mcsBotPlayerData.TryGetLootPosition(out _)) continue;
+                            mcsBotPlayerData.FinishLoot(true);
                         }
 
                         closeRootItemDataDict[mcsBotPlayerData] = Tools.GetRangeOwnerItemData(mcsBotPlayerData.RootTransform.position, 30f);
@@ -143,17 +145,11 @@ namespace MiyakoCarryService.Client.Mgrs
 
                     var batchSize = Mathf.Clamp(Mathf.CeilToInt(totalRootItemCount / 10f), 100, 2000);
                     var itemBatches = new List<List<ItemData>>();
-                    var batch = new List<ItemData>();
 
                     for (int i = 0; i < totalRootItemCount; i += batchSize)
                     {
-                        batch.Clear();
                         int endIndex = Math.Min(i + batchSize, totalRootItemCount);
-                        for (int j = i; j < endIndex; j++)
-                        {
-                            batch.Add(totalRootItemDatas[j]);
-                        }
-                        itemBatches.Add(batch);
+                        itemBatches.Add(totalRootItemDatas.GetRange(i, endIndex - i));
                     }
 
                     var mcsAILeadPlayers = McsMgr.GetAllMcsAILeadPlayer();
@@ -420,6 +416,7 @@ namespace MiyakoCarryService.Client.Mgrs
 
         public override void OnRaidEnded()
         {
+            foreach (var state in GetMcsBotPlayerDatas()) state.IsLooting = false;
             base.OnRaidEnded();
             _visibleDatas.Clear();
         }

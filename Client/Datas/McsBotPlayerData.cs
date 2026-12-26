@@ -4,6 +4,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
+using System.Threading;
 using EFT;
 using EFT.HealthSystem;
 using EFT.InventoryLogic;
@@ -50,6 +51,78 @@ namespace MiyakoCarryService.Client.Datas
         public bool MoveResetRequested = false;
         public string ProxyTargetId = null;
         public LootData LootingTarget = null;
+        private Transform _reservedLootRoot;
+        private float _bestLootDistance;
+        private Vector3 _lootProgressAnchor;
+        private float _lootMovementTime;
+        private float _lootProgressTime;
+        private CancellationTokenSource _lootInteraction;
+
+        internal bool TryReserveLoot(LootData target)
+        {
+            var root = target?.RootTransform;
+            if (LootingTarget != null || root == null || target.Item == null || target.Offer == null || target.LootProps == null
+                || LootDataMgr.IsLockedLootingTarget(target) || LootDataMgr.IsLockedLootingTargetRootTransform(root)) return false;
+
+            LootDataMgr.LockLootItemToTarget(target);
+            LootDataMgr.LockLootingTargetRootTransform(root);
+            _reservedLootRoot = root;
+            LootingTarget = target;
+            _bestLootDistance = float.PositiveInfinity;
+            return true;
+        }
+
+        internal bool TryGetLootPosition(out Vector3 position)
+        {
+            position = default;
+            var target = LootingTarget;
+            if (_reservedLootRoot == null || target?.RootTransform != _reservedLootRoot || target.Offer == null
+                || target.LootProps == null || !target.IsLocked()) return false;
+            position = _reservedLootRoot.position;
+            return true;
+        }
+
+        internal bool LootApproachStalled(Vector3 position, float distance, float now)
+        {
+            if (float.IsPositiveInfinity(_bestLootDistance) || (position - _lootProgressAnchor).sqrMagnitude >= 1f)
+            {
+                _lootProgressAnchor = position;
+                _lootMovementTime = now;
+            }
+            if (distance < _bestLootDistance - 0.5f)
+            {
+                _bestLootDistance = distance;
+                _lootProgressTime = now;
+            }
+            return now - _lootMovementTime >= 12f || now - _lootProgressTime >= 30f;
+        }
+
+        internal void FinishLoot(bool cooldown)
+        {
+            try
+            {
+                if (cooldown && LootingTarget?.LootProps != null && McsAILeadPlayer != null && BotOwner != null
+                    && LootingTarget.LootProps.TryGetValue(McsAILeadPlayer, out var prop)) prop.SetLootCooldown(BotOwner);
+            }
+            finally
+            {
+                IsLooting = false;
+            }
+        }
+
+        internal CancellationTokenSource BeginLootInteraction()
+        {
+            IsTaskRunning = true;
+            return _lootInteraction = new CancellationTokenSource();
+        }
+
+        internal void EndLootInteraction(CancellationTokenSource interaction)
+        {
+            if (_lootInteraction != interaction) return;
+            _lootInteraction = null;
+            IsTaskRunning = false;
+            if (!interaction.IsCancellationRequested) FinishLoot(true);
+        }
         public List<Vector3> ClearAreaPoints = null;
         public int ClearAreaIndex = 0;
         public float ClearAreaLookAroundUntil = 0f;
@@ -62,11 +135,16 @@ namespace MiyakoCarryService.Client.Datas
                 if (!field && LootingTarget != null)
                 {
                     LootDataMgr.UnlockLootingTarget(LootingTarget);
-                    LootDataMgr.UnlockLootingTargetRootTransform(LootingTarget.RootTransform);
+                    LootDataMgr.UnlockLootingTargetRootTransform(_reservedLootRoot);
+                    _reservedLootRoot = null;
                     LootingTarget = null;
-                    ProxyTargetId = null;
-                    TargetPos = null;
-                    RemoveIntent([Intents.ShouldLootProxyAction, Intents.ShouldQuestProxyAction, Intents.ShouldInteractionProxyAction, Intents.ShouldStationaryWeaponProxyAction]);
+                    if (HasIntent(Intents.ShouldLootProxyAction))
+                    {
+                        ProxyTargetId = null;
+                        TargetPos = null;
+                        RemoveIntent(Intents.ShouldLootProxyAction);
+                    }
+                    _lootInteraction?.Cancel();
                 }
             }
         }
@@ -367,7 +445,8 @@ namespace MiyakoCarryService.Client.Datas
 
         public void SetLootingTarget(List<ItemData> itemDatas)
         {
-            if (HasIntent(Intents.ShouldLootProxyAction))
+            if (LootingTarget != null || IsTaskRunning || HasAnyIntent(Intents.ShouldLootProxyAction, Intents.ShouldQuestProxyAction,
+                Intents.ShouldInteractionProxyAction, Intents.ShouldStationaryWeaponProxyAction, Intents.ShouldUseStationaryWeapon))
             {
                 return;
             }
@@ -412,7 +491,7 @@ namespace MiyakoCarryService.Client.Datas
                     continue;
                 }
 
-                if (lootData.IsInSecureContainerItem)
+                if (lootData.IsInSecureContainerItem || lootData.LootProps == null || lootData.Offer == null || lootData.Item == null)
                 {
                     continue;
                 }
@@ -449,39 +528,13 @@ namespace MiyakoCarryService.Client.Datas
             usefulContainers.Sort((a, b) => b.ContainerGridCount.CompareTo(a.ContainerGridCount));
             foreach (var containerData in usefulContainers)
             {
-                if (LootDataMgr.IsLockedLootingTarget(containerData))
-                {
-                    continue;
-                }
-
-                if (LootDataMgr.IsLockedLootingTargetRootTransform(containerData.RootTransform))
-                {
-                    continue;
-                }
-
-                LootDataMgr.LockLootItemToTarget(containerData);
-                LootDataMgr.LockLootingTargetRootTransform(containerData.RootTransform);
-                LootingTarget = containerData;
-                return;
+                if (TryReserveLoot(containerData)) return;
             }
 
             filtedLootDatas.Sort((a, b) => b.Offer.Price.CompareTo(a.Offer.Price));
             foreach (var lootData in filtedLootDatas)
             {
-                if (LootDataMgr.IsLockedLootingTarget(lootData))
-                {
-                    continue;
-                }
-
-                if (LootDataMgr.IsLockedLootingTargetRootTransform(lootData.RootTransform))
-                {
-                    continue;
-                }
-
-                LootDataMgr.LockLootItemToTarget(lootData);
-                LootDataMgr.LockLootingTargetRootTransform(lootData.RootTransform);
-                LootingTarget = lootData;
-                return;
+                if (TryReserveLoot(lootData)) return;
             }
         }
 
@@ -840,6 +893,7 @@ namespace MiyakoCarryService.Client.Datas
 
         public override void Dispose()
         {
+            IsLooting = false;
             base.Dispose();
             _botOwnerRef = null;
             _leadPlayeRef = null;
@@ -848,8 +902,6 @@ namespace MiyakoCarryService.Client.Datas
             _enemyVelocityPosition = Vector3.zero;
             _enemyVelocityTime = 0f;
             _enemyVelocity = Vector3.zero;
-            IsLooting = false;
-            LootingTarget = null;
         }
 
         public void HandleBalanceRestriction()
@@ -1272,7 +1324,7 @@ namespace MiyakoCarryService.Client.Datas
                     continue;
                 }
 
-                if (lootData.RootTransform == null)
+                if (lootData.RootTransform == null || lootData.LootProps == null || lootData.Offer == null)
                 {
                     continue;
                 }
@@ -1362,11 +1414,7 @@ namespace MiyakoCarryService.Client.Datas
                 candidateLootDatas.Sort((a, b) => a.RootTransform.position.McsSqrDistance(botPos).CompareTo(b.RootTransform.position.McsSqrDistance(botPos)));
             }
 
-            var targetLootData = candidateLootDatas.FirstOrDefault();
-            LootDataMgr.LockLootItemToTarget(targetLootData);
-            LootDataMgr.LockLootingTargetRootTransform(targetLootData.RootTransform);
-            LootingTarget = targetLootData;
-            return true;
+            return TryReserveLoot(candidateLootDatas.FirstOrDefault());
         }
 
         private bool IsCompatibleMagazine(LootData lootData, Weapon weapon)

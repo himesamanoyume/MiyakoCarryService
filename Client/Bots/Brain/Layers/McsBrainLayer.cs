@@ -130,8 +130,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
                 if (!fightActive && McsBotPlayerData.LeadPlayer.HealthController.IsAlive)
                 {
+                    if (McsBotPlayerData.HasIntent(Intents.ShouldLootProxyAction) && TryApproachLoot(time))
+                    {
+                        return new Action(typeof(GoToLootTargetLogic), "Mcs:LootCommand");
+                    }
                     if (McsBotPlayerData.HasIntent(Intents.ShouldQuestProxyAction)
-                        || McsBotPlayerData.HasIntent(Intents.ShouldLootProxyAction)
                         || McsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction)
                         || McsBotPlayerData.HasIntent(Intents.ShouldStationaryWeaponProxyAction))
                     {
@@ -798,7 +801,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 {
                     return btrAction;
                 }
-                else if (_nextLootingCheckTime < time && McsBotPlayerData.LootingTarget != null && McsBotPlayerData.McsAILeadPlayer != null && !McsBotPlayerData.HasIntent(Intents.ShouldFollowMe))
+                else if (!fightActive && _nextLootingCheckTime < time && McsBotPlayerData.LootingTarget != null && McsBotPlayerData.McsAILeadPlayer != null && !McsBotPlayerData.HasIntent(Intents.ShouldFollowMe))
                 {
                     var enableLooting = McsBotPlayerData.McsAILeadPlayer.McsBotPlayerConfig.EnableLooting;
                     var hasEmergencyLootNeed = McsBotPlayerData.HasEmergencyLootNeed();
@@ -807,13 +810,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     {
                         McsBotPlayerData.IsLooting = false;
                     }
-                    else
+                    else if (TryApproachLoot(time))
                     {
-                        if (TryRefreshCommonTarget(McsBotPlayerData.LootingTarget.RootTransform.position, time))
-                        {
-                            ApplyMovePoint();
-                            return new Action(typeof(GoToLootTargetLogic), "Mcs:GoToLootTarget");
-                        }
+                        return new Action(typeof(GoToLootTargetLogic), "Mcs:GoToLootTarget");
                     }
                 }
 
