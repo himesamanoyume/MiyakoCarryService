@@ -45,8 +45,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         public override void Update(CustomLayer.ActionData data)
         {
             var goalEnemy = BotOwner.Memory.GoalEnemy;
-            if (goalEnemy == null)
+            if (goalEnemy == null || !goalEnemy.IsVisible || !goalEnemy.CanShoot)
             {
+                BotOwner.ShootData.EndShoot();
                 return;
             }
 

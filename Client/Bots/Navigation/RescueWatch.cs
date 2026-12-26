@@ -1,5 +1,6 @@
 using EFT;
 using MiyakoCarryService.Client.Extensions;
+using MiyakoCarryService.Client.Utils;
 using UnityEngine;
 using UnityEngine.AI;
 
@@ -12,6 +13,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         public Vector3 Anchor;
         public float AnchorTime;
         public float NextProbeTime;
+        private int _linkFailAttempts;
+        private Vector3 _linkFailOrigin;
+
+        internal static bool IsWithinRescueDistance(Vector3 origin, Vector3 point, int attempts)
+        {
+            var distance = 5f + Mathf.Min(attempts * 0.5f, 10f);
+            return origin.McsSqrDistance(point) <= distance * distance;
+        }
 
         public void Update(BotOwner botOwner, Vector3 position, bool isCrossing)
         {
@@ -23,6 +32,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 {
                     LastGoodPos = sample.position;
                     HasLastGood = true;
+                    _linkFailAttempts = 0;
                     Anchor = position;
                     AnchorTime = now;
                     return;
@@ -32,6 +42,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (isCrossing || !HasLastGood)
             {
                 return;
+            }
+
+            if (_linkFailAttempts == 0)
+            {
+                _linkFailOrigin = position;
             }
 
             if (position.McsSqrDistance(Anchor) > 0.5f * 0.5f)
@@ -46,9 +61,18 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return;
             }
 
-            Anchor = LastGoodPos;
+            Anchor = position;
             AnchorTime = now;
             NextProbeTime = now + 1f;
+            _linkFailAttempts++;
+            if (!IsWithinRescueDistance(_linkFailOrigin, LastGoodPos, _linkFailAttempts)
+                || !IsWithinRescueDistance(position, LastGoodPos, _linkFailAttempts)
+                || !NavGapDetector.CanStand(LastGoodPos)
+                || Physics.Linecast(position + Vector3.up, LastGoodPos + Vector3.up,
+                    LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
+            {
+                return;
+            }
             NavGapExecutor.RescueInProgress = true;
             try
             {

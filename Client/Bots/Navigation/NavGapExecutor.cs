@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using EFT;
 using EFT.Vaulting;
@@ -12,11 +13,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 {
     public class NavGapExecutor
     {
-        private static readonly Dictionary<BotOwner, NavGapExecutor> _crossingBots = new Dictionary<BotOwner, NavGapExecutor>();
-        private static readonly Dictionary<BotOwner, float> _recentHopEnds = new Dictionary<BotOwner, float>();
-        private static readonly Dictionary<BotOwner, float> _recentAborts = new Dictionary<BotOwner, float>();
+        private static readonly Dictionary<IntPtr, NavGapExecutor> _crossingBots = new Dictionary<IntPtr, NavGapExecutor>();
+        private static readonly Dictionary<IntPtr, float> _recentHopEnds = new Dictionary<IntPtr, float>();
+        private static readonly Dictionary<IntPtr, float> _recentAborts = new Dictionary<IntPtr, float>();
         private static readonly List<VaultBlacklistEntry> _vaultBlacklist = new List<VaultBlacklistEntry>();
-        private static readonly Dictionary<BotOwner, RescueWatch> _rescueWatches = new Dictionary<BotOwner, RescueWatch>();
+        private static readonly Dictionary<IntPtr, RescueWatch> _rescueWatches = new Dictionary<IntPtr, RescueWatch>();
 
         public static void Clear()
         {
@@ -35,6 +36,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private const float VAULT_BLACKLIST_DURATION = 60f;
         private Vector3 _edge;
         private Vector3 _destination;
+        private Collider _obstacle;
+        private Vector3 _face;
         private BotOwner _botOwner;
         private float _startTime;
         private bool _hopping;
@@ -64,7 +67,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
         public static bool IsHopping(BotOwner botOwner)
         {
-            return botOwner != null && _crossingBots.TryGetValue(botOwner, out var executor) && executor._hopping;
+            return botOwner != null && _crossingBots.TryGetValue(botOwner.Pointer, out var executor) && executor._hopping;
         }
 
         public static bool IsApproaching(BotOwner botOwner)
@@ -74,17 +77,17 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return false;
             }
 
-            if (_crossingBots.TryGetValue(botOwner, out var executor))
+            if (_crossingBots.TryGetValue(botOwner.Pointer, out var executor))
             {
                 return !executor._hopping;
             }
 
-            return _recentAborts.TryGetValue(botOwner, out var abortedAt) && Time.time - abortedAt < ABORT_GUARD_DURATION;
+            return _recentAborts.TryGetValue(botOwner.Pointer, out var abortedAt) && Time.time - abortedAt < ABORT_GUARD_DURATION;
         }
 
         public static bool EndedHopRecently(BotOwner botOwner)
         {
-            return botOwner != null && _recentHopEnds.TryGetValue(botOwner, out var time) && Time.time - time < 3f;
+            return botOwner != null && _recentHopEnds.TryGetValue(botOwner.Pointer, out var time) && Time.time - time < 3f;
         }
 
         public static bool IsHoppingNear(Vector3 pos)
@@ -141,6 +144,24 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             });
         }
 
+        /// <summary>
+        /// 清掉某个位置附近的翻越黑名单条目。
+        ///
+        /// 用途：黑名单是 **60 秒**、半径 1.5m，而 `TickVault` 失败走的是
+        /// <see cref="BlacklistVault"/> 的 `immediate = true` ⇒ **一次失败就封禁 60 秒**。
+        /// 对正常战局这是必要的（别在一个翻不过去的地方反复撞），但对"专门测这一扇窗"的
+        /// 基准测试来说等于把该项永久判死 —— 测前清一次，才能让它有机会重试。
+        /// </summary>
+        public static void ClearVaultBlacklist(Vector3 pos, float radius)
+        {
+            if (_vaultBlacklist.Count == 0)
+            {
+                return;
+            }
+
+            _vaultBlacklist.RemoveAll(entry => entry.Pos.McsSqrDistance(pos) <= radius * radius);
+        }
+
         public static void OnMoverTick(BotOwner botOwner)
         {
             if (botOwner == null || !botOwner.IsMcsBotPlayer)
@@ -150,19 +171,19 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
             if (botOwner.GetPlayer == null)
             {
-                _rescueWatches.Remove(botOwner);
+                _rescueWatches.Remove(botOwner.Pointer);
                 return;
             }
 
-            if (!_rescueWatches.TryGetValue(botOwner, out var watch))
+            if (!_rescueWatches.TryGetValue(botOwner.Pointer, out var watch))
             {
                 watch = new RescueWatch();
-                _rescueWatches[botOwner] = watch;
+                _rescueWatches[botOwner.Pointer] = watch;
             }
 
-            watch.Update(botOwner, botOwner.Position, _crossingBots.ContainsKey(botOwner));
+            watch.Update(botOwner, botOwner.Position, _crossingBots.ContainsKey(botOwner.Pointer));
 
-            if (_crossingBots.TryGetValue(botOwner, out var executor))
+            if (_crossingBots.TryGetValue(botOwner.Pointer, out var executor))
             {
                 executor.Tick(botOwner);
             }
@@ -170,12 +191,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
         public void Begin(NavGapInfo gap, BotOwner botOwner)
         {
-            var sameGap = _hasGap && _botOwner == botOwner && Vector3.Distance(gap.NearPoint, _lastGapNear) <= 1f;
+            var sameGap = _hasGap && _botOwner?.Pointer == botOwner.Pointer && Vector3.Distance(gap.NearPoint, _lastGapNear) <= 1f;
 
             _lastGapNear = gap.NearPoint;
             _hasGap = true;
             _edge = gap.NearPoint;
             _destination = gap.FarPoint;
+            _obstacle = gap.Obstacle;
+            _face = gap.ObstacleFace ?? gap.NearPoint;
             _type = gap.Type;
             _botOwner = botOwner;
             _startTime = Time.time;
@@ -192,7 +215,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _arrivedTime = 0f;
             _nextPressTime = 0f;
             IsCrossing = true;
-            _crossingBots[botOwner] = this;
+            _crossingBots[botOwner.Pointer] = this;
         }
 
         private void Tick(BotOwner botOwner)
@@ -201,6 +224,13 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (_type is ENavGapType.Vault or ENavGapType.StepUp)
             {
                 TickVault(botOwner, pos);
+                return;
+            }
+
+            if (Time.time - _startTime > 10f)
+            {
+                NextPlanCooldownUntil = Time.time + 8f;
+                Cancel();
                 return;
             }
 
@@ -216,7 +246,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
                 var toEdge = _edge - pos;
                 toEdge.y = 0f;
-                if (toEdge.magnitude <= 2.5f || botOwner.GoToSomePointData.IsCome())
+                if (toEdge.magnitude <= 0.8f && Mathf.Abs(_edge.y - pos.y) < 0.5f)
                 {
                     _hopping = true;
                     _hopStartTime = Time.time;
@@ -240,6 +270,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
         private void TickVault(BotOwner botOwner, Vector3 pos)
         {
+            if (Time.time - _startTime > 12f)
+            {
+                BlacklistVault(_face, true);
+                Cancel();
+                return;
+            }
             if (_hopping)
             {
                 if (IsAcrossObstacle(pos))
@@ -257,15 +293,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
                 if (Time.time - _hopStartTime > 2.5f && IsPressed(pos) && !NavMesh.SamplePosition(pos, out _, 0.5f, -1))
                 {
-                    BlacklistVault(_edge, true);
+                    BlacklistVault(_face, true);
                     Cancel();
                     return;
-                }
-
-                if (Time.time - _startTime > 12f)
-                {
-                    BlacklistVault(_edge, true);
-                    Cancel();
                 }
 
                 return;
@@ -286,7 +316,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 var component = vaultingInterface == null ? null : vaultingInterface.TryCast<VaultingComponent>();
                 component?.Tick();
                 var obstacle = component?.VaultingModelDebug?.ObstacleCalculatorModelDebug;
-                var hasObstacle = obstacle != null && obstacle.TargetCollider != null;
+                var hasObstacle = _obstacle != null && obstacle?.TargetCollider == _obstacle;
 
                 if (toEdge.magnitude <= 2.5f)
                 {
@@ -297,7 +327,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     botOwner.GoToSomePointData.SetPoint(_edge);
                 }
 
-                if ((hasObstacle && obstacle.DistanceToMainObstacle <= 0.45f) || (toEdge.magnitude <= 1.2f && IsPressed(pos)))
+                if (toEdge.magnitude <= 1.2f && Mathf.Abs(pos.y - _edge.y) <= 0.5f
+                    && ((hasObstacle && obstacle.DistanceToMainObstacle <= 0.45f) || IsPressed(pos)))
                 {
                     _arrived = true;
                     _arrivedTime = Time.time;
@@ -307,6 +338,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
                 if (Time.time - _startTime > 8f)
                 {
+                    BlacklistVault(_face, false);
                     NextPlanCooldownUntil = Time.time + 8f;
                     Cancel();
                 }
@@ -347,8 +379,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             VaultAim.FaceYaw(botOwner, faceDir);
             vaultingComponent?.Tick();
 
-            if (!VaultAim.TryAlign(botOwner, vaultingComponent, faceDir))
+            if (_obstacle == null || NavGapExecutor.IsVaultBlacklisted(_face)
+                || !VaultAim.TryAlign(botOwner, vaultingComponent, faceDir)
+                || vaultingComponent?.VaultingModelDebug?.ObstacleCalculatorModelDebug?.TargetCollider != _obstacle
+                || !NavGapDetector.CanStand(_destination))
             {
+                BlacklistVault(_face, false);
                 NextPlanCooldownUntil = Time.time + 8f;
                 Cancel();
                 return;
@@ -377,7 +413,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
             if (_vaultTryCount >= 2)
             {
-                BlacklistVault(_edge, true);
+                BlacklistVault(_face, true);
                 Cancel();
             }
             else
@@ -402,7 +438,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
                 var sampled = NavMesh.SamplePosition(hit.point, out var sample, 0.8f, -1);
                 var drop = pos.y - hit.point.y;
-                if (drop < 0.3f || !sampled || pos.y - sample.position.y < 0.3f)
+                if (drop < 0.3f || !sampled || pos.y - sample.position.y < 0.3f || hit.normal.y < 0.7f
+                    || Mathf.Abs(sample.position.y - hit.point.y) > 0.25f
+                    || !RescueWatch.IsWithinRescueDistance(_edge, sample.position, 1)
+                    || !NavGapDetector.CanStand(sample.position)
+                    || Physics.Linecast(pos + Vector3.up * 0.6f, probe, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))
                 {
                     continue;
                 }
@@ -467,7 +507,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return false;
             }
 
-            return Vector3.Dot(pos - _edge, dir / total) > total * 0.6f && NavMesh.SamplePosition(pos, out _, 0.3f, -1);
+            return Mathf.Abs(pos.y - _destination.y) < 0.55f && (pos - _destination).sqrMagnitude <= 2.25f
+                && Vector3.Dot(pos - _face, dir / total) > 0.1f
+                && Vector3.Dot(pos - _edge, dir / total) > total * 0.6f && NavMesh.SamplePosition(pos, out _, 0.3f, -1);
         }
 
         private void FinishAndRelink(BotOwner botOwner)
@@ -499,42 +541,18 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private bool ShouldFinish(BotOwner botOwner)
         {
             var pos = botOwner.Position;
-            if (pos.McsSqrDistance(_destination) <= 1f * 1f)
-            {
-                if (NavMesh.SamplePosition(pos, out _, 0.3f, -1))
-                {
-                    return true;
-                }
-
-                return false;
-            }
-
-            if (_hopping && pos.y - _destination.y <= 0.2f)
-            {
-                if (NavMesh.SamplePosition(pos, out _, 0.3f, -1))
-                {
-                    return true;
-                }
-
-                return false;
-            }
-
-            if (Time.time - _startTime > 10f)
-            {
-                NextPlanCooldownUntil = Time.time + 8f;
-                return true;
-            }
-
-            return false;
+            return Mathf.Abs(pos.y - _destination.y) <= 0.2f && pos.McsSqrDistance(_destination) <= 2.25f
+                && NavMesh.SamplePosition(pos, out _, 0.3f, -1);
         }
 
         public void Cancel()
         {
+            if (!IsCrossing) return;
             if (_botOwner != null)
             {
                 if (_hopping)
                 {
-                    _recentHopEnds[_botOwner] = Time.time;
+                    _recentHopEnds[_botOwner.Pointer] = Time.time;
                 }
                 else
                 {
@@ -546,16 +564,17 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             IsCrossing = false;
             _hopping = false;
             _arrived = false;
+            _obstacle = null;
             if (_botOwner != null)
             {
-                _crossingBots.Remove(_botOwner);
+                _crossingBots.Remove(_botOwner.Pointer);
             }
         }
 
         private void RecordAbort(BotOwner botOwner)
         {
             var now = Time.time;
-            var stale = new List<BotOwner>();
+            var stale = new List<IntPtr>();
             foreach (var pair in _recentAborts)
             {
                 if (now - pair.Value >= ABORT_GUARD_DURATION)
@@ -569,7 +588,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 _recentAborts.Remove(owner);
             }
 
-            _recentAborts[botOwner] = now;
+            _recentAborts[botOwner.Pointer] = now;
         }
     }
 }

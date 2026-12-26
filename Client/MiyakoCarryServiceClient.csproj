@@ -15,6 +15,16 @@
     <Trademark>https://sp-mod.com/mod/2709/miyako-carry-service</Trademark>
     <RootNamespace>MiyakoCarryService.Client</RootNamespace>
   </PropertyGroup>
+  <!-- 4.1 的自动进图、刷人及 IL 探针依赖 Mono。5.0 Debug 只加载普通战局观测。 -->
+  <ItemGroup>
+    <Compile Remove="Test\**\*.cs" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(Configuration)' == 'Debug'">
+    <Compile Include="Test\Harness\McsBenchmarkObservation.cs" />
+    <Compile Include="Test\Harness\McsBenchmarkBranchManifest.cs" />
+    <Compile Include="Test\Harness\Patches\McsBrainActionAnchorPatch.cs" />
+    <Compile Include="Test\Harness\Patches\McsBenchmarkNavGapPatch.cs" />
+  </ItemGroup>
   <ItemGroup>
     <EmbeddedResource Include="Assets\miyakocarryservice" />
   </ItemGroup>

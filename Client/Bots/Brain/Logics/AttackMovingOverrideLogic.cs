@@ -38,7 +38,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             _owner.SetTargetMoveSpeed(1f);
             _owner.Sprint(false, false);
             _owner.SetPose(1f);
-            MoveTowardsEnemy(goalEnemy);
+            if (goalEnemy.HaveSeenPersonal && Time.time - goalEnemy.PersonalLastSeenTime <= 5f)
+            {
+                MoveTowardsEnemy(goalEnemy);
+            }
             AimingAndShoot(null);
         }
 
@@ -48,8 +51,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             {
                 _lastPathUpdateTime = Time.time + 0.5f;
 
-                var directionToEnemy = (goalEnemy.Person.Position - _owner.Position).normalized;
-                var targetPosition = goalEnemy.Person.Position - directionToEnemy * 3f;
+                var directionToEnemy = (goalEnemy.PersonalLastPos - _owner.Position).normalized;
+                var targetPosition = goalEnemy.PersonalLastPos - directionToEnemy * 3f;
 
                 _owner.GoToPoint(targetPosition, true, -1f, false, false, true, false, false);
             }

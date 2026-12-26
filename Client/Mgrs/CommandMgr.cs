@@ -1085,11 +1085,7 @@ namespace MiyakoCarryService.Client.Mgrs
                     PhraseTrigger = EPhraseTrigger.Negative,
                     Keys = botOwner.Memory.HaveEnemy ? [Locales.ONFIGHT] : null
                 });
-                if (mcsBotPlayerData != null)
-                {
-                    mcsBotPlayerData.ProxyTargetId = null;
-                    mcsBotPlayerData.TargetPos = null;
-                }
+                return;
             }
             botOwner.Mover._lastTimePosChanged = Time.time;
             botOwner.StopMove();
@@ -1103,13 +1099,8 @@ namespace MiyakoCarryService.Client.Mgrs
             mcsBotPlayerData.IsLooting = false;
             mcsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldLootProxyAction);
             mcsBotPlayerData.MoveResetRequested = true;
-            LootDataMgr.UnlockLootingTarget(lootData);
-            LootDataMgr.UnlockLootingTargetRootTransform(lootData.RootTransform);
-            if (!LootDataMgr.IsLockedLootingTarget(lootData) && !LootDataMgr.IsLockedLootingTargetRootTransform(lootData.RootTransform))
+            if (mcsBotPlayerData.TryReserveLoot(lootData))
             {
-                LootDataMgr.LockLootItemToTarget(lootData);
-                LootDataMgr.LockLootingTargetRootTransform(lootData.RootTransform);
-                mcsBotPlayerData.LootingTarget = lootData;
                 mcsBotPlayerData.ProxyTargetId = lootData.Item.Id;
                 mcsBotPlayerData.TargetPos = lootData.RootTransform.position;
                 botOwner.TalkMsg(new McsMsg
@@ -1159,6 +1150,7 @@ namespace MiyakoCarryService.Client.Mgrs
                 return;
             }
 
+            mcsBotPlayerData.IsLooting = false;
             mcsBotPlayerData.SetIntent([Intents.ShouldKeepFormation], Intents.ShouldExfil);
             mcsBotPlayerData.MoveResetRequested = true;
         }

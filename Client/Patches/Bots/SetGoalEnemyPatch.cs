@@ -53,12 +53,13 @@ namespace MiyakoCarryService.Client.Patches.Bots
 
                 if (__instance._goalEnemy != null)
                 {
-                    var oldPlayer = Singleton<GameWorld>.Instance.GetEverExistedPlayerByProfileId(__instance._goalEnemy.Person.ProfileId);
+                    var oldPerson = __instance._goalEnemy.Person;
+                    var oldPlayer = oldPerson == null ? null : Singleton<GameWorld>.Instance.GetEverExistedPlayerByProfileId(oldPerson.ProfileId);
                     if (oldPlayer != null)
                     {
                         TryChangeBeingHitAction(oldPlayer, __instance.GoalTargetBeingHitAction, add: false);
                     }
-                    __instance.LastEnemy = __instance._goalEnemy;
+                    __instance.LastEnemy = oldPerson?.AIData == null ? null : __instance._goalEnemy;
                 }
 
                 var flag = __instance._goalEnemy != value;

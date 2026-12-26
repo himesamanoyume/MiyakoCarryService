@@ -9,10 +9,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
     /// </summary>
     public class SuppressFireLogic : McsBotBaseLogic
     {
-        private float _nextAimUpdateTime = 0f;
-        private Vector3 _suppressTargetPos = Vector3.zero;
+        private SuppressFireData _suppressFireData;
         private int _tiltDirection = 1;
-        private const float AIM_JITTER_DISTANCE = 0.5f;
 
         public SuppressFireLogic(BotOwner botOwner) : base(botOwner)
         {
@@ -22,10 +20,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         public override void Start()
         {
             base.Start();
+            _suppressFireData = default;
             var goalEnemy = BotOwner.Memory.GoalEnemy;
             if (goalEnemy?.Person != null)
             {
-                _tiltDirection = CalcAvoidTiltDirection(goalEnemy.Person.Position);
+                _tiltDirection = CalcAvoidTiltDirection(goalEnemy.PersonalLastPos);
             }
             else
             {
@@ -37,14 +36,16 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         public override void Stop()
         {
             base.Stop();
+            BotOwner.ShootData.EndShoot();
             SetLeftStanceShoulder(false, 0);
         }
 
         public override void Update(CustomLayer.ActionData data)
         {
             var goalEnemy = BotOwner.Memory.GoalEnemy;
-            if (goalEnemy == null)
+            if (goalEnemy == null || goalEnemy.IsVisible)
             {
+                BotOwner.ShootData.EndShoot();
                 return;
             }
 
@@ -52,16 +53,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             BotOwner.SetPose(1f);
             SetLeftStanceShoulder(_tiltDirection == -1, _tiltDirection);
 
-            if (_nextAimUpdateTime < Time.time)
-            {
-                _nextAimUpdateTime = Time.time + 1.5f;
-                _suppressTargetPos = goalEnemy.EnemyLastPosition + new Vector3(
-                    Random.Range(-AIM_JITTER_DISTANCE, AIM_JITTER_DISTANCE),
-                    Random.Range(0f, AIM_JITTER_DISTANCE),
-                    Random.Range(-AIM_JITTER_DISTANCE, AIM_JITTER_DISTANCE));
-            }
-
-            AimAndShootAtPoint(_suppressTargetPos, false);
+            UpdateSuppressFire(goalEnemy, ref _suppressFireData, false);
         }
     }
 }

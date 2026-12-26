@@ -3,6 +3,7 @@ using EFT;
 using EFT.ObstacleCollision;
 using HarmonyLib;
 using MiyakoCarryService.Client.Bots.Navigation;
+using MiyakoCarryService.Client.Extensibility;
 using SPTushonka.Reflection.Patching;
 using UnityEngine;
 
@@ -37,6 +38,13 @@ namespace MiyakoCarryService.Client.Patches.Bots
         {
             var botOwner = __instance.AIData?.BotOwner;
             if (botOwner == null)
+            {
+                return true;
+            }
+
+            // 外部子系统（基准测试）要求强制传送时不再拦截 —— 见 McsSubsystemBootstrap.SuppressHopTeleportGuard。
+            // 为 null 时（产线）这一步零开销，下面的判定原样生效。
+            if (McsSubsystemBootstrap.SuppressHopTeleportGuard?.Invoke() == true)
             {
                 return true;
             }

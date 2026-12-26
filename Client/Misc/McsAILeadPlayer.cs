@@ -78,6 +78,41 @@ namespace MiyakoCarryService.Client.Misc
         public float NextEnemyCleanupTime = -999f;
         public float LastLeadReportTime = -999f;
         private static McsMgr McsMgr => field ??= MgrAccessor.Get<McsMgr>();
+        private const float SQUAD_ATTACK_COOLDOWN = 10f;
+        private readonly Dictionary<string, (BotOwner BotOwner, float StartTime)> _flankEnemies = new();
+        private readonly Dictionary<string, (BotOwner BotOwner, float StartTime)> _rushEnemies = new();
+
+        internal bool CanAttackEnemy(BotOwner botOwner, EnemyInfo goalEnemy, bool flank)
+        {
+            var enemyId = goalEnemy.Person.ProfileId;
+            var enemies = flank ? _flankEnemies : _rushEnemies;
+            if (!enemies.TryGetValue(enemyId, out var attack))
+            {
+                return true;
+            }
+
+            var member = attack.BotOwner;
+            if (member == null || member.IsDead || member.BotState != EBotState.Active
+                || member.Memory?.GoalEnemy?.Person?.ProfileId != enemyId
+                || Time.time - attack.StartTime >= SQUAD_ATTACK_COOLDOWN)
+            {
+                enemies.Remove(enemyId);
+                return true;
+            }
+            return !flank && member.Pointer == botOwner.Pointer;
+        }
+
+        internal void RegisterAttackEnemy(BotOwner botOwner, EnemyInfo goalEnemy, bool flank)
+        {
+            var enemies = flank ? _flankEnemies : _rushEnemies;
+            var enemyId = goalEnemy.Person.ProfileId;
+            if (enemies.TryGetValue(enemyId, out var attack) && attack.BotOwner?.Pointer == botOwner.Pointer
+                && Time.time - attack.StartTime < SQUAD_ATTACK_COOLDOWN)
+            {
+                return;
+            }
+            enemies[enemyId] = (botOwner, Time.time);
+        }
 
         public bool IsLeadThreatEnemy(IPlayer enemy)
         {
@@ -127,19 +162,30 @@ namespace MiyakoCarryService.Client.Misc
 
         public void CleanupDeadEnemies()
         {
-            if (LastLeadAttackerPlayer != null && !LastLeadAttackerPlayer.HealthController.IsAlive)
+            // `HealthController` 可能是 **null**（对象已销毁 / 尚未初始化）—— 直接 `.IsAlive` 会 NRE。
+            if (LastLeadAttackerPlayer != null
+                && (LastLeadAttackerPlayer.HealthController == null || !LastLeadAttackerPlayer.HealthController.IsAlive))
             {
                 LastLeadAttackerPlayer = null;
             }
 
-            if (LastLeadAimingEnemyPlayer != null && !LastLeadAimingEnemyPlayer.HealthController.IsAlive)
+            if (LastLeadAimingEnemyPlayer != null
+                && (LastLeadAimingEnemyPlayer.HealthController == null || !LastLeadAimingEnemyPlayer.HealthController.IsAlive))
             {
                 LastLeadAimingEnemyPlayer = null;
             }
 
             LeadVisibleEnemies.RemoveAll(enemy => enemy == null || enemy.HealthController == null || !enemy.HealthController.IsAlive);
 
-            var mcsBotPlayers = McsMgr.GetAllMcsSquadMembersByMcsLeadId(McsLeadPlayer.ProfileId);
+            // 老板本身可能已经不存在了：基准测试会注册一个 **bot 假老板**，战局收尾 / 换局时它会被销毁，
+            // 而登记可能还没被清掉。下面要用 `McsLeadPlayer.ProfileId` 去查护航，销毁后取不到就 NRE。
+            var leadPlayer = McsLeadPlayer;
+            if (leadPlayer == null)
+            {
+                return;
+            }
+
+            var mcsBotPlayers = McsMgr.GetAllMcsSquadMembersByMcsLeadId(leadPlayer.ProfileId);
             foreach (var mcsBotPlayer in mcsBotPlayers)
             {
                 var botOwner = mcsBotPlayer?.BotOwner;
@@ -159,7 +205,10 @@ namespace MiyakoCarryService.Client.Misc
 
                 foreach (var deadEnemy in deadEnemies)
                 {
-                    if (botOwner.Memory.GoalEnemy?.Person == deadEnemy)
+                    if (deadEnemy == null) continue;
+                    _flankEnemies.Remove(deadEnemy.ProfileId);
+                    _rushEnemies.Remove(deadEnemy.ProfileId);
+                    if (botOwner.Memory.GoalEnemy?.Person?.Pointer == deadEnemy.Pointer)
                     {
                         botOwner.Memory.GoalEnemy = null;
                     }
@@ -240,7 +289,7 @@ namespace MiyakoCarryService.Client.Misc
         {
             CleanupDeadEnemies();
 
-            if (seenEnemy == null || !seenEnemy.HealthController.IsAlive)
+            if (seenEnemy?.HealthController?.IsAlive != true || McsLeadPlayer?.BotsGroup == null)
             {
                 return;
             }
@@ -262,34 +311,50 @@ namespace MiyakoCarryService.Client.Misc
             {
                 var botOwner = mcsBotPlayer.BotOwner;
 
-                // 敌人表接近 EFT 硬上限时先腾位置，腾不出来就放弃这次加敌，绝不把表灌到崩溃线
-                if (!Tools.TryMakeRoomForEnemy(botOwner))
+                if (botOwner?.EnemiesController == null || botOwner.BotsGroup == null || botOwner.IsDead)
                 {
                     continue;
                 }
 
-                McsLeadPlayer.BotsGroup.AddEnemy(seenEnemy);
-
                 if (!botOwner.EnemiesController.EnemyInfos.TryGetValue(seenEnemy, out var enemyInfo))
                 {
-                    if (!TryRegisterEnemyForFollower(botOwner, seenEnemy, out enemyInfo))
+                    if (!McsLeadPlayer.BotsGroup.Enemies.ContainsKey(seenEnemy) && Tools.TryMakeRoomForEnemy(McsLeadPlayer.BotsGroup))
+                    {
+                        McsLeadPlayer.BotsGroup.AddEnemy(seenEnemy);
+                    }
+                    if (!botOwner.EnemiesController.EnemyInfos.TryGetValue(seenEnemy, out enemyInfo)
+                        && !TryRegisterEnemyForFollower(botOwner, seenEnemy, out enemyInfo))
                     {
                         continue;
                     }
                 }
 
+                // 共享情报只负责登记敌人，个人视野交给护航自己的感知器更新。
+                if (enemyInfo == null || !enemyInfo.IsVisible || enemyInfo.IgnoreUntilAggression)
+                {
+                    continue;
+                }
+
+                var current = botOwner.Memory.GoalEnemy;
+                var data = botOwner.GetMcsBotPlayerData();
+                if (current?.Pointer != enemyInfo.Pointer && current is { IsVisible: true, CanShoot: true }
+                    && current.Person?.HealthController?.IsAlive == true
+                    && (data?.LastHitShooter?.ProfileId == current.Person.ProfileId && Time.time - data.LastHitTime <= 2f
+                        || !enemyInfo.CanShoot))
+                {
+                    continue;
+                }
                 if (!isLeadThreatEnemy && ShouldKeepCurrentGoalEnemy(botOwner, enemyInfo))
                 {
                     continue;
                 }
 
-                enemyInfo.IsVisible = true;
                 botOwner.Memory.GoalEnemy = enemyInfo;
                 enemyInfo.PriorityIndex = 0;
             }
         }
 
-        private bool TryRegisterEnemyForFollower(BotOwner botOwner, Player seenEnemy, out EnemyInfo enemyInfo)
+        internal bool TryRegisterEnemyForFollower(BotOwner botOwner, Player seenEnemy, out EnemyInfo enemyInfo)
         {
             enemyInfo = null;
 
@@ -298,18 +363,18 @@ namespace MiyakoCarryService.Client.Misc
                 return false;
             }
 
-            // 绕过 BotMemory.AddEnemy 自己注册敌人，必须先确保敌人表有位置
             if (!Tools.TryMakeRoomForEnemy(botOwner))
             {
                 return false;
             }
 
-            if (!McsLeadPlayer.BotsGroup.Enemies.TryGetValue(seenEnemy, out var groupInfo))
+            if (!botOwner.BotsGroup.Enemies.TryGetValue(seenEnemy, out var groupInfo))
             {
-                groupInfo = new BotGroupEnemyInfo(seenEnemy, McsLeadPlayer.BotsGroup);
+                groupInfo = new BotGroupEnemyInfo(seenEnemy, botOwner.BotsGroup);
             }
 
             enemyInfo = botOwner.EnemiesController.AddNew(botOwner.BotsGroup, seenEnemy, groupInfo);
+            if (enemyInfo == null) return false;
             botOwner.EnemiesController.SetInfo(seenEnemy, enemyInfo);
 
             // 原生 BotMemory.AddEnemy 会订阅 DiedEvent 自动回收，这里自己注册的同理补上，
@@ -334,34 +399,13 @@ namespace MiyakoCarryService.Client.Misc
                 botOwner.EnemiesController.Remove(seenEnemy);
             }));
 
-            var time = Time.time;
-            enemyInfo.HaveSeenPersonal = true;
-            enemyInfo.PersonalSeenTime = time;
-            enemyInfo.PersonalLastSeenTime = time;
-            enemyInfo.PersonalLastPos = seenEnemy.Position;
-            if (enemyInfo.FirstTimeSeen < 0f)
-            {
-                enemyInfo.FirstTimeSeen = time;
-            }
-
-            var botEyePos = botOwner.Position + Vector3.up * 1.6f;
-            var blocked = Physics.Linecast(
-                botEyePos,
-                seenEnemy.Position + Vector3.up * 1.6f,
-                out _,
-                LayersMaskController.HighPolyWithTerrainMask
-            );
-            // 5.0 的 SetVisible(true) 会触发 BotCalcGoal.CalcGoalForBot，
-            // 护航手动注册敌人时该计算可能因缺少初始化状态抛空引用；直接写入可见标记，
-            // 随后 CalcGoalEnemy 会立即写入 GoalEnemy。
-            enemyInfo.IsVisible = !blocked;
             return true;
         }
 
         private bool ShouldKeepCurrentGoalEnemy(BotOwner botOwner, EnemyInfo reportedEnemy)
         {
             var currentGoalEnemy = botOwner.Memory.GoalEnemy;
-            if (currentGoalEnemy == null || currentGoalEnemy == reportedEnemy)
+            if (currentGoalEnemy == null || currentGoalEnemy.Pointer == reportedEnemy?.Pointer)
             {
                 return false;
             }

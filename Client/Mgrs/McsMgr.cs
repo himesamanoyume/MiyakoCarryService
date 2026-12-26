@@ -6,7 +6,9 @@ using System.Threading.Tasks;
 using Comfort.Common;
 using EFT;
 using EFT.UI.Matchmaker;
+using MiyakoCarryService.Client.Bots.Navigation;
 using MiyakoCarryService.Client.Events;
+using MiyakoCarryService.Client.Extensibility;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Extensions.ToIl2Cpp;
 using MiyakoCarryService.Client.Misc;
@@ -406,6 +408,20 @@ namespace MiyakoCarryService.Client.Mgrs
             return null;
         }
 
+        /// <summary>
+        /// 把一名 MCS 老板从登记里摘掉。
+        ///
+        /// 用途：基准测试里"老板"是一个 **bot 假老板**，它比真玩家更容易在战局收尾时留下残影 ——
+        /// `PlayerDataMgr` 的每秒巡检会遍历 `_mcsAILeadPlayers`，残留条目会让它读到已销毁的对象。
+        /// 正常战局收尾走 `OnRaidEnded()` 会整表清空，这个方法是给"收尾路径没走到"的情况兜底。
+        /// </summary>
+        [HideFromIl2Cpp]
+        public void RemoveMcsLeadPlayer(string mcsLeadPlayerId)
+        {
+            _mcsAILeadPlayers?.TryRemove(mcsLeadPlayerId, out _);
+            McsLeadPlayerConfigs?.TryRemove(mcsLeadPlayerId, out _);
+        }
+
         public List<McsAILeadPlayer> GetAllMcsAILeadPlayer()
         {
             var mcsAILeadPlayers = _mcsAILeadPlayers.Values.ToList();
@@ -596,6 +612,7 @@ namespace MiyakoCarryService.Client.Mgrs
         {
             base.OnRaidStarted();
             PlayerVaultHints.Clear();
+            NavGapExecutor.Clear();
             _friendlyFireDebouncer = new Debouncer<string, FriendlyFirePenalty>(
                 this,
                 10f,
@@ -608,7 +625,10 @@ namespace MiyakoCarryService.Client.Mgrs
 
         public bool IsMcsMemberPlayer(string mcsBotPlayerId, out Player mcsLeadPlayer)
         {
-            mcsLeadPlayer = Singleton<GameWorld>.Instance.MainPlayer;
+            // 产线：老板就是真玩家。基准测试把老板换成假 AI 老板时，由接缝把"本机老板"指过去 ——
+            // 否则护航会被当成"对端玩家的"，代理完成会走 Fika 分支发包给不存在的对端。
+            mcsLeadPlayer = McsSubsystemBootstrap.ResolveLocalLeadPlayer?.Invoke()
+                            ?? Singleton<GameWorld>.Instance.MainPlayer;
             if (mcsLeadPlayer == null)
             {
                 return false;
@@ -653,6 +673,7 @@ namespace MiyakoCarryService.Client.Mgrs
         {
             base.OnRaidEnded();
             PlayerVaultHints.Clear();
+            NavGapExecutor.Clear();
             if (_friendlyFireDebouncer != null)
             {
                 _friendlyFireDebouncer.Flush();

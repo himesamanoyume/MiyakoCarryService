@@ -6,6 +6,7 @@ using EFT;
 using EFT.Ballistics;
 using EFT.HealthSystem;
 using HarmonyLib;
+using MiyakoCarryService.Client.Extensibility;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Misc;
@@ -37,6 +38,14 @@ namespace MiyakoCarryService.Client.Patches.Events
             }
 
             if (!McsMgr.IsMcsBotPlayer(player.ProfileId))
+            {
+                return;
+            }
+
+            // 基准测试要"真的打死一名护航"（验转移的死亡过滤）时，会临时把这个中性接缝置真 ——
+            // 否则下面两道闸门会把伤害改成 0 / 留 1 滴血，测试永远杀不掉人。产线不设 ⇒ 行为不变。
+            var suppressGuard = McsSubsystemBootstrap.SuppressMcsBotPlayerDamageGuard;
+            if (suppressGuard != null && suppressGuard())
             {
                 return;
             }
@@ -91,6 +100,7 @@ namespace MiyakoCarryService.Client.Patches.Events
                 {
                     mcsBotPlayerData.LastHitTime = Time.time;
                     mcsBotPlayerData.LastHitShooter = Tools.IsForbiddenEnemy(attackerPlayer) ? null : attackerPlayer;
+                    mcsBotPlayerData.LastHitDirection = (attackerPlayer.Position - player.Position).normalized;
                     mcsBotPlayerData.AddSuppression(damage);
                 }
 
@@ -198,9 +208,8 @@ namespace MiyakoCarryService.Client.Patches.Events
                 return;
             }
 
-            var mcsBotPlayers = McsMgr.GetAllMcsSquadMembersByMcsLeadId(leadPlayer.ProfileId);
-            var mcsBotPlayer = mcsBotPlayers?.FirstOrDefault();
-            if (mcsBotPlayer?.AIData?.BotOwner?.BotFollower?.BossToFollow is not McsAILeadPlayer mcsAILeadPlayer)
+            var mcsAILeadPlayer = McsMgr.GetMcsAILeadPlayerByMcsLeadPlayerId(leadPlayer.ProfileId);
+            if (mcsAILeadPlayer == null)
             {
                 return;
             }

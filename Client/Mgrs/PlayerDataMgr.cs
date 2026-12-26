@@ -122,14 +122,16 @@ namespace MiyakoCarryService.Client.Mgrs
                     var closeRootItemDataDict = new Dictionary<McsBotPlayerData, List<ItemData>>();
                     foreach (var mcsBotPlayerData in mcsBotPlayerDatas)
                     {
-                        if (mcsBotPlayerData.RootTransform == null)
+                        if (mcsBotPlayerData.RootTransform == null || mcsBotPlayerData.Player?.HealthController?.IsAlive != true)
                         {
+                            mcsBotPlayerData.IsLooting = false;
                             continue;
                         }
-
+                        if (mcsBotPlayerData.IsTaskRunning) continue;
                         if (mcsBotPlayerData.LootingTarget != null)
                         {
-                            continue;
+                            if (mcsBotPlayerData.TryGetLootPosition(out _)) continue;
+                            mcsBotPlayerData.FinishLoot(true);
                         }
 
                         closeRootItemDataDict[mcsBotPlayerData] = Tools.GetRangeOwnerItemData(mcsBotPlayerData.RootTransform.position, 30f);
@@ -149,17 +151,11 @@ namespace MiyakoCarryService.Client.Mgrs
 
                     var batchSize = Mathf.Clamp(Mathf.CeilToInt(totalRootItemCount / 10f), 100, 2000);
                     var itemBatches = new List<List<ItemData>>();
-                    var batch = new List<ItemData>();
 
                     for (int i = 0; i < totalRootItemCount; i += batchSize)
                     {
-                        batch.Clear();
                         int endIndex = Math.Min(i + batchSize, totalRootItemCount);
-                        for (int j = i; j < endIndex; j++)
-                        {
-                            batch.Add(totalRootItemDatas[j]);
-                        }
-                        itemBatches.Add(batch);
+                        itemBatches.Add(totalRootItemDatas.GetRange(i, endIndex - i));
                     }
 
                     var mcsAILeadPlayers = McsMgr.GetAllMcsAILeadPlayer();
@@ -196,6 +192,11 @@ namespace MiyakoCarryService.Client.Mgrs
             }
         }
 
+        /// <summary>上面那条巡检的报错限流：上一次打印的时间、累计次数，以及两条日志之间至少间隔多久。</summary>
+        private float _lastSeenEnemiesErrorLogTime = -999f;
+        private int _seenEnemiesErrorCount;
+        private const float SeenEnemiesErrorLogInterval = 10f;
+
         private IEnumerator CheckMcsLeadPlayerSeenEnemiesLoop(float time)
         {
             var waitTime = new WaitForSeconds(time);
@@ -203,130 +204,177 @@ namespace MiyakoCarryService.Client.Mgrs
             while (true)
             {
                 yield return waitTime;
-                if (Gameloop.IsVaildGameWorld)
-                {
-                    var mcsAILeadPlayers = McsMgr.GetAllMcsAILeadPlayer();
-                    foreach (var mcsAILeadPlayer in mcsAILeadPlayers)
-                    {
-                        if (Time.time >= mcsAILeadPlayer.NextEnemyCleanupTime)
-                        {
-                            mcsAILeadPlayer.NextEnemyCleanupTime = Time.time + 3f;
-                            mcsAILeadPlayer.CleanupDeadEnemies();
-                        }
-
-                        var leadPlayerInterface = mcsAILeadPlayer.Player();
-                        var leadPlayer = leadPlayerInterface == null ? null : leadPlayerInterface.TryCast<Player>();
-                        var leadPlayerPos = leadPlayer.Position + Vector3.up * 1.6f;
-                        var playerDatas = GetDatas<PlayerData>();
-
-                        var leadVisibleEnemies = mcsAILeadPlayer.LeadVisibleEnemies;
-                        leadVisibleEnemies.Clear();
-
-                        Player reportTarget = null;
-                        var reportSqrDistance = float.MaxValue;
-
-                        Player aimingTarget = null;
-                        var aimingSqrDistance = float.MaxValue;
-
-                        foreach (var playerData in playerDatas)
-                        {
-                            var target = playerData.Player;
-
-                            if (target == null || !target.HealthController.IsAlive)
-                            {
-                                continue;
-                            }
-
-                            if (!target.IsAI)
-                            {
-                                continue;
-                            }
-
-                            if (McsMgr.IsMcsBotPlayer(target.ProfileId))
-                            {
-                                continue;
-                            }
-
-                            var targetBotOwner = target.AIData?.BotOwner;
-                            if (targetBotOwner != null && targetBotOwner.BotState != EBotState.NonActive)
-                            {
-                                var targetGoalEnemy = targetBotOwner.Memory?.GoalEnemy;
-                                if (targetGoalEnemy?.Person != null
-                                    && targetGoalEnemy.Person.ProfileId == leadPlayer.ProfileId
-                                    && (targetGoalEnemy.IsVisible || targetGoalEnemy.CanShoot || targetBotOwner.ShootData?.Shooting == true))
-                                {
-                                    var aimSqrDistance = target.Position.McsSqrDistance(leadPlayer.Position);
-                                    if (aimSqrDistance < 300f * 300f && aimSqrDistance < aimingSqrDistance)
-                                    {
-                                        aimingTarget = target;
-                                        aimingSqrDistance = aimSqrDistance;
-                                    }
-                                }
-                            }
-
-                            if (leadPlayer.Side == EPlayerSide.Savage && target.Side == EPlayerSide.Savage && !leadPlayer.BotsGroup.IsEnemy(target))
-                            {
-                                continue;
-                            }
-
-                            var sqrDistance = target.Position.McsSqrDistance(leadPlayer.Position);
-                            if (sqrDistance >= 150f * 150f)
-                            {
-                                continue;
-                            }
-
-                            var dirToTarget = target.Position - leadPlayer.Position;
-                            var angle = Vector3.Angle(leadPlayer.LookDirection, dirToTarget);
-                            if (angle > 45f)
-                            {
-                                continue;
-                            }
-
-                            var blocked = Physics.Linecast(
-                                leadPlayerPos,
-                                target.Position + Vector3.up * 1.6f,
-                                out var raycastHit,
-                                LayersMaskController.HighPolyWithTerrainMask
-                            );
-
-                            if (blocked)
-                            {
-                                continue;
-                            }
-
-                            leadVisibleEnemies.Add(target);
-
-                            if (sqrDistance < reportSqrDistance)
-                            {
-                                reportTarget = target;
-                                reportSqrDistance = sqrDistance;
-                            }
-                        }
-
-                        if (leadVisibleEnemies.Count > 1)
-                        {
-                            leadVisibleEnemies.Sort((a, b) => a.Position.McsSqrDistance(leadPlayer.Position).CompareTo(b.Position.McsSqrDistance(leadPlayer.Position)));
-                        }
-
-                        if (reportTarget != null)
-                        {
-                            mcsAILeadPlayer.CalcGoalEnemy(reportTarget);
-                        }
-
-                        if (aimingTarget != null)
-                        {
-                            mcsAILeadPlayer.MarkLeadAimingEnemy(aimingTarget);
-                            mcsAILeadPlayer.CalcGoalEnemy(aimingTarget);
-                        }
-
-                        yield return publicTime;
-                    }
-                }
-                else
+                if (!Gameloop.IsVaildGameWorld)
                 {
                     yield return null;
                     continue;
                 }
+
+                foreach (var mcsAILeadPlayer in McsMgr.GetAllMcsAILeadPlayer())
+                {
+                    // ⚠️ 这个协程**每秒**跑一次：任何一次漏网的空引用都会被 Unity 每秒打一条，
+                    // 表现成"疯狂刷屏"（用户 2026-10-05 明确要求"用一种更合理的方式"）。
+                    // 所以这里整体兜住异常 + **日志限流**。
+                    // 注意：`yield` 不能写在带 catch 的 try 里，所以循环体抽成了下面那个普通方法。
+                    try
+                    {
+                        CheckLeadVisibleEnemies(mcsAILeadPlayer);
+                    }
+                    catch (Exception exception)
+                    {
+                        _seenEnemiesErrorCount++;
+                        if (Time.time - _lastSeenEnemiesErrorLogTime >= SeenEnemiesErrorLogInterval)
+                        {
+                            _lastSeenEnemiesErrorLogTime = Time.time;
+                            McsLogger.LogWarning($"[巡检] 老板可见敌人检查出错（累计 {_seenEnemiesErrorCount} 次，"
+                                               + $"这里每 {SeenEnemiesErrorLogInterval:F0}s 最多打一条）：{exception}");
+                        }
+                    }
+
+                    yield return publicTime;
+                }
+            }
+        }
+
+        /// <summary>
+        /// `CheckMcsLeadPlayerSeenEnemiesLoop` 的**循环体**（不含 `yield`，所以能整体包在 try/catch 里）。
+        /// </summary>
+        private void CheckLeadVisibleEnemies(MiyakoCarryService.Client.Misc.McsAILeadPlayer mcsAILeadPlayer)
+        {
+            if (mcsAILeadPlayer == null)
+            {
+                return;
+            }
+
+            // ⚠️ **判空必须放在 `CleanupDeadEnemies()` 之前**。基准测试会注册一个 **bot 假老板**，
+            // 战局收尾 / 换局时它会被销毁，而登记可能还没被清掉 —— `Player()` 返回的就是已销毁对象
+            //（只有 Unity 的 == null 认得出它）。而 `CleanupDeadEnemies()` 内部会解引用
+            // `McsLeadPlayer.ProfileId` 与敌人的 `HealthController`，放在判空后面才安全
+            //（旧代码把判空写在它后面，这正是"只有基准会踩、还每秒刷屏"的那条 NRE）。
+            var leadPlayer = mcsAILeadPlayer.Player()?.TryCast<Player>();
+            if (leadPlayer == null)
+            {
+                return;
+            }
+
+            if (Time.time >= mcsAILeadPlayer.NextEnemyCleanupTime)
+            {
+                mcsAILeadPlayer.NextEnemyCleanupTime = Time.time + 3f;
+                mcsAILeadPlayer.CleanupDeadEnemies();
+            }
+
+            var leadPlayerPos = leadPlayer.Position + Vector3.up * 1.6f;
+            var playerDatas = GetDatas<PlayerData>();
+
+            var leadVisibleEnemies = mcsAILeadPlayer.LeadVisibleEnemies;
+            if (leadVisibleEnemies == null)
+            {
+                return;
+            }
+
+            leadVisibleEnemies.Clear();
+
+            Player reportTarget = null;
+            var reportSqrDistance = float.MaxValue;
+
+            Player aimingTarget = null;
+            var aimingSqrDistance = float.MaxValue;
+
+            foreach (var playerData in playerDatas)
+            {
+                if (playerData == null)
+                {
+                    continue;
+                }
+
+                var target = playerData.Player;
+
+                if (target == null || target.HealthController == null || !target.HealthController.IsAlive)
+                {
+                    continue;
+                }
+
+                if (!target.IsAI)
+                {
+                    continue;
+                }
+
+                if (McsMgr.IsMcsBotPlayer(target.ProfileId))
+                {
+                    continue;
+                }
+
+                var targetBotOwner = target.AIData?.BotOwner;
+                if (targetBotOwner != null && targetBotOwner.BotState != EBotState.NonActive)
+                {
+                    var targetGoalEnemy = targetBotOwner.Memory?.GoalEnemy;
+                    if (targetGoalEnemy?.Person != null
+                        && targetGoalEnemy.Person.ProfileId == leadPlayer.ProfileId
+                        && (targetGoalEnemy.IsVisible || targetGoalEnemy.CanShoot || targetBotOwner.ShootData?.Shooting == true))
+                    {
+                        var aimSqrDistance = target.Position.McsSqrDistance(leadPlayer.Position);
+                        if (aimSqrDistance < 300f * 300f && aimSqrDistance < aimingSqrDistance)
+                        {
+                            aimingTarget = target;
+                            aimingSqrDistance = aimSqrDistance;
+                        }
+                    }
+                }
+
+                if (leadPlayer.Side == EPlayerSide.Savage && target.Side == EPlayerSide.Savage
+                    && (leadPlayer.BotsGroup == null || !leadPlayer.BotsGroup.IsEnemy(target)))
+                {
+                    continue;
+                }
+
+                var sqrDistance = target.Position.McsSqrDistance(leadPlayer.Position);
+                if (sqrDistance >= 150f * 150f)
+                {
+                    continue;
+                }
+
+                var dirToTarget = target.Position - leadPlayer.Position;
+                var angle = Vector3.Angle(leadPlayer.LookDirection, dirToTarget);
+                if (angle > 45f)
+                {
+                    continue;
+                }
+
+                var blocked = Physics.Linecast(
+                    leadPlayerPos,
+                    target.Position + Vector3.up * 1.6f,
+                    out var raycastHit,
+                    LayersMaskController.HighPolyWithTerrainMask
+                );
+
+                if (blocked)
+                {
+                    continue;
+                }
+
+                leadVisibleEnemies.Add(target);
+
+                if (sqrDistance < reportSqrDistance)
+                {
+                    reportTarget = target;
+                    reportSqrDistance = sqrDistance;
+                }
+            }
+
+            if (leadVisibleEnemies.Count > 1)
+            {
+                leadVisibleEnemies.Sort((a, b) => a.Position.McsSqrDistance(leadPlayer.Position).CompareTo(b.Position.McsSqrDistance(leadPlayer.Position)));
+            }
+
+            if (reportTarget != null)
+            {
+                mcsAILeadPlayer.CalcGoalEnemy(reportTarget);
+            }
+
+            if (aimingTarget != null)
+            {
+                mcsAILeadPlayer.MarkLeadAimingEnemy(aimingTarget);
+                mcsAILeadPlayer.CalcGoalEnemy(aimingTarget);
             }
         }
 
@@ -374,6 +422,7 @@ namespace MiyakoCarryService.Client.Mgrs
 
         public override void OnRaidEnded()
         {
+            foreach (var state in GetMcsBotPlayerDatas()) state.IsLooting = false;
             base.OnRaidEnded();
             _visibleDatas.Clear();
         }

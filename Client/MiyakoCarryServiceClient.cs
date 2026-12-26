@@ -110,6 +110,7 @@ namespace MiyakoCarryService.Client
             McsPluginClientConfig = McsRequestHandler.GetMcsPluginClientConfig();
             EnableAllPatches();
             GameLoop.Instance.Init();
+            Extensibility.McsSubsystemBootstrap.OnClientStarted?.Invoke();
         }
 
         public override bool Unload()

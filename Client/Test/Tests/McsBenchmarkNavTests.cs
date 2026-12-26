@@ -1,0 +1,785 @@
+using System.Collections;
+using System.Collections.Generic;
+using EFT;
+using MiyakoCarryService.Client.Bots.Navigation;
+using MiyakoCarryService.Client.Enums;
+using MiyakoCarryService.Client.Test.Anchors;
+using MiyakoCarryService.Client.Test.Harness;
+using MiyakoCarryService.Client.Test.Model;
+using MiyakoCarryService.Client.Utils;
+using UnityEngine;
+
+namespace MiyakoCarryService.Client.Test.Tests
+{
+    internal sealed class McsBenchmarkVaultClearanceTest : McsBenchmarkTestBase
+    {
+        public override string Id => "Nav.VaultClearance";
+        public override string Title => "绕行、纠偏与窗口净空";
+        public override string Description => "检查绕行回头路和纠偏半径，用临时碰撞体验证地面支撑、实体墙、矮窗台与低窗沿。";
+
+        public override IEnumerator Execute(McsBenchmarkContext context)
+        {
+            var blocked = Vector3.zero;
+            var left = Vector3.left * 2f;
+            var right = Vector3.right * 2f;
+            context.Check("nav.detourReturn", "绕行后半程穿过原卡点时拒绝路线",
+                NavBridge.ReturnsToBlockedPoint(blocked, [left, left, right]));
+            context.Check("nav.detourClear", "绕开卡点的折线路线保留",
+                !NavBridge.ReturnsToBlockedPoint(blocked, [left, left + Vector3.forward * 2f, right + Vector3.forward * 2f]));
+            context.Check("nav.rescueRadius", "纠偏半径从 5 米起步，每次增加 0.5 米，最多 15 米",
+                !RescueWatch.IsWithinRescueDistance(blocked, Vector3.right * 5.5f, 0)
+                && RescueWatch.IsWithinRescueDistance(blocked, Vector3.right * 5.5f, 1)
+                && RescueWatch.IsWithinRescueDistance(blocked, Vector3.right * 15f, 20)
+                && !RescueWatch.IsWithinRescueDistance(blocked, Vector3.right * 15.1f, 100));
+            var probe = new GameObject("McsVaultClearanceProbe");
+            try
+            {
+                int mask = LayersMaskController.PlayerStaticCollisionsMask;
+                var layer = 0;
+                while (layer < 31 && (mask & (1 << layer)) == 0) layer++;
+                probe.layer = layer;
+                var origin = new Vector3(0f, 2000f, 0f);
+                probe.transform.position = origin;
+                var floor = probe.AddComponent<BoxCollider>();
+                floor.center = Vector3.down * 0.1f;
+                floor.size = new Vector3(4f, 0.2f, 4f);
+                bool CanWalk() => NavGapDetector.CanWalkToPoint(origin - Vector3.forward, origin + Vector3.forward);
+                Physics.SyncTransforms();
+                context.Check("nav.detourFloor", "有平地支撑时允许侧移", CanWalk());
+                floor.enabled = false;
+                Physics.SyncTransforms();
+                context.Check("nav.detourGap", "缺少地面支撑时拒绝侧移", !CanWalk());
+                floor.enabled = true;
+                var wall = probe.AddComponent<BoxCollider>();
+                wall.center = Vector3.up * 1.5f;
+                wall.size = new Vector3(3f, 3f, 0.1f);
+                Physics.SyncTransforms();
+                bool Open() => NavGapDetector.CanCrossFace(origin, Vector3.forward, origin.y, 1.1f);
+                context.Check("nav.thinWall", "厚 10cm、高 3m 的实墙不能翻越", !Open());
+                context.Check("nav.detourWall", "侧移路径上的薄墙会阻挡移动", !CanWalk());
+                floor.enabled = false;
+                wall.center = Vector3.up * 0.45f;
+                wall.size = new Vector3(3f, 0.9f, 0.1f);
+                Physics.SyncTransforms();
+                context.Check("nav.sill", "高 90cm 的开阔窗台可通过净空检查", Open());
+                var lintel = probe.AddComponent<BoxCollider>();
+                lintel.center = Vector3.up * 2f;
+                lintel.size = new Vector3(3f, 1.2f, 0.1f);
+                Physics.SyncTransforms();
+                context.Check("nav.lowLintel", "开口净高只有 50cm 时拒绝翻越", !Open());
+            }
+            finally
+            {
+                probe.SetActive(false);
+                Object.Destroy(probe);
+            }
+            yield break;
+        }
+    }
+
+    /// <summary>
+    /// 「跨缺口」类测试的公共骨架：高台阶走下沿、翻窗（以后的翻栅栏）流程完全一样，
+    /// 只有锚点对与期望的缺口类型不同。
+    ///
+    /// 判据的两条腿（缺一不可）：
+    ///   · **过程**：`NavGapExecutor` 真的记录到了对应类型的缺口（`StepDown` / `Vault`）——
+    ///     只看位移分不出"走边缘下去"和"绕楼梯下去"，两者都能到目标点、位移甚至更大；
+    ///     判定时用缺口的**落点**（`FarPoint`）锚定"跨的是不是我们标的那个缺口"，
+    ///     时间必须在本项**下令之后**；
+    ///   · **结果**：最终真的到了目标点附近（按它自己的 `TargetPos` 判）。
+    ///
+    /// ⚠️ **不以"台阶够不够高 / 水平够不够近"作门槛**：
+    /// 本类验的是「护航有没有做出跨缺口这个动作」。现实里的台阶大多不高，短边缘同样能让
+    /// `NavGapExecutor` 触发 StepDown —— 用几何数值当门槛，只会把"AI 做到了"误判成"AI 没做到"。
+    /// 落差 / 水平偏移只写进 evidence 与日志作参考，不参与判定。
+    ///
+    /// 位置变动的约定照旧：**被测对象是"过程" ⇒ 单位必须真实移动，不能传送**
+    ///（所以这里只用 `PlaceNear` 把它放到起点附近，再由它自己走到目标）。
+    ///
+    /// ⚠️ **先验锚点、再判 AI**：锚点没标定 / 目标点不在导航网格上，本类会直接判
+    /// `nav.anchors` 失败并**结束本项**，绝不把它记成"AI 不会走下沿"。
+    /// 但**不再**把"落差不够"当成锚点不合格 —— 那条标准本身就是错的（见上）。
+    /// </summary>
+    internal abstract class McsBenchmarkNavGapTestBase : McsBenchmarkTestBase
+    {
+        /// <summary>起点锚点 Id（要贴到障碍的近侧）。</summary>
+        protected abstract string StartAnchorId { get; }
+
+        /// <summary>目标锚点 Id（障碍的另一侧）。</summary>
+        protected abstract string TargetAnchorId { get; }
+
+        /// <summary>期望出现的跨缺口类型。</summary>
+        protected abstract ENavGapType ExpectedGapType { get; }
+
+        /// <summary>日志与断言里用的中文名（"走下沿" / "翻越"）。</summary>
+        protected abstract string GapLabel { get; }
+
+        /// <summary>
+        /// 给护航走到目标的时间上限（秒）。
+        /// 35s：到位判据已经改对（见 <see cref="OwnTargetArriveRadius"/>），不再需要靠"等满 70s 撞运气"。
+        /// </summary>
+        protected virtual float MoveTimeoutSeconds => 35f;
+
+        /// <summary>"它真的动了"的最小水平位移（米）。</summary>
+        private const float MinHorizontalMove = 3f;
+
+        /// <summary>
+        /// Mcs 自己认为"到了"的判据：到 **它自己的目标点** ≤2m（`McsBaseLayer.cs:522`
+        /// `Position.McsSqrDistance(TargetPos.Value) <= 2f * 2f`）。
+        /// </summary>
+        private const float OwnTargetArriveRadius = 2.5f;
+
+        /// <summary>
+        /// 只在"它自己的目标点被清空"时才用的**锚点兜底半径**放宽量（米）。
+        ///
+        /// 为什么不用"离锚点 ≤ InteractRadius + 4m"当主判据：`CommandMgr.GoToPointCommandAction`
+        /// 会先过 `Tools.GetPosNearTarget`，在 X/Z 上各加 1~4m 随机偏移（`Tools.cs:209-211`），
+        /// 所以"离锚点多远"本来就与它该停在哪无关。但那个上限宽到 6m（`InteractRadius`=2），
+        /// 一个只挪了 2.7m 的 bot 也能擦线通过（实测 5.9m / 上限 6.0m 的假绿）。
+        /// ⇒ 主判据一律用**它自己的 `TargetPos`**（这才是 Mcs 自认"到了"的依据，`McsBaseLayer.cs:522`），
+        /// 锚点半径只在 `TargetPos` 为空时兜底，且收紧到 +1.5m。
+        /// </summary>
+        private const float FallbackAnchorSlack = 1.5f;
+
+        /// <summary>已经记录到期望缺口后，再多等这么久就收尾（不必等满总超时）。</summary>
+        private const float PostGapGraceSeconds = 15f;
+
+        /// <summary>已经记录到期望缺口后，连续这么多秒零位移就判定"卡住"并收尾。</summary>
+        private const float StuckSeconds = 4f;
+
+        /// <summary>判定"还在移动"的最小位移（米）/ 采样间隔 1s。</summary>
+        private const float MinProgressStep = 0.4f;
+
+        /// <summary>起点距目标至少要比目标半径多出这么多米，否则"走过去"这件事根本不存在。</summary>
+        private const float MinStartGapSlack = 3f;
+
+        /// <summary>
+        /// 本类一律**精确放置**：锚点就是"它当时站的位置"，随机偏移会让"到底站哪"不可知，
+        /// 判据（有没有翻越 / 有没有走下沿）就失去意义。
+        /// </summary>
+        protected virtual bool UsesExactPlacement => true;
+
+        /// <summary>
+        /// 本项是否要求护航"物理上会翻越"。
+        /// 翻窗要开：`InitVaultComponentPatch` 只在 `!UsedSimplifiedSkeleton` 时才把翻越组件换成完整版，
+        /// 否则护航拿到的是精简组件、**根本翻不了**，而日志里只会表现为"一直绕路"。
+        /// </summary>
+        protected virtual bool RequiresVaultCapability => false;
+
+        /// <summary>
+        /// 本项开测前要打上的**翻越标记**（翻窗专用）；null 表示本项不需要。
+        ///
+        /// 为什么要有它：靠"手工标窗户内外两点"根本不知道墙和窗在哪 —— 实测两次标出来的位置
+        /// 在 `TryDetectVault` 里都不构成"可翻的窗"（诊断卡在"目标不在墙后"、"窗台上方 1.35m 处被挡"）。
+        /// 而 Mcs **自带**一套机制：谁成功翻过某扇窗，就把 `{起翻位, 落点, 朝向}` 记进 `PlayerVaultHints`；
+        /// 护航在 `McsBaseLayer.CheckForVaultableObstacle` 里**优先**查它
+        ///（`TryFind(bot 位置, 移动方向, 3f)`，要求方向点积 ≥0.5），命中就拿标记的 `Forward` 去探障碍。
+        /// ⇒ 把标记打上 + 把护航放在起翻位 + 朝标记方向下令，它就会主动选这扇窗翻。
+        /// </summary>
+        protected virtual McsBenchmarkVaultMark VaultMark => null;
+
+        /// <summary>
+        /// 本项是否把**移动目标点**钉到锚点的精确坐标上。
+        ///
+        /// 为什么要：`CommandMgr.GoToPointCommandAction` 会先过 `Tools.GetPosNearTarget`，在 X/Z 上各加
+        /// 1~4m 随机偏移（生产行为，玩家点菜单也一样）；而 `NavGapDetector` 的每一次探测**都拿
+        /// "起点→目标"的方向**去射线。目标只有 5~8m 时被抖掉 4m，方向会偏 ~40°，射线就打在窗框/
+        /// 旁边的墙上 —— 实测翻窗就是这么栽的：我们的锚点目标是 `(8.752,-24.546)`，
+        /// 它实际走的是 `(5.141,-28.257)`，翻越诊断随之报"墙上方 1.35m 处被挡"。
+        /// ⇒ "方向决定成败"的项（翻窗）必须钉住目标点；其他项保持生产的随机偏移（走下沿那项就这么过的）。
+        /// </summary>
+        protected virtual bool PinsExactMoveTarget => false;
+
+        /// <summary>精确放置时"起点距目标"的余量：落点就是锚点本身，只要求比目标半径多 1m 即可。</summary>
+        private const float ExactStartGapSlack = 1f;
+
+        /// <summary>
+        /// **随机**放置时，护航落点允许比"计划落点"再远多少米。
+        /// 传送本身带校验，这里是**兜底**：护航落地后可能立刻自行走开一段，
+        /// 但若它仍在几十米外，那就是传送没生效，必须报传送问题而不是 AI 问题。
+        /// </summary>
+        private const float BotPlayerPlacementSlack = 8f;
+
+        /// <summary>
+        /// **精确**放置时的落点容差（米）。
+        ///
+        /// 为什么必须比随机那条紧得多：精确放置的语义是"它当时站的位置 = 起翻位"，
+        /// 判据（有没有翻越 / 有没有走下沿）全靠这个前提。
+        /// 旧值 8m（沿用随机那条的兜底）漏过过 3.8m 的漂移；改成 1.5m 后又漏过过 1.0m ——
+        /// 1.0m 看着不大，但锚点离翻越标记起点本来就有 ~2.1m，1.0m 的偏移正好把它顶到 `TryFind`
+        /// 的 3m 半径边线上（2026-10-06 实测：2.1m → 2.7m，翻窗以"绕路 20.9m"假红）。
+        /// ⇒ 精确放置就得按"贴住锚点"来要求，容差给 0.3m（贴网格本身只偏 0.05m，余量足够）。
+        /// </summary>
+        private const float ExactPlacementSlack = 0.3f;
+
+        /// <summary>实测落点超出容差 / 没能站住时**重放**几次（不是量一次就判）。</summary>
+        private const int PlacementRetries = 4;
+
+        /// <summary>"它站住了没有"的采样窗时长（秒）。</summary>
+        private const float IdleSampleSeconds = 0.6f;
+
+        /// <summary>一个采样窗内的允许位移（米）—— 超过就算"还在走"。</summary>
+        private const float IdleDriftTolerance = 0.3f;
+
+        /// <summary>一个采样窗内还没站住时再采几轮（每轮 <see cref="IdleSampleSeconds"/> 秒）。</summary>
+        private const int IdleSampleAttempts = 3;
+
+        /// <summary>
+        /// 跨缺口事件离"起点→目标"这条线段的允许距离（米）—— **兜底判据**用。
+        ///
+        /// 主判据是"缺口**落点**贴近目标锚点"（见 <see cref="GapLandingSlack"/>）；
+        /// 只有落点不在目标点附近时才退到这一条（典型是翻窗：目标点特意标在窗后 8~12m，
+        /// 而缺口落点就在窗外 1~2m）。超过这个距离就认为它跨的不是我们标的那个缺口。
+        /// </summary>
+        private const float GapAnchorRadius = 6f;
+
+        /// <summary>
+        /// 缺口**落点**离目标锚点的允许距离放宽量（米）。
+        /// 主判据 = `落点距目标 ≤ 目标锚点 InteractRadius + 本值`。
+        ///
+        /// 为什么以"落点"而不是"台阶高度/水平距离"为准：本项要验的是
+        /// **护航有没有做出跨缺口的动作**，不是这对锚点够不够陡。
+        /// 现实中大量台阶并不高，但它们照样能让 `NavGapExecutor` 触发 StepDown；
+        /// 以高度作门槛只会把"AI 做到了"误判成"AI 没做到"。
+        /// </summary>
+        private const float GapLandingSlack = 8f;
+
+        public override IEnumerator Execute(McsBenchmarkContext context)
+        {
+            var startAnchor = McsBenchmarkAnchors.Find(StartAnchorId);
+            var targetAnchor = McsBenchmarkAnchors.Find(TargetAnchorId);
+
+            if (!McsBenchmarkAnchors.IsCalibrated(startAnchor) || !McsBenchmarkAnchors.IsCalibrated(targetAnchor))
+            {
+                context.Check(
+                    "nav.anchors",
+                    $"锚点已标定（{StartAnchorId} / {TargetAnchorId}）",
+                    false,
+                    "坐标未标定：进图站到对应位置 → 配置管理器「基准测试」→「把当前位置标定为锚点」，"
+                    + "把打印出的坐标填进 Client/Test/Anchors/McsBenchmarkAnchors.cs 里对应的那一行");
+                yield break;
+            }
+
+            var botPlayers = context.BotPlayers;
+            if (botPlayers.Count == 0)
+            {
+                context.Check("nav.setup", "存在可驱动的护航", false, "本局没有护航");
+                yield break;
+            }
+
+            // —— ① 锚点自检：目标点必须在可行走面上，且两点要构成"落差"场景 ——
+            if (!McsBenchmarkPlacement.TryResolveOnNavMesh(
+                    targetAnchor.Target, targetAnchor.Target, out var snappedTarget, out var snapReason))
+            {
+                context.Check(
+                    "nav.anchors",
+                    "目标点在导航网格上（否则它根本走不到）",
+                    false,
+                    $"目标点 {McsBenchmarkLog.FormatVector(targetAnchor.Target)} 不在可行走面上（{snapReason}）——"
+                    + " 请重新标定目标锚点");
+                yield break;
+            }
+
+            var anchorDrop = startAnchor.Target.y - targetAnchor.Target.y;
+            var anchorHorizontal = Vector2.Distance(
+                new Vector2(startAnchor.Target.x, startAnchor.Target.z),
+                new Vector2(targetAnchor.Target.x, targetAnchor.Target.z));
+
+            // ⚠️ 场景参数只**记录**，不参与判定。
+            // 本项验的是"护航有没有做出跨缺口的动作"，不是"这对锚点够不够陡"：
+            // 现实里的台阶大多不高，短边缘照样能让 `NavGapExecutor` 触发 StepDown，
+            // 以落差/水平距离作门槛只会把"AI 做到了"误判成"AI 没做到"。
+            // 这里唯一的硬前提（前面已各自报错并结束）是"锚点已标定"+"目标点在可行走面上"。
+            context.Check(
+                "nav.anchors",
+                "锚点可用（已标定 + 目标点在可行走面上）",
+                true,
+                $"落差 {anchorDrop:F2}m，水平偏移 {anchorHorizontal:F1}m，"
+                + $"目标点吸附到 {McsBenchmarkLog.FormatVector(snappedTarget)}"
+                + "（场景参数仅记录、不参与判定；判据是「有没有做出跨缺口的动作」）");
+
+            var botPlayer = botPlayers[0];
+
+            // —— ② 前置自检：这台护航到底会不会翻（不会翻就该报能力问题，不是"AI 不翻"） ——
+            if (RequiresVaultCapability)
+            {
+                var capable = DescribeVaultCapability(botPlayer.AIData?.BotOwner, out var capabilityEvidence);
+                context.Check(
+                    "nav.vaultCapable",
+                    "这台护航具备翻越能力（否则本项测不出任何东西）",
+                    capable,
+                    capabilityEvidence);
+
+                if (!capable)
+                {
+                    McsBenchmarkLog.Warning($"护航不具备翻越能力（{capabilityEvidence}）——"
+                                          + $" 跳过 {Id} 的行为断言，这是能力问题、不是 AI 问题");
+                    yield break;
+                }
+            }
+
+            // 翻越黑名单是 60s / 1.5m 且 TickVault 失败走 immediate —— 上一次尝试失败就会把本项
+            // 在窗口内永久判死。测前把起点与目标附近清一遍，让它有机会真正重试。
+            NavGapExecutor.ClearVaultBlacklist(startAnchor.Target, 3f);
+            NavGapExecutor.ClearVaultBlacklist(targetAnchor.Target, 3f);
+
+            // —— ② 放到起点附近（3~6m 环带，最后一段让它自己走） ——
+            // 老板会自动一起传（`TryPlaceNear` 内建）：只传护航时它会立刻把目标点改回"老板周围"、
+            // 进 `Mcs:TooFar` 往老板那边跑 —— 实测跨缺口项里出现过 61.7m 的无谓位移、最终超时不到位。
+            // `awayFromTarget` 保证落点落在**背离目标**的那一侧，否则起点距目标只剩两米。
+            if (!context.PlaceNear(botPlayer, startAnchor, out var placedDistance,
+                    awayFromTarget: snappedTarget, exact: UsesExactPlacement))
+            {
+                context.Check("nav.placed", $"护航能被放到 {StartAnchorId} 附近", false,
+                    "放置失败：随机 + 重试 + 范围退让都用完了（该锚点可以设一个人工接近点）");
+                yield break;
+            }
+
+            context.Check("nav.placed", $"护航已放到起点附近（{StartAnchorId}）", true,
+                $"落点距锚点 {placedDistance:F1}m");
+
+            // —— ②b 先确认"护航真的站在起翻位上"，而且**是站住的** ——
+            // 传送曾是静默失效的：`Player.Teleport` 只改坐标不改 bot 的导航记账，
+            // `BotMover.method_12()` 下一帧就按旧记账把它拉回传送前的位置（实测被拉回 63.4m）。
+            // 那种情况下本项会以"AI 不会走下沿"的形式假红 —— 必须明说这是传送问题。
+            //
+            // ⚠️ 2026-10-06 连着踩了两次同一族问题，所以这里判**两件事**，缺一不可：
+            //
+            // ① **落点要贴住锚点**。旧容差 8m 漏过 3.8m 的漂移；收到 1.5m 后又漏过 1.0m ——
+            //    锚点离"翻越标记起点"本来就有 ~2.1m，1.0m 的偏移正好把它顶到 `TryFind` 的 3m 半径边线上
+            //   （实测 2.1m → 2.7m，翻窗以"绕路 20.9m"收场）。精确放置的容差因此收到 0.3m。
+            // ② **它是站住的**。判据用**位移量**，不用引擎速度字段 —— `MovementContext.Velocity` 只读、
+            //    `Player.Speed` 是配置值，只有"0.6 秒内挪了几米"是可靠的。
+            //    之前正是漏了这一条：`Mover.DestMoveSpeed=1.00 / Sprinting=True` 一路带到落地之后，
+            //    它接着全速跑开，位移、`起点距目标`、`距标记起点` 三项一起被污染。
+            //   （`McsBenchmarkPlacement.TeleportBot` 现在会把这两个字段归零，这里是"归零到底有没有生效"的验收。）
+            // 任一不合格就重放，重放仍不行才判"传送/残留速度问题"并跳过行为断言 —— 绝不当成 AI 失败。
+            var escortPlacementTolerance = placedDistance
+                                         + (UsesExactPlacement ? ExactPlacementSlack : BotPlayerPlacementSlack);
+            var escortDistanceToStart = float.MaxValue;
+            var idleDrift = float.MaxValue;
+            var placementAttempts = 0;
+
+            for (var attempt = 0; ; attempt++)
+            {
+                yield return context.Wait(1f);
+
+                for (var idleSample = 0; idleSample < IdleSampleAttempts; idleSample++)
+                {
+                    var idleFrom = botPlayer.Position;
+                    yield return context.Wait(IdleSampleSeconds);
+                    idleDrift = Vector3.Distance(idleFrom, botPlayer.Position);
+                    if (idleDrift <= IdleDriftTolerance)
+                    {
+                        break;
+                    }
+                }
+
+                escortDistanceToStart = Vector3.Distance(botPlayer.Position, startAnchor.Target);
+
+                var placedWell = escortDistanceToStart <= escortPlacementTolerance
+                                 && idleDrift <= IdleDriftTolerance;
+                if (placedWell || attempt >= PlacementRetries)
+                {
+                    break;
+                }
+
+                placementAttempts = attempt + 1;
+                McsBenchmarkLog.Warning($"[{Id}] 护航没能在 {StartAnchorId} 站住：距锚点 {escortDistanceToStart:F1}m"
+                                      + $"（容差 {escortPlacementTolerance:F1}m）、{IdleSampleSeconds:F1}s 内还漂 {idleDrift:F2}m"
+                                      + $"（容差 {IdleDriftTolerance:F1}m）—— 重新放置（第 {placementAttempts} 次重放）");
+
+                if (!context.PlaceNear(botPlayer, startAnchor, out placedDistance,
+                        awayFromTarget: snappedTarget, exact: UsesExactPlacement))
+                {
+                    McsBenchmarkLog.Warning($"重放失败（{StartAnchorId}）—— 保留上一次的实测结果继续判定");
+                    break;
+                }
+            }
+
+            var escortAtStart = escortDistanceToStart <= escortPlacementTolerance;
+            var escortIdle = idleDrift <= IdleDriftTolerance;
+            var replayNote = placementAttempts == 0 ? string.Empty : $"（放偏/没站住，已重放 {placementAttempts} 次）";
+
+            context.Check(
+                "nav.escortAtStart",
+                $"护航确实落在起点附近（距 {StartAnchorId} ≤ {escortPlacementTolerance:F1}m）",
+                escortAtStart,
+                $"计划落点距锚点 {placedDistance:F1}m，实测护航距锚点 {escortDistanceToStart:F1}m" + replayNote);
+
+            context.Check(
+                "nav.escortIdle",
+                $"开测前护航是站住的（{IdleSampleSeconds:F1}s 采样窗内位移 ≤ {IdleDriftTolerance:F1}m）",
+                escortIdle,
+                $"{IdleSampleSeconds:F1}s 内实测位移 {idleDrift:F2}m" + replayNote);
+
+            if (!escortAtStart || !escortIdle)
+            {
+                McsBenchmarkLog.Warning($"[{Id}] 护航没有被真正放到 {StartAnchorId} 并站住"
+                                      + $"（实测距锚点 {escortDistanceToStart:F1}m、{IdleSampleSeconds:F1}s 内漂 {idleDrift:F2}m，"
+                                      + $"计划 {placedDistance:F1}m，已重放 {placementAttempts} 次）——"
+                                      + $" 跳过 {Id} 的行为断言，这是传送/残留速度问题、不是 AI 问题");
+                yield break;
+            }
+
+            var startPosition = botPlayer.Position;
+            var startDistanceToTarget = Vector3.Distance(startPosition, snappedTarget);
+
+            // —— ③ 先确认"起点离目标足够远"，否则这一步测不到任何东西 ——
+            // 放置点若已经落在目标半径内，轮询第一帧就满足到位条件：位移 0、没有跨缺口、却"到位"了，
+            // 断言会以"AI 不会翻越"的形式假红（实测踩过：起点距目标 1.0m，整项 1.0s 就结束）。
+            // 这时该报的是锚点/放置问题，不是 AI 问题。
+            // 精确放置时落点就是锚点本身，"起点距目标"就等于两锚点的距离 —— 不再额外要 3m 余量
+            //（否则 4.9m 的窗户内外沿会被误判成"太近"）。随机放置仍保留 3m 余量。
+            var minStartGap = targetAnchor.InteractRadius
+                            + (UsesExactPlacement ? ExactStartGapSlack : MinStartGapSlack);
+            if (startDistanceToTarget < minStartGap)
+            {
+                context.Check(
+                    "nav.startgap",
+                    $"起点距目标 ≥ {minStartGap:F1}m（否则测不到「走过去」）",
+                    false,
+                    $"放置点距目标只有 {startDistanceToTarget:F1}m（目标半径 {targetAnchor.InteractRadius:F1}m）——"
+                    + $" 说明 {StartAnchorId} 与 {TargetAnchorId} 太近或落在同一侧："
+                    + "请把这一对锚点拉开到「障碍两侧」并相距 6~8m 以上，再重新标定");
+                yield break;
+            }
+
+            context.Check(
+                "nav.startgap",
+                $"起点距目标 ≥ {minStartGap:F1}m",
+                true,
+                $"起点距目标 {startDistanceToTarget:F1}m");
+
+            // —— ③b 打上"翻越标记"（翻窗专用） ——
+            // **必须在下面下令之前**：护航是先查标记、再决定要不要翻（`CheckForVaultableObstacle` 的第一条）。
+            // 标记的 `Forward` 必须与它接下来的移动方向大致同向（`TryFind` 要求点积 ≥0.5），
+            // 而目标点本身就是从落点沿这个方向算出来的 ⇒ 天然同向。
+            var vaultMark = VaultMark;
+            if (vaultMark != null)
+            {
+                if (!vaultMark.IsCalibrated)
+                {
+                    context.Check("nav.vaultMark", "翻越标记已标定", false,
+                        "标记还是占位坐标（Vector3.zero）—— 进图手动翻一次那扇窗，把日志里 `[McsVaultHint]` 的"
+                        + " 三行填进 `McsBenchmarkAnchors.VaultWindowMark`");
+                    yield break;
+                }
+
+                // 标记的朝向必须与本项"起点 → 目标"的走向一致：`TryFind` 要求点积 ≥0.5，
+                // 不一致时标记会被**静默忽略**。实测手工标的"里 → 外"与当初录标记的朝向正好相反，
+                // 所以这里按需要把它反向（窗户两个方向都能翻，等价）。
+                var orientedMark = vaultMark.OrientedFrom(botPlayer.Position, snappedTarget);
+                var reversed = !ReferenceEquals(orientedMark, vaultMark);
+                orientedMark.Apply();
+
+                context.Check(
+                    "nav.vaultMark",
+                    "已把翻越标记打给护航（它会优先走这扇窗翻）",
+                    true,
+                    $"标记 StartPos {McsBenchmarkLog.FormatVector(orientedMark.StartPos)}，"
+                    + $"EndPos {McsBenchmarkLog.FormatVector(orientedMark.EndPos)}，"
+                    + $"Forward {McsBenchmarkLog.FormatVector(orientedMark.Forward)}"
+                    + (reversed ? "（**已按走向反向**：原始记录朝向与本项「起点→目标」相反）" : "（与走向一致）")
+                    + $"；当前生效标记数 {PlayerVaultHints.All.Count}；"
+                    + $"护航距标记起点 {Vector3.Distance(botPlayer.Position, orientedMark.StartPos):F1}m"
+                    + "（`TryFind` 的搜索半径是 3m，所以要把它放在起翻位上）");
+            }
+
+            // —— ④ 走生产指令层让它过去（与玩家点菜单"前往地点"同源） ——
+            // 记下令时刻：跨缺口事件必须发生在这之后，否则可能是本项开始前它自己乱逛时跨的
+            var commandTime = Time.time;
+            context.CommandGoToPoint(botPlayer, snappedTarget);
+
+            var mcsBotPlayerData = McsBenchmarkContext.GetMcsBotPlayerData(botPlayer);
+
+            // ① 需要精确走向的项：把移动目标点钉回锚点（绕开 `Tools.GetPosNearTarget` 的 ±1~4m 抖动）。
+            //    `CommandMgr.GoToPointCommandAction` 正是把抖过的点写进 `TargetPos` 的（`CommandMgr.cs:626`），
+            //    而 `NavBridge.TryPlanStepDown(botOwner, targetPos, path)` 用的就是这个目标 ⇒ 钉住它，
+            //    探测方向才是"起点 → 锚点"这条精确方向。
+            if (PinsExactMoveTarget && mcsBotPlayerData != null)
+            {
+                mcsBotPlayerData.TargetPos = snappedTarget;
+                McsBenchmarkLog.Info($"[{Id}] 已把移动目标点钉到锚点精确坐标 "
+                                   + $"{McsBenchmarkLog.FormatVector(snappedTarget)}"
+                                   + "（绕开指令层的 ±1~4m 随机偏移 —— 本项的方向决定成败）");
+            }
+
+            // —— ⑤ 轮询轨迹：最低 Y、最大水平位移、是否到位 ——
+            var botOwner = botPlayer.AIData?.BotOwner;
+            var anchorArriveRadius = targetAnchor.InteractRadius + FallbackAnchorSlack;
+
+            var minY = startPosition.y;
+            var maxHorizontal = 0f;
+            var lastProgressPosition = startPosition;
+            var lastProgressSampleTime = Time.time;
+            var lastProgressTime = Time.time;
+            var gapSeenTime = -1f;
+
+            // 缺口"落点"离目标锚点的允许距离 —— 主判据的半径
+            var landingRadius = targetAnchor.InteractRadius + GapLandingSlack;
+
+            var pending = new McsBenchmarkPending();
+            yield return context.WaitUntil(
+                () =>
+                {
+                    var position = botPlayer.Position;
+                    if (position.y < minY)
+                    {
+                        minY = position.y;
+                    }
+
+                    var horizontal = Vector2.Distance(
+                        new Vector2(position.x, position.z), new Vector2(startPosition.x, startPosition.z));
+                    if (horizontal > maxHorizontal)
+                    {
+                        maxHorizontal = horizontal;
+                    }
+
+                    // 每 1s 采一次"还在不在动"（护航镜像静止老板时本身就慢，所以窗口给 1s、阈值只 0.4m）
+                    if (Time.time - lastProgressSampleTime >= 1f)
+                    {
+                        if (Vector3.Distance(position, lastProgressPosition) > MinProgressStep)
+                        {
+                            lastProgressTime = Time.time;
+                        }
+
+                        lastProgressPosition = position;
+                        lastProgressSampleTime = Time.time;
+                    }
+
+                    // ① 到位：以**它自己的（被随机偏移过的）目标点**为主判据（Mcs 自认"到了"就是它）；
+                    //    只有目标点被清空时才退回锚点兜底（半径很紧，见 FallbackAnchorSlack 的说明）
+                    var ownTarget = mcsBotPlayerData?.TargetPos;
+                    var reachedOwnTarget = ownTarget.HasValue
+                                           && Vector3.Distance(position, ownTarget.Value) <= OwnTargetArriveRadius;
+                    var reachedAnchorFallback = !ownTarget.HasValue
+                                                && Vector3.Distance(position, snappedTarget) <= anchorArriveRadius;
+                    if (reachedOwnTarget || reachedAnchorFallback)
+                    {
+                        return true;
+                    }
+
+                    // ② 已经记录到期望缺口后，就不必再无谓地等满总超时（实测两个 Nav 项都白等了 70s）
+                    if (gapSeenTime < 0f
+                        && (McsBenchmarkObservation.HasNavGapLandingNear(
+                                botOwner, ExpectedGapType, snappedTarget, landingRadius, commandTime,
+                                out _, out _)
+                            || McsBenchmarkObservation.HasNavGapNear(
+                                botOwner, ExpectedGapType, startPosition, snappedTarget, GapAnchorRadius, commandTime,
+                                out _, out _, 0f)))
+                    {
+                        gapSeenTime = Time.time;
+                    }
+
+                    if (gapSeenTime > 0f)
+                    {
+                        if (Time.time - gapSeenTime >= PostGapGraceSeconds)
+                        {
+                            return true;
+                        }
+
+                        if (Time.time - lastProgressTime >= StuckSeconds)
+                        {
+                            return true;
+                        }
+                    }
+
+                    return false;
+                },
+                MoveTimeoutSeconds,
+                pending,
+                0.25f);
+
+            // —— 主判据：它有没有做出「跨缺口」这个动作 ——
+            // ① 缺口**落点**贴近我们标的目标锚点 ⇒ 就是这一次（最直接，且与台阶高度无关）；
+            // ② 落点不靠近目标点时退一步：事件本身落在"起点→目标"这条线段附近
+            //   （典型是翻窗 —— 目标点特意标在窗后 8~12m，而缺口落点就在窗外 1~2m）。
+            var gapRecorded = McsBenchmarkObservation.HasNavGapLandingNear(
+                botOwner, ExpectedGapType, snappedTarget, landingRadius, commandTime,
+                out var gapRecord, out var gapLandingDistance);
+            var gapMatchedBy = gapRecorded
+                ? $"缺口的落点距目标 {gapLandingDistance:F1}m（上限 {landingRadius:F1}m）"
+                : null;
+            var gapSegmentDistance = -1f;
+
+            if (!gapRecorded
+                && McsBenchmarkObservation.HasNavGapNear(
+                    botOwner, ExpectedGapType, startPosition, snappedTarget, GapAnchorRadius, commandTime,
+                    out gapRecord, out gapSegmentDistance, 0f))
+            {
+                gapRecorded = true;
+                gapMatchedBy = $"事件落在起点→目标线段 {gapSegmentDistance:F1}m 内";
+            }
+
+            var finalDistance = Vector3.Distance(botPlayer.Position, snappedTarget);
+            var ownTargetFinal = mcsBotPlayerData?.TargetPos;
+            var finalOwnTargetDistance = ownTargetFinal.HasValue
+                ? Vector3.Distance(botPlayer.Position, ownTargetFinal.Value)
+                : -1f;
+
+            // ⚠️ 这一项只是"确认它没有原地不动"的**兜底**，不能拿去和 `nav.gap` 打架：
+            //   · 本项总路程可能只有 4~5m（翻窗"起点→目标"实测 4.9m），翻越又发生在下令后 0.0s，
+            //     之后它走 2.4m 就到位 —— **退出条件（距自己的目标点 ≤2.5m）恰好在翻越落地那一刻成立**，
+            //     于是 `maxHorizontal` 只采到 2.9m。用固定 3m 或 ×0.6 卡，都会把
+            //     "已经翻过去了、也走到了"误判成"没动"（实测 2.9m vs 2.94m，差 4cm 判红）。
+            //   · 而"记录到了跨缺口事件"本身就是**它移动过**的铁证（`NavGapExecutor.Begin` 只在真的
+            //     决定跨缺口时触发，且要求落点在目标一侧）。所以它成立时这一项直接算通过。
+            var requiredHorizontalMove = Mathf.Min(MinHorizontalMove, Mathf.Max(1.5f, startDistanceToTarget * 0.5f));
+            var moved = maxHorizontal >= requiredHorizontalMove || gapRecorded;
+            context.Check(
+                "nav.moved",
+                "护航真的移动了（不走就无从谈跨缺口）",
+                moved,
+                $"过程中最大水平位移 {maxHorizontal:F1}m（要求 ≥ {requiredHorizontalMove:F1}m"
+                + $"，= min({MinHorizontalMove:F1}m, max(1.5m, 起点距目标 {startDistanceToTarget:F1}m × 0.5))）"
+                + (gapRecorded ? "；但已记录到跨缺口事件 ⇒ 直接判通过" : string.Empty));
+
+            context.Check(
+                $"nav.gap.{ExpectedGapType}",
+                $"它真的做出了「{GapLabel}」（跨缺口）这个动作，而不是绕路过去",
+                gapRecorded,
+                gapRecorded
+                    ? $"跨缺口事件：{gapRecord.Type}，开始规划于 {McsBenchmarkLog.FormatVector(gapRecord.Position)}，"
+                      + $"落点 {McsBenchmarkLog.FormatVector(gapRecord.FarPoint)}，"
+                      + $"判定依据：{gapMatchedBy}，下令后 {gapRecord.Time - commandTime:F1}s"
+                    : $"没有在下令之后记录到 {ExpectedGapType}。"
+                      + $"本项期间该单位的全部跨缺口记录：{McsBenchmarkObservation.DescribeNavGaps(botOwner, commandTime)}"
+                      + $"（场景参数：落差 {anchorDrop:F2}m / 水平偏移 {anchorHorizontal:F1}m）"
+                      + $"；过程参考：起点 Y={startPosition.y:F2}，最低 Y={minY:F2}，"
+                      + $"落差 {startPosition.y - minY:F2}m，最大水平位移 {maxHorizontal:F1}m。"
+                      + $"若全程一条 {ExpectedGapType} 都没有，说明这段路在 NavMesh 上是**连通的**（坡道 / 楼梯 / 缓坡），"
+                      + "压根没有「边缘」可走 —— 换一处有明确边缘的位置即可；**边缘不必高**，短台阶同样有效"
+                      + "\n      跨缺口规划诊断（每一道闸门的实测结果）："
+                      + McsBenchmarkVaultProbe.Describe(botOwner, commandTime));
+
+            // 下降量只作**过程参考**，不参与判定 —— 本项要的是「有没有走出边缘」这个动作，
+            // 不是「台阶够不够高」；短台阶的下降量本来就可以很小。
+            McsBenchmarkLog.Info($"[{Id}] 过程参考：起点 Y={startPosition.y:F2} → 最低 Y={minY:F2}"
+                               + $"（落差 {startPosition.y - minY:F2}m，锚点落差 {anchorDrop:F2}m），"
+                               + $"最大水平位移 {maxHorizontal:F1}m，起点距目标 {startDistanceToTarget:F1}m");
+
+            // 判据与上面的轮询一致：`TargetPos` 为主，它为空时才退回紧的锚点兜底半径
+            var arrived = finalOwnTargetDistance >= 0f
+                ? finalOwnTargetDistance <= OwnTargetArriveRadius
+                : finalDistance <= anchorArriveRadius;
+
+            context.Check(
+                "nav.arrived",
+                "最终到达目标（按它自己的目标点判定 —— 指令目标点带 ±1~4m 随机偏移）",
+                arrived,
+                (finalOwnTargetDistance >= 0f
+                    ? $"距它自己的目标点 {finalOwnTargetDistance:F1}m（上限 {OwnTargetArriveRadius:F1}m）"
+                    : $"它自己的目标点已清空（TargetPos=<null>）⇒ 退回锚点兜底：距锚点 {finalDistance:F1}m"
+                      + $"（上限 {anchorArriveRadius:F1}m）")
+                + $"，距锚点 {finalDistance:F1}m，起点距目标 {startDistanceToTarget:F1}m，"
+                + $"用时 {pending.ElapsedSeconds:F1}s" + (pending.TimedOut ? "，超时" : string.Empty));
+
+            // —— 本项账本（L2 / Wave 2）：通用层 + 兜底的候选，**只记录、不判红** ——
+            // 本项是通过「前往地点」指令驱动的，所以真正该点亮的是 `Mcs:GoToPointCommand3`；
+            // 若它没亮而 `Mcs:TooFar3` / `Mcs:Partoling3` 亮了，说明指令没被接住 —— 这条账本正好能看出来。
+            McsBenchmarkBranchAssert.ReportObserved(
+                context,
+                "branch.nav.observed",
+                "通用层 + 兜底的出口点亮情况（只记录、不判红）",
+                McsBenchmarkBranchAssert.Merge(
+                    McsBenchmarkBranchManifest.CommonReasons,
+                    McsBenchmarkBranchManifest.GuardAndFallbackReasons));
+        }
+
+        /// <summary>
+        /// 护航"翻越能力"自检。任何一条不过都说明**物理上翻不了**，此时应当报能力问题、
+        /// 而不是把它记成"AI 不翻"（`InitVaultComponentPatch.cs:20-28`）。
+        /// </summary>
+        private static bool DescribeVaultCapability(BotOwner botOwner, out string evidence)
+        {
+            var player = botOwner?.GetPlayer;
+            if (player == null)
+            {
+                evidence = "取不到 BotOwner / Player";
+                return false;
+            }
+
+            var reasons = new List<string>();
+            if (player.UsedSimplifiedSkeleton)
+            {
+                reasons.Add("UsedSimplifiedSkeleton=true（`InitVaultComponentPatch` 会直接跳过 ⇒ 精简版翻越组件）");
+            }
+
+            if (player.VaultingComponent == null)
+            {
+                reasons.Add("VaultingComponent=<null>");
+            }
+
+            if (player.VaultingGameplayRestrictions == null)
+            {
+                reasons.Add("VaultingGameplayRestrictions=<null>");
+            }
+            else if (!player.VaultingGameplayRestrictions.CanVaulting())
+            {
+                reasons.Add("VaultingGameplayRestrictions.CanVaulting()=false");
+            }
+
+            evidence = reasons.Count == 0
+                ? "VaultingComponent 已初始化、非精简骨架、CanVaulting()=true"
+                : string.Join("；", reasons);
+            return reasons.Count == 0;
+        }
+    }
+
+    /// <summary>P0：高台阶走下沿（用户例 1）。</summary>
+    internal sealed class McsBenchmarkLedgeWalkOffTest : McsBenchmarkNavGapTestBase
+    {
+        public override string Id => "Nav.LedgeWalkOff";
+
+        public override string Title => "高台阶走下沿";
+
+        public override string Description =>
+            "放到高台阶上沿、目标点在台下，断言它真的走边缘下去（StepDown）而不是绕楼梯";
+
+        protected override string StartAnchorId => "Reserved.HighLedgeTop";
+
+        protected override string TargetAnchorId => "Reserved.HighLedgeBottom";
+
+        protected override ENavGapType ExpectedGapType => ENavGapType.StepDown;
+
+        protected override string GapLabel => "走下沿";
+    }
+
+    /// <summary>P0：翻窗（用户例 2）。</summary>
+    internal sealed class McsBenchmarkVaultWindowTest : McsBenchmarkNavGapTestBase
+    {
+        public override string Id => "Nav.VaultWindow";
+
+        public override string Title => "翻窗";
+
+        public override string Description =>
+            "放到窗户内侧、目标点在窗外，断言它真的翻过去（Vault）而不是绕路；"
+            + "开测前把「老板亲手翻这扇窗」记录下的翻越标记打给护航，让它主动选这扇窗翻";
+
+        protected override string StartAnchorId => "Reserved.VaultWindowInside";
+
+        protected override string TargetAnchorId => "Reserved.VaultWindowOutside";
+
+        protected override ENavGapType ExpectedGapType => ENavGapType.Vault;
+
+        protected override string GapLabel => "翻越";
+
+        /// <summary>翻窗必须先确认这台护航"物理上会翻"，否则后面全是白测。</summary>
+        protected override bool RequiresVaultCapability => true;
+
+        /// <summary>
+        /// 翻窗**不再靠手工标定窗户内外两点**（那两次标出来的位置在 `TryDetectVault` 里都不构成"可翻的窗"），
+        /// 改用 Mcs 自带的机制：老板/玩家亲手翻过这扇窗后，Mcs 把 `{起翻位, 落点, 朝向}` 记进
+        /// `PlayerVaultHints`；这里把它打给护航，护航就会主动选这扇窗翻。
+        /// 起翻位与目标锚点也都由这枚标记推导（见 `McsBenchmarkAnchors`）。
+        /// </summary>
+        protected override McsBenchmarkVaultMark VaultMark => McsBenchmarkAnchors.VaultWindowMark;
+
+        /// <summary>
+        /// 翻窗必须钉住移动目标点：`NavGapDetector` 用"起点→目标"的**方向**做射线探测，
+        /// 目标被随机偏移时方向会偏 ~40°，射线就打在窗框/旁边的墙上（实测就是这么误判成"翻不过去"的）。
+        /// </summary>
+        protected override bool PinsExactMoveTarget => true;
+    }
+}

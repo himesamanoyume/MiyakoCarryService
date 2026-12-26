@@ -279,7 +279,16 @@ namespace MiyakoCarryService.Client.Mgrs
             if (MiyakoCarryServicePlugin.FikaInstalled && Tools.IsHost)
             {
                 var myPlayer = Singleton<GameWorld>.Instance.MainPlayer;
-                if (myPlayer != null && McsMgr.IsMyMcsBotPlayer(myPlayer.ProfileId, mcsBotPlayer.ProfileId))
+
+                // "这个护航是不是本机的"：外部子系统可以接管（见 McsSubsystemBootstrap.ResolveLocalMcsBotPlayerOwnership）。
+                // 基准测试里老板是假 AI 老板，护航的 squad 挂在它名下，按"真玩家 == 老板"判定会认不出来，
+                // 于是字幕被当成"对端玩家的护航"走 Fika 通知发出去 —— 单机没人接，字幕整条丢失。
+                var isMyMcsBotPlayer = myPlayer != null
+                    && (Extensibility.McsSubsystemBootstrap.ResolveLocalMcsBotPlayerOwnership
+                            ?.Invoke(myPlayer.ProfileId, mcsBotPlayer.ProfileId)
+                        ?? McsMgr.IsMyMcsBotPlayer(myPlayer.ProfileId, mcsBotPlayer.ProfileId));
+
+                if (isMyMcsBotPlayer)
                 {
                     if (!ShouldSilencePhrases(mcsLeadPlayer))
                     {
@@ -332,7 +341,10 @@ namespace MiyakoCarryService.Client.Mgrs
             {
                 return mcsBotPlayerConfig.EnableSubtitles;
             }
-            return true;
+
+            // 没有该老板的配置时回落到插件全局开关：原来这里硬编码 true，
+            // 会让"没配过老板配置"的场合无视全局的「是否显示字幕」。
+            return MiyakoCarryServicePlugin.EnableSubtitles.Value;
         }
 
         public bool ShouldSilenceBot(Player mcsBotPlayer)
@@ -442,7 +454,15 @@ namespace MiyakoCarryService.Client.Mgrs
 
         public void ShowMsg(Player mcsLeadPlayer, Player mcsBotPlayer, McsMsg msg)
         {
-            if (!MiyakoCarryServicePlugin.EnableSubtitles.Value)
+            // 按**老板的配置**判断，而不是只读插件全局值：
+            // `McsBotPlayerConfig.EnableSubtitles` 本来就是为"按老板控制字幕"而存在的，原先这里读了全局值，
+            // 于是基准测试想单独把字幕打开也做不到。没有配置时 ShouldShowSubtitles 会回落到全局值，
+            // 所以产线行为不变。
+            var shouldShowSubtitles = mcsLeadPlayer != null
+                ? ShouldShowSubtitles(mcsLeadPlayer.ProfileId)
+                : MiyakoCarryServicePlugin.EnableSubtitles.Value;
+
+            if (!shouldShowSubtitles)
             {
                 return;
             }

@@ -348,12 +348,18 @@ namespace MiyakoCarryService.Client
 
         public void OnGameWorldStarted(GameWorldStartedEvent @event)
         {
+#if DEBUG
+            Test.Harness.McsBenchmarkObservation.BeginRaid(Time.time);
+#endif
             Reset();
             ClearInteropCaches();
         }
 
         public void OnGameWorldEnded(GameWorldEndedEvent @event)
         {
+#if DEBUG
+            Test.Harness.McsBenchmarkObservation.EndRaid();
+#endif
             Reset();
             ClearInteropCaches();
             if (_updateDebouncer != null)
@@ -377,6 +383,9 @@ namespace MiyakoCarryService.Client
 
         public void Destroy()
         {
+#if DEBUG
+            Test.Harness.McsBenchmarkObservation.Reset();
+#endif
             EventMgr.UnsubscribeAll(this);
             Reset();
             if (_updateDebouncer != null)
@@ -515,6 +524,11 @@ namespace MiyakoCarryService.Client
 
         public async Task SpawnMcsBotPlayer()
         {
+            if (Extensibility.McsSubsystemBootstrap.SuppressProductionBotPlayerSpawn?.Invoke() == true)
+            {
+                return;
+            }
+
             var gameWorld = Singleton<GameWorld>.Instance;
             var currentGameWorldInstanceId = gameWorld.GetInstanceID();
             if (_lastSpawnGameWorldInstanceId != currentGameWorldInstanceId)
