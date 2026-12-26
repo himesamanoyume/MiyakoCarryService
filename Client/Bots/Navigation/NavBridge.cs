@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using Comfort.Common;
 using EFT;
+using EFT.Interactive;
+using MiyakoCarryService.Client.Datas;
 using MiyakoCarryService.Client.Enums;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Models;
@@ -117,6 +119,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             };
             return map switch
             {
+                "Labyrinth" when (start - new Vector3(-9.8f, 3.78f, -34.7f)).sqrMagnitude < 6.25f && end.x > -6f && end.y < 1.5f =>
+                    [new(-7.15f, 1.28f, -35.42f), new(-6f, 1.1f, -35.45f), new(-1.5f, 0.7f, -33.96f), new(-0.25f, 0.5f, -34.23f)],
+                "Labyrinth" when start.z > 59f && start.x is > -40f and < -31f && Near(new(-38.5f, 0.4f, 48f), 6f) =>
+                    [new(-37.52f, 0.5f, 59.6f), new(-36.9f, -0.75f, 55.6f), new(-36.8f, -0.75f, 53.48f), new(-36.9f, 0f, 49.8f), new(-38.2f, 0.2f, 49.5f)],
+                "Labyrinth" when start.y is > 0.9f and < 1.6f && Near(new(-49.34f, 0.53f, -12.65f)) =>
+                    [new(-48.15f, 1.19f, -17.65f), new(-49f, 0.83f, -17.3f), new(-49.12f, 0.6f, -16.04f)],
+                "Labyrinth" when start.z > 28f && Near(new(44.6f, -0.88f, 13.3f)) =>
+                    [new(37.73f, -0.11f, 36.24f), new(35.6f, -0.1f, 32.8f), new(39.25f, -0.53f, 20.98f)],
                 "Sandbox" or "Sandbox_high" when start.x is >= 106f and <= 125f && start.y is >= 32.4f and <= 33.3f
                     && start.z is >= 257f and <= 282f && Near(new(218.225f, 17.992f, -38.507f)) =>
                     [new(124.79f, 31.4f, 259.35f), new(135.49f, 28.21f, 258.59f), new(126.08f, 23.63f, 265.17f)],
@@ -377,6 +387,18 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private static bool TryThreshold(string map, Vector3 start, Vector3 target, out NavGapInfo gap)
         {
             gap = null;
+            if (map == "Labyrinth" && Mathf.Abs(start.z - 67.5f) < 6f && Mathf.Abs(start.y - 0.08f) < 0.55f)
+            {
+                var a = new Vector3(23.5f, 0.08f, 67.5f);
+                var b = new Vector3(27.32f, 0.08f, 67.5f);
+                if (start.x > 26f && target.x < 24.5f) (a, b) = (b, a);
+                if ((start - a).sqrMagnitude > 49f || (target - b).sqrMagnitude > 36f || Vector3.Dot(target - a, b - a) < 10f
+                    || !NavGapDetector.Corridor(a, b, 0.7f) || !NavGapDetector.CanStand(b)
+                    || !Arrived(start, a, 0.32f) && !TryLeg(start, a, out _)
+                    || !Arrived(b, target, 0.45f) && !TryLeg(b, target, out _)) return false;
+                gap = new NavGapInfo { NearPoint = a, FarPoint = b, Way = [start, b], Type = ENavGapType.Crawl };
+                return true;
+            }
             if (map != "RezervBase") return false;
             var inside = new Vector3(-63.30f, -6.864f, 75.90f);
             var outside = new Vector3(-62.413f, -7.048f, 74.322f);
@@ -384,6 +406,39 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (InRoom(start) == InRoom(target) || (start - inside).sqrMagnitude > 144f) return false;
             return InRoom(start) ? NavGapDetector.TryPassage(start, inside, outside, target, out gap)
                 : NavGapDetector.TryPassage(start, outside, inside, target, out gap);
+        }
+
+        private static bool TryTransit(string map, Vector3 start, Vector3 target, out NavGapInfo gap)
+        {
+            gap = null;
+            var descent = map == "Shoreline" && start.y > -8.95f && (target - new Vector3(-195.13f, -9.83f, -82.93f)).sqrMagnitude < 36f;
+            var sewer = map == "factory4_day" && (target - new Vector3(-27.01f, -3.085f, -42.75f)).sqrMagnitude < 25f;
+            if (!descent && !sewer) return false;
+            var door = MgrAccessor.Get<DoorDataMgr>()?.FindDoor(descent ? "door_Shoreline_Sanatorium_indoor_00289" : "door_Factory_Rework_Basement_00000")?.Door;
+            if (door == null || !door.isActiveAndEnabled || door is KeycardDoor || door.DoorState != EDoorState.Open
+                || descent && door.KeyId != "679b9716597ba2ed120c3d3f") return false;
+            foreach (var data in GameLoop.Instance.GetDatas<TransitData, TransitDataMgr>())
+            {
+                var transit = data.TransitPoint;
+                if (transit == null || !transit.IsActive || transit.parameters.name != (descent ? "SHO_TRANSIT_43" : "FAC_TRANSIT_14")
+                    || transit.parameters.id != (descent ? 43 : 14) || transit.parameters.location != (descent ? "Labyrinth" : "laboratory")
+                    || transit.GetComponent<BoxCollider>() is not { enabled: true } box) continue;
+                var expected = descent ? new Vector3(-195.13f, -9.83f, -82.93f) : new Vector3(-27.01f, -3.085f, -42.75f);
+                if ((box.bounds.center - expected).sqrMagnitude > 0.25f) return false;
+                Vector3[] steps = descent ? [new(-194.75f, -6.99f, -78.71f), new(-194.9f, -7.01f, -77.58f), new(-194.5f, -7.03f, -76.33f),
+                    new(-195.37f, -7.69f, -76.85f), new(-195.98f, -9.29f, -76.34f)] : [new(-26.1f, -4.63f, -24.14f), box.bounds.center];
+                var near = descent ? new Vector3(-196.3f, -6.93f, -79.14f) : new Vector3(-21.91f, -3.56f, -24.14f);
+                var resume = descent && (start - steps[3]).sqrMagnitude < 0.6f && start.y < -7.5f;
+                if (resume) near = start;
+                Vector3[] first = [start];
+                if (!NavGapDetector.Supported(near, out _) || !Arrived(start, near, 0.32f) && !TryLeg(start, near, out first)
+                    || TrapAvoidanceMgr.Current != null && !TrapAvoidanceMgr.Current.TryRoute(start, ref first)) return false;
+                if (descent && (!NavGapDetector.Supported(steps[^1], out _) || !TryLeg(steps[^1], target, out _))) return false;
+                gap = new NavGapInfo { Passage = descent ? ENavPassage.Descent : ENavPassage.Sewer, Type = descent ? ENavGapType.StepDown : ENavGapType.Bridge,
+                    NearPoint = near, FarPoint = steps[^1], Steps = steps, Door = door, Trigger = box, Way = [.. first, steps[^1]] };
+                return true;
+            }
+            return false;
         }
 
         private bool TrySpawnExit(BotOwner owner, Vector3 target, out NavGapInfo gap)
@@ -438,7 +493,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
             var disconnected = path.status != NavMeshPathStatus.PathComplete || !Connected(path.corners, start, targetPos);
             NavGapInfo gap = null;
-            if (disconnected && !TrySpawnExit(botOwner, targetPos, out gap))
+            if (disconnected && !TryTransit(botOwner.GetPlayer.Location, start, targetPos, out gap) && !TrySpawnExit(botOwner, targetPos, out gap))
                 TryThreshold(botOwner.GetPlayer.Location, start, targetPos, out gap);
             if (gap == null && !NavGapDetector.TryDetectGap(start, targetPos, path, out gap)
                 || TrapAvoidanceMgr.Blocked(gap.NearPoint, gap.FarPoint))

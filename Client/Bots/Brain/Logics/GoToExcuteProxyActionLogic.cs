@@ -90,6 +90,18 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 var offset = BotOwner.Position - targetPos.Value;
                 var sqrDistance = BotOwner.Position.McsSqrDistance(targetPos.Value);
 
+                if (mcsBotPlayerData.Player.Location == "laboratory" && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction)
+                    && Singleton<GameWorld>.Instance.FindInteractableObjectData(mcsBotPlayerData.ProxyTargetId) is SwitchData { CabinButton: true } cabin
+                    && !cabin.CabinFloor(BotOwner.Position, out _, true))
+                {
+                    if (!cabin.CabinFloor(BotOwner.Position, out _))
+                    {
+                        BotOwner.StopMove();
+                        InteractionCallback(mcsBotPlayerData);
+                        mcsBotPlayerData.MoveResetRequested = true;
+                    }
+                    return;
+                }
                 if (sqrDistance <= 9f && Math.Abs(offset.y) < 3f)
                 {
                     BotOwner.SetTargetMoveSpeed(0f);
@@ -143,7 +155,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     var interactionResult = new InteractionResult(EInteractionType.Open);
                     if (interactableObjectData is DoorData doorData)
                     {
-                        doorData.Door.DoorState = EDoorState.Shut;
+                        if (doorData.Door == null || !doorData.Door.Operatable || doorData.Door.DoorState != EDoorState.Shut)
+                        {
+                            InteractionCallback(mcsBotPlayerData);
+                            return;
+                        }
                         mcsBotPlayerData.Player.StartInteraction(doorData.Door, interactionResult, () => InteractionCallback(mcsBotPlayerData));
                     }
                     else if (interactableObjectData is SwitchData switchData)

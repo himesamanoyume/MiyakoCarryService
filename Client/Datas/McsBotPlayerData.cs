@@ -47,6 +47,10 @@ namespace MiyakoCarryService.Client.Datas
             set => field = value;
         }
 
+        internal ExfiltrationPoint TrainExit;
+        internal bool BoardingTrain;
+        internal float TrainWaitUntil;
+        internal float NextTrainProbe;
         public Vector3? TargetPos = null;
         public bool MoveResetRequested = false;
         public string ProxyTargetId = null;
@@ -351,6 +355,9 @@ namespace MiyakoCarryService.Client.Datas
         public void SetIntent(string[] exclude = null, params string[] intents)
         {
             IntentVersion++;
+            TrainExit = null;
+            BoardingTrain = false;
+            TrainWaitUntil = NextTrainProbe = 0f;
             List<string> preserved = null;
             if (exclude != null)
             {
@@ -424,6 +431,11 @@ namespace MiyakoCarryService.Client.Datas
         {
             foreach (var intent in intents)
             {
+                if (intent == Intents.ShouldEscort)
+                {
+                    TrainExit = null;
+                    BoardingTrain = false;
+                }
                 _intents.Remove(intent);
             }
         }

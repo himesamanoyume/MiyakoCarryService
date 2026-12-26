@@ -719,7 +719,38 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 targetPos = side.GoInPoints().Item1;
             }
 
-            if (NavBridge.Arrived(BotOwner.Position, targetPos.Value, 2f))
+            if (McsBotPlayerData.TrainExit != null)
+            {
+                var train = McsBotPlayerData.TrainExit;
+                var box = train.GetComponent<BoxCollider>();
+                var waiting = !McsBotPlayerData.BoardingTrain && NavBridge.Arrived(BotOwner.Position, targetPos.Value, 2f);
+                if (waiting && McsBotPlayerData.TrainWaitUntil == 0f) McsBotPlayerData.TrainWaitUntil = Time.time + 30f;
+                if (waiting && Time.time >= McsBotPlayerData.TrainWaitUntil || McsBotPlayerData.BoardingTrain
+                    && (!ExfilData.Boarding(train) || !ExfilData.FloorInBox(box, targetPos.Value, out _)))
+                {
+                    BotOwner.StopMove();
+                    McsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
+                    McsBotPlayerData.TargetPos = null;
+                    McsBotPlayerData.MoveResetRequested = true;
+                    BotOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.Negative });
+                    return true;
+                }
+                if (waiting && !CanShootNow())
+                {
+                    BotOwner.StopMove();
+                    BotOwner.Mover._lastTimePosChanged = Time.time;
+                    if (Time.time < McsBotPlayerData.NextTrainProbe) return false;
+                    McsBotPlayerData.NextTrainProbe = Time.time + 1f;
+                    if (!ExfilData.TrainFloor(train, box, BotOwner.Position, out var floor)) return false;
+                    McsBotPlayerData.TargetPos = floor;
+                    McsBotPlayerData.BoardingTrain = true;
+                    _nextUpdatePosTime = 0f;
+                    return true;
+                }
+                if (waiting) return true;
+            }
+            if (NavBridge.Arrived(BotOwner.Position, targetPos.Value, McsBotPlayerData.BoardingTrain ? 0.5f : 2f)
+                && (!McsBotPlayerData.BoardingTrain || ExfilData.FloorInBox(McsBotPlayerData.TrainExit.GetComponent<BoxCollider>(), BotOwner.Position, out _)))
             {
                 McsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
                 BotOwner.TalkMsg(new McsMsg

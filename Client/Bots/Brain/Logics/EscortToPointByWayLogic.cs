@@ -24,6 +24,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
 
+            if (mcsBotPlayerData.TrainWaitUntil > 0f && !mcsBotPlayerData.BoardingTrain && mcsBotPlayerData.TrainExit != null
+                && mcsBotPlayerData.TargetPos is { } platform && Navigation.NavBridge.Arrived(BotOwner.Position, platform, 2f)) return;
             var leadPlayer = mcsBotPlayerData.LeadPlayer;
             var botToLeaderSqrDistance = BotOwner.Position.McsSqrDistance(leadPlayer.Position);
             var botToTargetSqrDistance = BotOwner.Position.McsSqrDistance(mcsBotPlayerData.TargetPos.Value);
