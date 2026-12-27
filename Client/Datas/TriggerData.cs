@@ -200,6 +200,7 @@ namespace MiyakoCarryService.Client.Datas
             {
                 var point = exit.ExfiltrationPoint;
                 if (point == null || !point.isActiveAndEnabled || exit.IsDisabled()) return false;
+                if (ExfilData.CooperationExit(lead.Location, point.Settings.Name)) return exit.CooperationEntered(lead);
                 foreach (var unmet in point.UnmetRequirements(lead)) return false;
             }
             return this is not TransitData transit || transit.TransitPoint != null && transit.TransitPoint.IsActive;

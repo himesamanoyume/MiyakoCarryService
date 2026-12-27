@@ -84,6 +84,13 @@ namespace MiyakoCarryService.Client.Datas
         internal static bool WoodsGate(string map, string id, Vector3 handle) => map == "Woods" && id == "door_woods_combined_00025"
             && (handle - GateOrigin - Vector3.up).sqrMagnitude < 1f;
 
+        internal static bool GateOverrun(Vector3 at, Vector3 stance)
+        {
+            var delta = at - stance;
+            return delta.x < 0f && delta.z >= 0f && at.z >= 66.45f && Mathf.Abs(delta.y) <= 0.25f
+                && delta.x * delta.x + delta.z * delta.z <= 0.16f;
+        }
+
         internal static Vector3 GateOffset(int index) => index switch
         {
             0 => new(-0.85f, 0f, 0.35f),

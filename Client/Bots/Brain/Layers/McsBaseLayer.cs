@@ -848,6 +848,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         && BotOwner.GetPlayer.MovementContext.IsGrounded && (transit.OnBusFloor(BotOwner, busBox, BotOwner.Position)
                             || TransitData.OnShoulder(BotOwner, busBox, targetPos.Value))
                     : McsBotPlayerData.EscortZone == null || McsBotPlayerData.EscortZone.Inside(BotOwner.Position))
+                && (!ExfilData.CooperationExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
+                    || McsBotPlayerData.EscortZone is ExfilData coop && coop.CooperationEntered(McsBotPlayerData.LeadPlayer))
                 && (!McsBotPlayerData.BoardingTrain || ExfilData.FloorInBox(McsBotPlayerData.TrainExit.GetComponent<BoxCollider>(), BotOwner.Position, out _)))
             {
                 McsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);

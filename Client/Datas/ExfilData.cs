@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using EFT;
 using EFT.Interactive;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Utils;
@@ -34,6 +35,22 @@ namespace MiyakoCarryService.Client.Datas
             _ => false
         };
 
+        internal static bool CooperationExit(string map, string name) => (map, name) is
+            ("bigmap", "Custom_scav_pmc") or ("Interchange", "Interchange Cooperation") or ("Lighthouse", "tunnel_shared")
+            or ("RezervBase", "EXFIL_ScavCooperation") or ("Sandbox" or "Sandbox_high", "Scav_coop_exit")
+            or ("Shoreline", "Smugglers_Trail_coop") or ("TarkovStreets", "Exit_E10_coop") or ("Woods", "Factory Gate");
+
+        internal bool CooperationEntered(Player lead)
+        {
+            var point = ExfiltrationPoint;
+            return lead != null && lead.Side is EPlayerSide.Usec or EPlayerSide.Bear && lead.BtrState != EPlayerBtrState.Inside
+                && point != null && point is SharedExfiltrationPoint && point.isActiveAndEnabled && lead.ExfiltrationPoint == point
+                && CooperationExit(lead.Location, point.Settings.Name) && point.InfiltrationMatch(lead) && point.Entered.Contains(lead)
+                && point.Status is EExfiltrationStatus.UncompleteRequirements or EExfiltrationStatus.RegularMode or EExfiltrationStatus.Countdown
+                && point.Requirements is [ScavCooperationRequirement] && point.GetComponent<BoxCollider>() is { enabled: true } box
+                && Singleton<GameWorld>.Instance?.ExfiltrationController?.BannedPlayers.Contains(lead.Id) == false && LiveContact(lead, box);
+        }
+
         internal static string MissingExit(int registered, bool matches, float chance) => registered switch
         {
             0 => "notRegistered",
@@ -49,6 +66,12 @@ namespace MiyakoCarryService.Client.Datas
             return (map, name) switch
             {
                 ("Lighthouse", "Coastal_South_Road") when At(new(-295.8f, 11.86f, 420.6f)) => new(-282.1f, 6.02f, 422.2f),
+                ("Woods", "UN Roadblock") when At(new(-536.124f, 1.681f, 286.770f)) => new(-536.124f, -1.276f, 286.770f),
+                ("Woods", "un-sec") when At(new(-557.324f, 9.321f, -67.050f)) => new(-557.324f, 9.414f, -67.050f),
+                ("Woods", "ZB-014") when At(new(447.24f, -13.463f, 57.46f)) => new(446.61f, -14.17f, 62.25f),
+                ("TarkovStreets", "E7") when At(new(213.12f, 0.09f, -104.96f)) => new(213.12f, -1.477f, -104.96f),
+                ("TarkovStreets", "E2") when At(new(-267.04f, -1.535f, 219.48f)) => new(-267.04f, -2.543f, 219.48f),
+                ("RezervBase", SwitchData.D2Exit) when At(new(-121.479f, -17.001f, 172.249f)) => new(-121.21f, -18.25f, 170.30f),
                 ("Woods", "Outskirts") when At(new(349.036f, -9.149f, 358.58f)) => new(334.73f, -10.24f, 337.78f),
                 ("factory4_day", "Gate_o") when At(new(23.764f, 1.362f, 68.938f)) => new(21.26f, 1.135f, 64.985f),
                 ("factory4_day", "Cellars") when At(new(73.894f, -3.288f, -29.082f)) => new(73.904f, -4.415f, -28.832f),

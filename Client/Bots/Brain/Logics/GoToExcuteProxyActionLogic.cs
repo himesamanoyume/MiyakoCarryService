@@ -270,7 +270,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             }
             var at = BotOwner.Position;
             state.ClearingGate = DoorData.WoodsGate(state.Player.Location, door.Id, door.GetViewDirection(at));
-            if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, state.ClearingGate ? 0.25f : 0.4f))
+            var overrun = state.ClearingGate && DoorData.GateOverrun(at, state.TargetPos.Value);
+            if (!overrun && !Navigation.NavBridge.Arrived(at, state.TargetPos.Value, state.ClearingGate ? 0.25f : 0.4f))
             {
                 BotOwner.GoToSomePointData.UpdateToGo(false, 0.9f);
                 BotOwner.Steering.LookToMovingDirection();
@@ -278,7 +279,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
             BotOwner.StopMove();
-            if (state.ClearingGate && (!state.Player.MovementContext.IsGrounded || at.z < 66.45f || state.Player.ExfiltrationPoint != null
+            if (state.ClearingGate && (!state.Player.MovementContext.IsGrounded || state.Player.CurrentManagedState is not IdlePlayerState))
+            {
+                if (BotOwner.Mover._lastTimePosChanged + 5f < now) FinishDoor(state, false);
+                return;
+            }
+            if (state.ClearingGate && (at.z < 66.45f || state.Player.ExfiltrationPoint != null
+                || overrun && !NavGapDetector.Corridor(state.TargetPos.Value, at, 1.75f, BotOwner)
                 || !NavGapDetector.CanStand(at) || TrapAvoidanceMgr.Blocked(at, at, BotOwner)))
             {
                 FinishDoor(state, false);

@@ -259,7 +259,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var goal = approaching ? corners[^1] : target;
             var name = site?.EscortZone is TransitData transit ? transit.TransitPoint?.parameters.name : site?.EscortExit ?? site?.ProxyTargetId;
             var rail = ReserveTransit(map, name, goal);
-            var limit = NavGapDetector.PathLength(corners) + 180f;
+            var tank = map == "bigmap" && name == "Beyond Fuel Tank" && site?.LeadPlayer?.Side == EPlayerSide.Savage
+                && Arrived(obstacle.Center, new(352.77f, 2.85f, 97.26f), 0.5f) && site.EscortZone is ExfilData fuel && !fuel.IsDisabled()
+                && fuel.ExfiltrationPoint.GetComponent<BoxCollider>() is { enabled: true } tankBox
+                && Arrived(tankBox.bounds.center, new(539.394f, 11.82f, 200.339f), 0.5f) && fuel.Inside(goal);
+            var limit = NavGapDetector.PathLength(corners) + (tank ? 30f : 180f);
             var tries = 0;
             string first = null;
             var central = false;
@@ -309,6 +313,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return false;
             }
 
+            if (tank) return Try([new(354.10f, 2.45f, 95f), new(359.30f, 1.50f, 94.90f)], out corners)
+                || Try([new(338.50f, 3.80f, 90f), new(354.60f, 2.35f, 95f), new(359.30f, 1.50f, 94.90f), new(423.60f, 4.50f, 93.60f)], out corners);
             if (turn) return Try(D2Road(true, false), out corners) || Try(D2Road(true, true), out corners);
             if (gate) return Try([new(-56.78f, -6.62f, -1.64f), new(-51.48f, -6.68f, 6.10f), new(-36.22f, -6.66f, 7.13f),
                 new(-24.15f, -6.82f, 1.67f), new(-26.11f, -6.88f, -6.13f), new(-35.24f, -6.86f, -16.24f),
@@ -391,6 +397,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 : [.. approach, new(88.8f, -6.93f, -85.94f), new(186.15f, -6.9f, -117.65f), new(232.38f, -7f, -139.74f)];
         }
 
+        internal static int RoadblockStart(float x) => x > 220f ? 0 : x > 100f ? 1 : x > -60f ? 2 : x > -200f ? 3 : -1;
+
         internal static int SouthRoadStart(Vector3 start) => start.z < 0f ? 0 : start.z < 180f ? 1
             : start.z < 370f ? 2 : start.x > -80f ? 3 : -1;
 
@@ -439,7 +447,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 "Sandbox" when Near(new(124.91f, 24.391f, 163.513f)) => [new(111.24f, 23.3f, 193.04f), new(106.45f, 22.85f, 184.1f),
                     new(97.75f, 22.79f, 181.48f), new(93.51f, 22.84f, 166.91f), new(99.5f, 24.41f, 152.75f)],
                 "bigmap" when start.x < 0f && Near(new(309.5f, -2.18f, -174.32f)) =>
-                    [new(-89.9f, -9.85f, -135.02f), new(133.61f, 1.24f, -146.77f), new(306.66f, 1.39f, -177.4f)],
+                    [new(-89.9f, -9.85f, -135.02f), new(133.61f, 1.24f, -146.77f), new(283.78f, 4.20f, -138.92f),
+                        new(313.79f, 2.16f, -135.02f), new(346.43f, -0.09f, -128.46f), new(348.04f, 1.10f, -154.29f),
+                        new(334.32f, 1.16f, -173.99f), new(314.32f, 1.15f, -158.25f), new(306.66f, 1.39f, -177.4f)],
+                "Woods" when Near(new(-536.124f, -1.276f, 286.770f)) && RoadblockStart(start.x) is var skip && skip >= 0 =>
+                    new Vector3[] { new(158.86f, -3.08f, 92.63f), new(0.67f, -16.38f, 98.99f), new(-111.87f, -8.66f, 187.94f),
+                        new(-178.79f, -1.79f, 261.16f), new(-408.76f, -1.50f, 306.26f), new(-479.4f, -0.33f, 257.47f) }[skip..],
                 "bigmap" when start.z > -100f && Near(new(139.59f, 3.8f, -324.71f)) => [new(14.54f, 1.17f, -98.13f), new(45.49f, 1.18f, -172.9f)],
                 "bigmap" when Near(new(20.944f, -0.578f, 139.606f), 7f) => CustomsRoad(start, alternate),
                 "TarkovStreets" when start.x > 50f && Near(new(-267.04f, -1.535f, 219.48f)) =>
@@ -531,6 +544,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 }
             }
             var road = Road(owner.GetPlayer.Location, start, target, false);
+            if (road != null && (owner.GetPlayer.Location == "Woods" && target.x < -500f && state?.EscortExit != "UN Roadblock"
+                || owner.GetPlayer.Location == "bigmap" && target.x > 300f && state?.EscortExit != "Old Gas Station")) road = null;
             if (road != null && TryVia(start, target, road, out corners)) return true;
             if (road != null && owner.GetPlayer.Location == "bigmap" && (target - new Vector3(20.944f, -0.578f, 139.606f)).sqrMagnitude <= 49f
                 && CustomsRoad(start, true) is { } alternative && TryVia(start, target, alternative, out corners)) return true;
