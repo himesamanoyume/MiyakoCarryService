@@ -230,7 +230,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 }
                 else complete = TryReconnect(owner, start, target, corners, out corners);
                 _usedRoad = complete;
-                if (complete) _nextReconnectTime = 0f;
+                if (complete && site?.EscortZone != null && site.TargetPos == target) _nextReconnectTime = 0f;
             }
             if (!complete && travel && OfficeTarget(owner.GetPlayer.Location, start, target) && !NearWindow(start)
                 && NavGapDetector.TryExit(owner, ENavPassage.OfficeEntry, start, target, out var window))
@@ -271,10 +271,13 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var traps = TrapAvoidanceMgr.Current;
             var escort = travel && !approaching && site?.EscortZone is ExfilData or TransitData && site.TargetPos == target
                 && site.ClearanceStop == null && site.EscortStop == null && site.EscortZone.Inside(target);
+            if (escort && site.EscortZone.IsDisabled()) return RejectLeg("siteDisabled", 0, 1, start, target, corners[^1]);
             if (corners.Length > 1 && (escort || powerApproach || path.status != NavMeshPathStatus.PathComplete || _recoveryQueries > 0)
                 && traps != null && !traps.ClearDetour(owner, corners, null, out var issue, out var blocker, out var segment))
             {
-                if (!escort || blocker == null || !TryExitBypass(owner, site.EscortZone, start, target, corners, blocker, segment, out var bypass))
+                if (!escort || blocker == null) return RejectLeg(issue, 0, 1, start, target, corners[^1]);
+                if (!TryRejoin(owner, start, target, site, out var bypass)
+                    && !TryExitBypass(owner, site.EscortZone, start, target, corners, blocker, segment, out bypass))
                     return RejectLeg(issue, 0, 1, start, target, corners[^1]);
                 corners = bypass;
                 _detours++;
@@ -620,7 +623,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             corners = null;
             var road = _escortRoad;
             if (road == null || state?.EscortZone is not (ExfilData or TransitData) || state.IntentVersion != _roadIntent
-                || !sidestep && state.EscortStop != null || state.ClearanceStop != null || state.TargetPos != target || !Arrived(road[^1], target, 0.1f)
+                || (!sidestep && state.EscortStop != null) || state.ClearanceStop != null || state.TargetPos != target || !Arrived(road[^1], target, 0.1f)
                 || !state.EscortZone.Inside(road[^1]) || state.EscortZone.IsDisabled() || TrapAvoidanceMgr.Current is not { } traps) return false;
             var next = NextRoadCorner(road, start);
             if (next < 1 || next >= road.Length - 1) return false;
@@ -713,8 +716,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 best = length;
                 corners = via;
             }
-            if (corners != null) _nextBypass = 0f;
-            else _routeFailure = $"otherExit segment={segment} center={bounds.center:F2} noClearBypass";
+            if (corners == null) _routeFailure = $"otherExit segment={segment} center={bounds.center:F2} noClearBypass";
             return corners != null;
         }
 

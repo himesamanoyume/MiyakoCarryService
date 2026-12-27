@@ -835,7 +835,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 if (waiting && (Time.time >= McsBotPlayerData.TrainWaitUntil || BotOwner.GetPlayer.ExfiltrationPoint != null
                         && BotOwner.GetPlayer.ExfiltrationPoint != train)
                     || McsBotPlayerData.BoardingTrain
-                    && (!ExfilData.Boarding(train) || !ExfilData.FloorInBox(box, targetPos.Value, out _)))
+                    && (Time.time >= McsBotPlayerData.TrainWaitUntil || !ExfilData.Boarding(train) || !ExfilData.FloorInBox(box, targetPos.Value, out _)))
                 {
                     BotOwner.StopMove();
                     McsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
@@ -854,6 +854,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         || !ExfilData.TrainFloor(train, box, BotOwner.Position, out var floor)) return false;
                     McsBotPlayerData.TargetPos = floor;
                     McsBotPlayerData.BoardingTrain = true;
+                    McsBotPlayerData.TrainWaitUntil = Time.time + 30f;
                     _nextUpdatePosTime = 0f;
                     return true;
                 }

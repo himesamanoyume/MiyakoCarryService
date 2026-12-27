@@ -192,6 +192,47 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && !Datas.ExfilData.CooperationExit("Woods", "Custom_scav_pmc")
                 && Datas.ExfilData.ExitFloor("TarkovStreets", "E7", new(213.12f, 0.09f, -104.96f)).HasValue
                 && !Datas.ExfilData.ExitFloor("TarkovStreets", "E7_car", new(213.12f, 0.09f, -104.96f)).HasValue);
+            Vector3[] remainingRoad = [Vector3.zero, new(10f, 0f, 0f), new(20f, 0f, 0f), new(80f, 0f, 0f)];
+            context.Check("nav.roadRejoin", "只接回同层未走拐点，剩余路段最多增加八米",
+                NavBridge.NextRoadCorner(remainingRoad, new(15f, 0f, 0f)) == 2
+                && NavBridge.NextRoadCorner(remainingRoad, new(15f, 2f, 0f)) == -1
+                && NavBridge.RejoinBudget(60f, 68f, 0.1f) && !NavBridge.RejoinBudget(60f, 68.1f, 0f)
+                && !NavBridge.RejoinBudget(29f, 20f, 0f) && !NavBridge.RejoinBudget(60f, 40f, 0.11f));
+            context.Check("nav.otherExit", "绕开沿途出口需同时满足起终误差和长度预算",
+                NavBridge.BypassBudget(100f, 40f, 0.1f, 0.4f) && !NavBridge.BypassBudget(101f, 40f, 0f, 0f)
+                && !NavBridge.BypassBudget(40f, 40f, 0.2f, 0f) && !NavBridge.BypassBudget(40f, 40f, 0f, 0.5f));
+            var yard = new Vector3(24.33f, 1.19f, 60.26f);
+            context.Check("nav.officeReturn", "白天工厂离开办公室院落可复用窗口，院内目标不出窗",
+                NavBridge.LeaveOffice("factory4_day", yard, new(58.43f, 0.27f, 63.3f))
+                && !NavBridge.LeaveOffice("factory4_day", yard, new(23.764f, 1.362f, 68.938f))
+                && !NavBridge.LeaveOffice("factory4_day", yard, new(21.26f, 1.135f, 64.985f))
+                && !NavBridge.LeaveOffice("factory4_night", yard, Vector3.zero));
+            var bend = new Vector3(124.91f, 24.391f, 163.513f);
+            var approach = new Vector3(113.53f, 23.19f, 179.56f);
+            context.Check("nav.streetBend", "两种零号地带仅对同层同向窄角尝试绕行",
+                NavBridge.StreetTurn("Sandbox_high", "Scav_coop_exit", approach, [approach, bend])
+                && NavBridge.StreetTurn("Sandbox", "SAN_TRANSIT_1", approach, [approach, bend])
+                && !NavBridge.StreetTurn("Sandbox", "SAN_TRANSIT_1", approach, [bend, approach])
+                && !NavBridge.StreetTurn("Sandbox_high", "Scav_coop_exit", approach + Vector3.up * 5f, [approach, bend])
+                && !NavBridge.StreetTurn("Sandbox", "Scav_coop_exit", approach, NavBridge.StreetRoad()));
+            context.Check("nav.basement", "行政楼地下室西侧进入，靠近后不回走远端节点",
+                NavBridge.BasementRoad(new(-778.68f, -49.47f, 258.38f))?.Length == 5
+                && NavBridge.BasementRoad(new(-622.62f, -29.88f, -172.66f))?.Length == 3
+                && NavBridge.BasementRoad(new(-350f, -5f, -72f))?.Length == 1
+                && NavBridge.BasementRoad(new(-300f, -5f, -72f)) == null);
+            context.Check("nav.ramps", "商场两条候选汇入东坡，海岸线路肩和山脊各自复核",
+                NavBridge.MallRoad(true)[^1] == NavBridge.MallRoad(false)[^1] && NavBridge.MallRoad(true)[^1].y < 22f
+                && NavBridge.ShoreRoad(true)[0] != NavBridge.ShoreRoad(false)[0]);
+            context.Check("nav.trainOuter", "列车外圈允许站台等待，车内及其他出口拒绝",
+                Datas.ExfilData.PlatformClear(true, true, false, false) && Datas.ExfilData.PlatformClear(false, false, false, false)
+                && !Datas.ExfilData.PlatformClear(true, false, false, false) && !Datas.ExfilData.PlatformClear(true, true, false, true)
+                && !Datas.ExfilData.PlatformClear(true, true, true, false));
+            var cliff = new Vector3(-172.35f, 41.89f, -6.39f);
+            context.Check("nav.passSite", "途经例外绑定地图、转移方向、出口和触发器坐标",
+                Datas.TransitData.PassSite("Lighthouse", 21, "Shoreline", "LIG_TRANSIT_21", "Alpinist_light", cliff)
+                && !Datas.TransitData.PassSite("Lighthouse", 21, "Woods", "LIG_TRANSIT_21", "Alpinist_light", cliff)
+                && !Datas.TransitData.PassSite("Lighthouse", 21, "Shoreline", "LIG_TRANSIT_21", "Alpinist_light", cliff + Vector3.up)
+                && Datas.TransitData.PassSite("Interchange", 7, "TarkovStreets", "INT_TRANSIT_7", "Interchange Cooperation", new(278.69f, 21.95f, -30.97f)));
             var wire = Datas.ObstacleData.Area.FromWire(Vector3.left, Vector3.right);
             context.Check("nav.wireBox", "绊雷阻挡同层穿越，其他楼层保持通行",
                 !wire.Wire && wire.Intersect(Vector3.back, Vector3.forward, out _, out _)

@@ -79,7 +79,7 @@ namespace MiyakoCarryService.Client.Datas
                 || exit.Requirements == null || exit.Entered == null || exit.QueuedPlayers == null
                 || !box.gameObject.activeInHierarchy || !box.isTrigger || exit.GetComponent<BoxCollider>() != box
                 || !PassSite(player.Location, point.parameters.id, point.parameters.location, point.parameters.name, exit.Settings.Name, box.bounds.center)
-                || player.ExfiltrationPoint != null && (player.ExfiltrationPoint != exit || !exit.Entered.Contains(player))
+                || player.ExfiltrationPoint != null && (player.ExfiltrationPoint != exit || !exit.Entered.Contains(player) || !LiveContact(player, box))
                 || exit.QueuedPlayers.Contains(player.ProfileId)
                 || exit.HasMetRequirements(player.ProfileId) || exit.Status == EExfiltrationStatus.Countdown || Inside(player.Position)) return false;
             if (exit.Settings.Name == "Alpinist_light")
