@@ -267,8 +267,11 @@ namespace MiyakoCarryService.Client.Utils
         internal static bool BusTread(float step, float drift, float height, float rise) => Mathf.Abs(step) <= 0.3f
             && Mathf.Abs(drift) <= 0.4f && height >= Mathf.Min(0f, rise) - 0.1f && height <= Mathf.Max(0f, rise) + 0.1f;
 
-        internal static bool BusSteps(BotOwner owner, Vector3 start, Vector3 end)
+        internal static bool BusSteps(BotOwner owner, Vector3 start, Vector3 end) => BusSteps(owner, start, end, out _);
+
+        internal static bool BusSteps(BotOwner owner, Vector3 start, Vector3 end, out bool wall)
         {
+            wall = false;
             var rise = end.y - start.y;
             var count = Mathf.CeilToInt(Vector3.Distance(start, end) / 0.2f);
             if (count is < 1 or > 12 || Mathf.Abs(rise) > 1.3f || !CanStand(start) || !CanStand(end)) return false;
@@ -278,7 +281,11 @@ namespace MiyakoCarryService.Client.Utils
                 var probe = Vector3.Lerp(start, end, (float)i / count);
                 if (!Supported(new(probe.x, last.y, probe.z), out var next) || !BusTread(next.y - last.y, next.y - probe.y, next.y - start.y, rise)) return false;
                 var bend = next.y >= last.y ? new Vector3(last.x, next.y, last.z) : new Vector3(next.x, last.y, next.z);
-                if (!CanStand(bend) || !CanStand(next) || !Clear(last, bend) || !Clear(bend, next)) return false;
+                if (!CanStand(bend) || !CanStand(next) || !Clear(last, bend) || !Clear(bend, next))
+                {
+                    wall = true;
+                    return false;
+                }
                 last = next;
             }
             return (last - end).sqrMagnitude <= 0.0025f;
@@ -286,6 +293,23 @@ namespace MiyakoCarryService.Client.Utils
             bool Clear(Vector3 a, Vector3 b) => !TrapAvoidanceMgr.Blocked(a, b, owner) && ((a - b).sqrMagnitude < 0.000001f
                 || !Physics.CapsuleCast(a + Vector3.up * 0.33f, a + Vector3.up * 1.51f, 0.24f, b - a,
                     Vector3.Distance(a, b), LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore));
+        }
+
+        internal static bool TrainStep(float run, float rise) => run is >= 0.2f and <= 2.4f && Mathf.Abs(rise) <= 1.3f
+            && run * run + rise * rise <= 2.4f * 2.4f;
+
+        internal static bool TrainClimb(float run, float rise, float limit, float alignment) => TrainStep(run, rise)
+            && run >= 0.5f && rise >= 0.6f && rise <= limit && alignment >= 0.8f;
+
+        internal static bool TrainLip(BotOwner owner, Vector3 edge, Vector3 floor, Vector3 outward, out RaycastHit face)
+        {
+            face = default;
+            if (!Singleton<GlobalConfiguration>.Instantiated || owner.GetPlayer.VaultingComponent == null
+                || owner.GetPlayer.VaultingGameplayRestrictions == null || TrapAvoidanceMgr.Blocked(edge, floor, owner)) return false;
+            var limit = Singleton<GlobalConfiguration>.Instance.VaultingSettings.MovesSettings.ClimbSettings.MoveRestrictions.MaxHeight;
+            var flat = Vector3.ProjectOnPlane(floor - edge, Vector3.up);
+            return TrainClimb(flat.magnitude, floor.y - edge.y, limit, Vector3.Dot(flat.normalized, -outward))
+                && ClimbOpening(edge, floor, flat, limit, out face, out _) && !NavGapExecutor.IsVaultBlacklisted(face.point);
         }
 
         internal static bool BusClear(BotOwner owner, Vector3 edge, Vector3 floor, bool sideDoor, out RaycastHit face, out string issue)
@@ -304,6 +328,11 @@ namespace MiyakoCarryService.Client.Utils
             if (rise < 0.6f || !Singleton<GlobalConfiguration>.Instantiated) return false;
             var limit = Singleton<GlobalConfiguration>.Instance.VaultingSettings.MovesSettings.ClimbSettings.MoveRestrictions.MaxHeight;
             if (rise > limit) return false;
+            return ClimbOpening(edge, floor, flat, limit, out face, out issue);
+        }
+
+        private static bool ClimbOpening(Vector3 edge, Vector3 floor, Vector3 flat, float limit, out RaycastHit face, out string issue)
+        {
             issue = "face";
             var dir = flat.normalized;
             if (!TryRaycastObstacle(edge, dir, out face) || face.distance < 0.05f || face.distance > flat.magnitude - 0.3f

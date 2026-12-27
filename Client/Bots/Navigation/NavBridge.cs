@@ -235,6 +235,21 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     complete = true;
                 }
                 else complete = TryReconnect(owner, start, target, corners, out corners);
+                if (!complete && site?.TargetPos == target && site.EscortStop == null && site.ClearanceStop == null
+                    && site.EscortZone is TransitData ridge && ridge.TransitPoint is { IsActive: true } transfer
+                    && transfer.GetComponent<BoxCollider>() is { enabled: true, isTrigger: true } zone
+                    && LighthouseRidge(map, transfer.parameters.id, transfer.parameters.location, transfer.parameters.name, zone.bounds.center, start)
+                    && TrapAvoidanceMgr.Contains(zone, target + Vector3.up * 0.75f) && TrapAvoidanceMgr.Current is { } guard
+                    && TryVia(start, new(-289.575f, 15.826f, -147.049f), RidgeRoad(), out var downhill)
+                    && TrapAvoidanceMgr.Contains(zone, downhill[^1] + Vector3.up * 0.75f) && ridge.Inside(downhill[^1])
+                    && NavGapDetector.CanStand(downhill[^1]) && !guard.FirstBarrier(owner, start, downhill, out _)
+                    && guard.ClearDetour(owner, downhill, string.Empty))
+                {
+                    corners = downhill;
+                    site.TargetPos = target = downhill[^1];
+                    complete = true;
+                    Trace(owner, "lighthouseRidge", start, target);
+                }
                 _usedRoad = complete;
                 if (complete && site?.EscortZone != null && site.TargetPos == target) _nextReconnectTime = 0f;
             }
@@ -277,9 +292,15 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var traps = TrapAvoidanceMgr.Current;
             var escort = travel && !approaching && site?.EscortZone is ExfilData or TransitData && site.TargetPos == target
                 && site.ClearanceStop == null && site.EscortStop == null && site.EscortZone.Inside(target);
+            var platform = site?.TrainExit != null && !site.BoardingTrain && site.TargetPos == target;
+            var car = platform ? site.TrainExit.GetComponent<BoxCollider>() : null;
+            if (platform && (traps == null || approaching || site.TrainExit.Settings?.Name != "EXFIL_Train"
+                || car == null || !car.isTrigger || !ExfilData.Platform(map, car.bounds.center, out var wait)
+                || !Arrived(wait, target, 0.5f) || !Arrived(corners[^1], target, 0.4f)
+                || !ExfilData.OutsideCar(car, corners))) return false;
             if (escort && site.EscortZone.IsDisabled()) return RejectLeg("siteDisabled", 0, 1, start, target, corners[^1]);
-            if (corners.Length > 1 && (escort || powerApproach || path.status != NavMeshPathStatus.PathComplete || _recoveryQueries > 0)
-                && traps != null && !traps.ClearDetour(owner, corners, null, out var issue, out var blocker, out var segment))
+            if (corners.Length > 1 && (platform || escort || powerApproach || path.status != NavMeshPathStatus.PathComplete || _recoveryQueries > 0)
+                && traps != null && !traps.ClearDetour(owner, corners, platform ? "EXFIL_Train" : null, out var issue, out var blocker, out var segment))
             {
                 if (!escort || blocker == null) return RejectLeg(issue, 0, 1, start, target, corners[^1]);
                 if (!TryRejoin(owner, start, target, site, out var bypass)
@@ -309,9 +330,18 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 ? streetTransit.TransitPoint is { IsActive: true } point && point.parameters.id == 1 && point.parameters.location == "TarkovStreets"
                 : site.EscortZone is ExfilData coop && coop.CooperationGoal(site.LeadPlayer, target));
             if (street && traps == null) return false;
+            var railing = escort && map == "TarkovStreets" && name == "E3" && start.z < 191.556f
+                && site.LeadPlayer?.Side is EPlayerSide.Usec or EPlayerSide.Bear && site.EscortZone is ExfilData e3
+                && e3.MatchesGoal(name, new(-247.81f, 6.71f, 344.578f), target) && e3.ExfiltrationPoint.InfiltrationMatch(site.LeadPlayer)
+                && System.Array.FindIndex(corners, 1, StreetRailing) >= 1;
+            var yard = platform && map == "Lighthouse" && System.Array.FindIndex(corners, 1, YardTurn) >= 1;
+            var slope = platform && map == "Lighthouse" && start.x < -258f && start.z > -680.4f
+                && System.Array.FindIndex(corners, 1, TrainSlope) >= 1;
             var before = corners;
-            if (!street && !gate && !turn && (traps == null || traps.TryRoute(owner, start, ref corners, corners.Length > 1 ? 1 : 0)))
+            if (!slope && !yard && !railing && !street && !gate && !turn && (traps == null || traps.TryRoute(owner, start, ref corners, corners.Length > 1 ? 1 : 0)))
             {
+                if (platform && corners != before && (!ExfilData.OutsideCar(car, corners)
+                    || !traps.ClearDetour(owner, corners, "EXFIL_Train"))) return false;
                 if (d2 && corners.Length > 1 && (!traps.ClearDetour(owner, corners, string.Empty)
                     || lever && D2Corner(start, corners))) return RejectLeg("d2Barrier", 0, 1, start, target, corners[^1]);
                 if (corners != before) { _detours++; Trace(owner, "hazardDetour", start, target); }
@@ -320,14 +350,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _routeFailure = turn ? "d2Turn" : "hazardBlocked";
             if (!travel) return false;
             var blocked = traps.FirstBarrier(owner, start, corners, out var obstacle);
-            if (!street && !gate && !turn && (!blocked || !obstacle.Wire)) return false;
+            if (!slope && !yard && !railing && !street && !gate && !turn && (!blocked || !obstacle.Wire)) return false;
             var goal = approaching ? corners[^1] : target;
             var rail = ReserveTransit(map, name, goal);
             var tank = map == "bigmap" && name == "Beyond Fuel Tank" && site?.LeadPlayer?.Side == EPlayerSide.Savage
                 && Arrived(obstacle.Center, new(352.77f, 2.85f, 97.26f), 0.5f) && site.EscortZone is ExfilData fuel && !fuel.IsDisabled()
                 && fuel.ExfiltrationPoint.GetComponent<BoxCollider>() is { enabled: true } tankBox
                 && Arrived(tankBox.bounds.center, new(539.394f, 11.82f, 200.339f), 0.5f) && fuel.Inside(goal);
-            var limit = NavGapDetector.PathLength(corners) + (tank ? 30f : 180f);
+            var limit = NavGapDetector.PathLength(corners) + (tank ? 30f : railing ? 60f : 180f);
             var tries = 0;
             string first = null;
             var central = false;
@@ -344,6 +374,10 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     if (NavGapDetector.PathLength(candidate) > limit) _routeFailure = "detourLimit";
                     else if (!Arrived(candidate[^1], goal, 0.4f)) _routeFailure = "detourEndpoint";
                     else if (escort && (!site.EscortZone.Inside(candidate[^1]) || site.EscortZone.IsDisabled())) _routeFailure = "outsideTarget";
+                    else if (railing && System.Array.FindIndex(candidate, 1, StreetRailing) >= 1) _routeFailure = "streetRailing";
+                    else if (platform && !ExfilData.OutsideCar(car, candidate)) _routeFailure = "prematureEntry";
+                    else if (slope && System.Array.FindIndex(candidate, 1, TrainSlope) >= 1) _routeFailure = "trainSlope";
+                    else if ((slope || yard) && System.Array.FindIndex(candidate, 1, YardTurn) >= 1) _routeFailure = "yardTurn";
                     else if (street && StreetTurn(map, name, start, candidate)) _routeFailure = "streetTurn";
                     else if (lever && D2Corner(start, candidate) || gate && System.Array.FindIndex(candidate, 1, D2MeshGate) >= 1) _routeFailure = "d2Turn";
                     else if (traps.FirstBarrier(owner, start, candidate, out var hit))
@@ -366,12 +400,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                         _routeFailure += $"@{hit.Center:F2}";
 #endif
                     }
-                    else if (!traps.ClearDetour(owner, candidate, null, out var barrier)) _routeFailure = barrier;
+                    else if (!traps.ClearDetour(owner, candidate, platform ? "EXFIL_Train" : null, out var barrier)) _routeFailure = barrier;
                     else
                     {
                         route = candidate;
                         _detours++;
-                        Trace(owner, $"{(turn ? "d2Turn" : "wireBypass")} site={name} tries={tries}", start, goal);
+                        Trace(owner, $"{(turn ? "d2Turn" : slope ? "trainSlope" : yard ? "trainYard" : railing ? "streetRailing" : "wireBypass")} site={name} tries={tries}", start, goal);
                         return true;
                     }
                 }
@@ -379,6 +413,27 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return false;
             }
 
+            if (railing) return Try([new(-141.93f, 1.98f, 189.96f), new(-142.596f, 2.138f, 191.556f), new(-144.70f, 2.21f, 194.97f)], out corners)
+                || Try([new(-103.122f, 1.985f, 197.88f), new(-135.66f, 2.189f, 216.852f), new(-146.982f, 2.24f, 218.178f)], out corners);
+            if (slope) return Try([new(-250.89f, 10.14f, -655.09f), new(-245.4f, 8.997f, -663.4f), new(-242.9f, 9.647f, -667.8f),
+                new(-239.9f, 15.047f, -680.7f), new(-225.4f, 10.047f, -696.4f)], out corners)
+                || Try([new(-245.4f, 8.997f, -663.4f), new(-241.5f, 14.197f, -679.3f), new(-221.3f, 7.547f, -701.6f)], out corners);
+            if (yard) return Try([new(44.24f, 4.714f, -582.91f), new(37.5f, 4.897f, -588.1f), new(36.4f, 4.947f, -591.7f), new(29.10f, 4.947f, -600.60f)], out corners)
+                || Try([new(44.24f, 4.714f, -582.91f), new(36.4f, 4.947f, -591.7f), new(29.10f, 4.947f, -620.80f)], out corners);
+            if (platform && map == "RezervBase" && PlatformWire(obstacle.Center))
+            {
+                if (CentralFence(obstacle.Center))
+                {
+                    var west = RailRoad(19, 2);
+                    var join = new Vector3(119.4f, -7.064f, -157.8f);
+                    if (Try([.. west[..3], new(42.10f, -6.914f, -144.2f), join], out corners)
+                        || Try([west[0], new(-43.15f, -6.95f, -124.33f), new(5.74f, -6.88f, -136.22f), join], out corners)) return true;
+                }
+                var east = ReserveWire(obstacle.Center) == 3;
+                for (var i = 0; i < 3; i++)
+                    if (Try(PlatformRoad(east, i), out corners)) return true;
+                return false;
+            }
             if (street) return Try(StreetRoad(), out corners);
             if (escort && map == "Shoreline" && name == "Road to Customs" && site.LeadPlayer?.Side is EPlayerSide.Usec or EPlayerSide.Bear
                 && site.EscortZone is ExfilData shore && shore.MatchesGoal(name, new(-859.05f, -42.07f, 0.49f), goal)
@@ -435,6 +490,43 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return false;
         }
 
+        internal static bool LighthouseRidge(string map, int id, string destination, string point, Vector3 center, Vector3 at) =>
+            (map, id, destination, point) == ("Lighthouse", 21, "Shoreline", "LIG_TRANSIT_21")
+            && Arrived(center, new(-338.347f, 17.54f, -165.531f), 0.5f) && at.x is >= -102f and <= -70f
+            && at.y is >= 30f and <= 38f && at.z is >= 405f and <= 445f;
+
+        internal static Vector3[] RidgeRoad() => [new(-102.4f, 36.247f, 432.9f), new(-110.7f, 26.847f, 445.3f),
+            new(-120.3f, 18.847f, 443.6f), new(-131.6f, 9.147f, 450.7f), new(-138.3f, 6.747f, 452.2f),
+            new(-59.78f, 5.99f, 332.25f), new(-19.41f, 3.31f, 295.65f)];
+
+        internal static bool StreetRailing(Vector3 p) => Arrived(p, new(-143.718f, 2.087f, 190.944f), 0.5f)
+            || Arrived(p, new(-143.922f, 2.138f, 191.556f), 0.5f);
+
+        internal static bool YardTurn(Vector3 p) => Arrived(p, new(36.90f, 4.897f, -588.1f), 0.5f);
+
+        internal static bool TrainSlope(Vector3 p) => Arrived(p, new(-258.9f, 17.197f, -680.4f), 0.5f)
+            || Arrived(p, new(-252.9f, 20.147f, -685.5f), 0.5f);
+
+        internal static bool CentralFence(Vector3 p) => Arrived(p, new(-12.83f, -5.90f, -37.66f), 0.5f);
+
+        internal static bool PlatformWire(Vector3 p) => CentralFence(p) || ReserveWire(p) == 3 || Arrived(p, new(54.06f, -5.90f, -55.59f), 0.5f);
+
+        internal static Vector3[] PlatformRoad(bool east, int choice)
+        {
+            Vector3 join = new(119.4f, -7.064f, -157.8f);
+            return (east, choice) switch
+            {
+                (true, 0) => [new(98.46f, -6.96f, -41.92f), new(98.28f, -6.93f, -54.85f), new(107.21f, -6.95f, -68.76f), new(110.70f, -6.95f, -80.02f), join],
+                (true, 1) => [new(99.39f, -6.87f, -28.68f), new(97.84f, -6.93f, -50.65f), new(100.58f, -6.93f, -58.55f),
+                    new(110.70f, -6.95f, -80.02f), new(116.04f, -6.89f, -96.33f), join],
+                (true, 2) => [new(19.21f, -6.95f, -65.87f), new(42.10f, -6.914f, -144.2f), join],
+                (false, 0) => [new(19.21f, -6.95f, -65.87f), new(42.10f, -6.914f, -144.2f), new(82.4f, -6.864f, -152.3f), join],
+                (false, 1) => [new(98.46f, -6.96f, -41.92f), new(107.21f, -6.95f, -68.76f), new(116.04f, -6.89f, -96.33f), join],
+                (false, 2) => [new(-15.43f, -6.95f, -55.87f), new(5f, -6.764f, -136.10f), new(42.10f, -6.914f, -144.2f), join],
+                _ => null
+            };
+        }
+
         internal static int ReserveTransit(string map, string name, Vector3 target) => map != "RezervBase" ? 0 : name switch
         {
             "REZ_TRANSIT_19" when Arrived(target, new(215.985f, -6.789f, -202.36f), 0.5f) => 19,
@@ -460,7 +552,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 if (Arrived(center, new(53.25f, -5.90f, -58.41f), 0.5f) || Arrived(center, new(54.06f, -5.90f, -55.59f), 0.5f)) return 2;
             }
             if (Arrived(center, new(42.87f, -5.75f, 85.83f), 0.5f)) return 1;
-            if (Arrived(center, new(27.28f, -5.90f, -48.41f), 0.5f) || Arrived(center, new(-12.83f, -5.90f, -37.66f), 0.5f)) return 2;
+            if (Arrived(center, new(27.28f, -5.90f, -48.41f), 0.5f) || CentralFence(center)) return 2;
             return Arrived(center, new(74.12f, -5.90f, -60.97f), 0.5f) ? 3 : 0;
         }
 
@@ -1293,6 +1385,17 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _routeFailure = $"bus shoulders={shoulders} edges={edges} openings={openings} first={first} {_routeFailure}";
             Trace(owner, "busRejected", start, box.bounds.center, true);
             return false;
+        }
+
+        internal bool BeginTrain(BotOwner owner, McsBotPlayerData state, NavGapInfo plan)
+        {
+            if (IsCrossing || HasDetour || state.BoardingTrain || state.TrainExit != plan.Train || !ExfilData.TrainValid(plan)) return false;
+            state.TrainPlan = _gap = plan;
+            state.TargetPos = _gapTarget = plan.FarPoint;
+            state.TrainWaitUntil = Time.time + 60f;
+            _executor.Begin(plan, owner);
+            CrossingSince = Time.time;
+            return true;
         }
 
         internal bool TryPanelGap(BotOwner owner, Vector3 target, NavMeshPath path)

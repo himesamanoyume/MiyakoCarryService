@@ -1,4 +1,9 @@
 using System.Linq;
+using System.Collections.Generic;
+using MiyakoCarryService.Client.Bots.Navigation;
+using MiyakoCarryService.Client.Enums;
+using MiyakoCarryService.Client.Models;
+using TrainState = EFT.MovingPlatforms.Locomotive.ETravelState;
 using EFT;
 using EFT.Interactive;
 using MiyakoCarryService.Client.Extensions;
@@ -117,14 +122,53 @@ namespace MiyakoCarryService.Client.Datas
             && PlatformClear(player.ExfiltrationPoint != null, player.ExfiltrationPoint == point, TrapAvoidanceMgr.Contains(box, player.Position),
                 BodyContact(player, box, player.Position) || LiveContact(player, box));
 
-        internal static bool OnTrain(Player player, ExfiltrationPoint point) => Boarding(point) && player.ExfiltrationPoint == point
-            && point.Entered.Contains(player) && player.MovementContext.IsGrounded && point.GetComponent<BoxCollider>() is { enabled: true } car
-            && LiveContact(player, car) && FloorInBox(car, player.Position, out _);
+        // 站台可以进入同一列车的外圈，但接近入口前不得穿过主盒。
+        internal static bool OutsideCar(BoxCollider car, Vector3[] path) => car != null && car.enabled && car.gameObject.activeInHierarchy
+            && path is { Length: > 0 } && !TrapAvoidanceMgr.Contains(car, path[0] + Vector3.up * 0.75f)
+            && !TrapAvoidanceMgr.Contains(car, path[0] + Vector3.up * 0.1f) && !FirstEntry(car, path, out _);
 
-        internal static bool Boarding(ExfiltrationPoint point) => point != null && point.Settings.Name == "EXFIL_Train"
-            && point.Status == EExfiltrationStatus.AwaitsManualActivation && point.Settings.ExfiltrationType == EExfiltrationType.SharedTimer
-            && point.Requirements is [var requirement] && requirement?.TryCast<TrainRequirement>() is { } train && train.Locomotive != null
-            && train.Locomotive.TravelState.Value == EFT.MovingPlatforms.Locomotive.ETravelState.Arrived;
+        internal static bool OnTrain(Player player, NavGapInfo plan) => TrainValid(plan) && player.ExfiltrationPoint == plan.Train
+            && plan.Train.Entered?.Contains(player) == true && player.MovementContext.IsGrounded
+            && NavBridge.Arrived(player.Position, plan.FarPoint, 0.5f) && LiveContact(player, plan.Trigger)
+            && SurfaceAt(plan.Trigger, player.Position, plan.TrainSurface, 0.25f);
+
+        internal static bool TrainValid(NavGapInfo plan) => plan != null && Boarding(plan.Train) && plan.Trigger != null
+            && plan.Train.GetComponent<BoxCollider>() == plan.Trigger && plan.TrainSurface != null && plan.TrainSurface.enabled
+            && SurfaceAt(plan.Trigger, plan.FarPoint, plan.TrainSurface, 0.05f) && NavGapDetector.CanStand(plan.FarPoint);
+
+        private static bool SurfaceAt(BoxCollider car, Vector3 at, Collider surface, float tolerance) => car.isTrigger
+            && TrapAvoidanceMgr.Contains(car, at + Vector3.up * 0.75f)
+            && Physics.Raycast(at + Vector3.up * 0.4f, Vector3.down, out var hit, 0.9f, LayersMaskController.PlayerStaticCollisionsMask,
+                QueryTriggerInteraction.Ignore) && hit.collider == surface && hit.normal.y >= 0.75f && Mathf.Abs(hit.point.y - at.y) <= tolerance;
+
+        internal static TrainRequirement Train(ExfiltrationPoint point) => point != null && point.isActiveAndEnabled && point.Settings?.Name == "EXFIL_Train"
+            && point.Settings.ExfiltrationType == EExfiltrationType.SharedTimer && point.Requirements is [var requirement]
+            && requirement?.TryCast<TrainRequirement>() is { } train
+            && train.Locomotive != null ? train : null;
+
+        internal static bool Boarding(ExfiltrationPoint point) => Train(point)?.Locomotive.TravelState.Value == TrainState.Arrived
+            && point.Status == EExfiltrationStatus.AwaitsManualActivation;
+
+        internal static bool TrainProbeDue(int attempts, int frames, float elapsed) => frames >= 2 && attempts switch
+        {
+            0 => elapsed >= 0.5f,
+            1 => elapsed >= 2f,
+            2 => elapsed >= 5f,
+            _ => false
+        };
+
+        internal static float WaitSeconds(float past, float left, float start, int boarding) =>
+            start > 0f && past >= 0f && boarding > 0 && past < start + 210f && left > Mathf.Max(0f, start - past) + 210f + boarding + 45f
+                ? start + 210f - past : 0f;
+
+        internal static float TrainWindow(ExfiltrationPoint point)
+        {
+            var train = Train(point);
+            if (train == null || train.Locomotive.TravelState.Value is not (TrainState.NotStarted or TrainState.OnRouteToDestination or TrainState.Arrived)) return 0f;
+            var timer = Singleton<AbstractGame>.Instance?.GameTimer;
+            if (timer == null) return 0f;
+            return WaitSeconds(timer.PastTimeSeconds(), timer.EscapeTimeSeconds(), point.Settings.StartTime, train.Count);
+        }
 
         internal static bool Platform(string map, Vector3 center, out Vector3 platform)
         {
@@ -137,25 +181,132 @@ namespace MiyakoCarryService.Client.Datas
             return true;
         }
 
-        internal static bool TrainFloor(ExfiltrationPoint point, BoxCollider box, Vector3 at, out Vector3 result)
+        internal static (float Along, float Across) TrainProbe(int sample, float half, float width)
         {
-            result = default;
-            if (!Boarding(point) || box == null || !box.enabled) return false;
-            var bounds = box.bounds;
-            var axis = bounds.size.x > bounds.size.z ? Vector3.right : Vector3.forward;
-            var across = Vector3.Cross(Vector3.up, axis);
-            var half = Mathf.Max(bounds.extents.x, bounds.extents.z);
-            var side = Mathf.Sign(Vector3.Dot(at - bounds.center, across)) * Mathf.Max(0f, Mathf.Min(bounds.extents.x, bounds.extents.z) - 0.7f);
-            for (var i = 0; i < 11; i++)
-            for (var j = 0; j < 3; j++)
-            {
-                var probe = bounds.center + axis * ((i + 1) / 2 * (i % 2 == 0 ? 1 : -1) * half * 0.18f) + across * (side * (1 - j));
-                if (Physics.Raycast(probe, Vector3.down, out var hit, bounds.extents.y + 0.4f, LayersMaskController.PlayerStaticCollisionsMask,
-                    QueryTriggerInteraction.Ignore) && hit.normal.y >= 0.75f && FloorInBox(box, hit.point, out result)
-                    && (Bots.Navigation.NavBridge.Arrived(at, result, 0.4f) || Bots.Navigation.NavBridge.TryLeg(at, result, out _))) return true;
-            }
-            return false;
+            var direct = sample < 33;
+            var row = direct ? sample : (sample - 33) % 110;
+            var index = direct ? row / 3 : row / 2;
+            var along = (index + 1) / 2 * (index % 2 == 0 ? 1 : -1) * half * (direct ? 0.18f : 0.036f);
+            if (direct) return (along, (1 - row % 3) * (width - 0.7f));
+            if (row % 2 == 1) along += half * 0.018f;
+            return (along, (sample < 143 ? 1 : -1) * (width - (row % 2 == 0 ? 0.55f : 1.15f)));
         }
+
+        internal static bool RetryTrain(int queries, bool boarding) => boarding && queries == 0;
+
+        internal static bool TrainBudget(int sample, int sidePaths, int queries) => sample is >= 0 and < 253 && queries < 45
+            && (sample < 33 || sidePaths < 6);
+
+        // 站台两侧共用一次查询预算。优先走网格和实体踏步，最后才复查攀爬面。
+        internal static NavGapInfo TrainFloor(BotOwner owner, ExfiltrationPoint point, BoxCollider box, out bool retry, out string detail)
+        {
+            retry = false;
+            detail = "trainChanged";
+            if (!Boarding(point) || box == null || !box.isTrigger || point.GetComponent<BoxCollider>() != box
+                || !WaitingOutside(owner.GetPlayer, point, box) || TrapAvoidanceMgr.Current is not { } traps) return null;
+            var at = owner.Position;
+            var bounds = box.bounds;
+            var x = box.transform.TransformVector(Vector3.right * (box.size.x * 0.5f));
+            var z = box.transform.TransformVector(Vector3.forward * (box.size.z * 0.5f));
+            var along = (x.sqrMagnitude > z.sqrMagnitude ? x : z).normalized;
+            var across = (x.sqrMagnitude > z.sqrMagnitude ? z : x).normalized;
+            if (Vector3.Dot(at - bounds.center, across) < 0f) across = -across;
+            var half = Mathf.Max(x.magnitude, z.magnitude);
+            var width = Mathf.Min(x.magnitude, z.magnitude);
+            var lips = new List<NavGapInfo>(6);
+            int rays = 0, floors = 0, edges = 0, walls = 0, uneven = 0, steps = 0, queries = 0, sidePaths = 0;
+
+            bool Route(NavGapInfo plan)
+            {
+                var direct = plan.Type == ENavGapType.None;
+                queries++;
+                Vector3[] way = [at];
+                if (!NavBridge.Arrived(at, plan.NearPoint, 0.15f) && !NavBridge.TryLeg(at, plan.NearPoint, out way)) return false;
+                way[0] = at;
+                if (!NavBridge.Arrived(way[^1], plan.NearPoint, 0.15f) || !TrainValid(plan)) return false;
+                if (!direct)
+                {
+                    if (!OutsideCar(box, way) || !NavGapDetector.Supported(way[^1], out var edge)
+                        || !NavBridge.Arrived(edge, plan.NearPoint, 0.3f) || !TrainEntry(owner, plan, edge)) return false;
+                    plan.NearPoint = way[^1];
+                    way = [.. way, plan.FarPoint];
+                }
+                else if (!SurfaceAt(box, way[^1], plan.TrainSurface, 0.3f)) return false;
+                if (way.Length < 2 || traps.FirstBarrier(owner, at, way, out _) || !traps.ClearDetour(owner, way, "EXFIL_Train")) return false;
+                plan.Way = way;
+                return true;
+            }
+
+            for (var i = 0; i < 253 && queries < 45; i++)
+            {
+                if (i == 143) sidePaths = 0;
+                if (!TrainBudget(i, sidePaths, queries)) continue;
+                var probe = TrainProbe(i, half, width);
+                var origin = bounds.center + along * probe.Along + across * probe.Across;
+                rays++;
+                if (!Physics.Raycast(origin, Vector3.down, out var hit, bounds.extents.y + 0.75f, LayersMaskController.PlayerStaticCollisionsMask,
+                    QueryTriggerInteraction.Ignore) || hit.normal.y < 0.75f || hit.collider.GetComponentInParent<Door>() != null) continue;
+                var floor = hit.point;
+                if (!TrapAvoidanceMgr.Contains(box, floor + Vector3.up * 0.75f) || !NavGapDetector.CanStand(floor)
+                    || Physics.CheckCapsule(floor + Vector3.up * 0.49f, floor + Vector3.up * 1.36f, 0.24f,
+                        LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)) continue;
+                floors++;
+                var outward = i < 143 ? across : -across;
+                for (var pass = 0; pass < (i < 33 ? 1 : 2); pass++)
+                {
+                    var hint = pass == 0 ? floor : floor + outward * 1.65f;
+                    if (!NavMesh.SamplePosition(hint, out var mesh, i < 33 ? 0.35f : pass == 0 ? 2.4f : 1.4f, -1)) continue;
+                    var anchor = mesh.position;
+                    var plan = new NavGapInfo { Train = point, Trigger = box, TrainSurface = hit.collider, TrainOutward = outward,
+                        NearPoint = anchor, FarPoint = floor };
+                    if (i < 33)
+                    {
+                        if (!SurfaceAt(box, anchor, hit.collider, 0.3f)) continue;
+                    }
+                    else
+                    {
+                        if (!NavGapDetector.Supported(anchor, out var edge) || !NavBridge.Arrived(edge, anchor, 0.3f)
+                            || !TrainSpan(edge, floor, outward) || !NavGapDetector.CanStand(edge)) continue;
+                        edges++;
+                        if (!NavGapDetector.BusSteps(owner, edge, floor, out var wall))
+                        {
+                            if (wall) walls++; else uneven++;
+                            if (lips.Count < 6 && !lips.Exists(p => (p.FarPoint - floor).sqrMagnitude < 0.36f)
+                                && NavGapDetector.TrainLip(owner, edge, floor, outward, out var face))
+                            {
+                                plan.Type = ENavGapType.StepUp;
+                                plan.Obstacle = face.collider;
+                                plan.ObstacleFace = face.point;
+                                lips.Add(plan);
+                            }
+                            continue;
+                        }
+                        plan.Type = ENavGapType.Bridge;
+                        steps++;
+                        sidePaths++;
+                    }
+                    if (Route(plan)) return plan;
+                    break;
+                }
+            }
+            foreach (var lip in lips)
+            {
+                if (queries >= 45) break;
+                if (Route(lip)) return lip;
+            }
+            retry = RetryTrain(queries, Boarding(point));
+            detail = $"trainRays={rays} floors={floors} edges={edges} walls={walls} uneven={uneven} steps={steps} lips={lips.Count} paths={queries}";
+            return null;
+        }
+
+        internal static bool TrainSpan(Vector3 edge, Vector3 floor, Vector3 outward) => Vector3.Dot(edge - floor, outward) > 0f
+            && NavGapDetector.TrainStep(Vector3.ProjectOnPlane(edge - floor, Vector3.up).magnitude, floor.y - edge.y);
+
+        internal static bool TrainEntry(BotOwner owner, NavGapInfo plan, Vector3 edge) => TrainSpan(edge, plan.FarPoint, plan.TrainOutward)
+            && (plan.Type == ENavGapType.Bridge ? NavGapDetector.BusSteps(owner, edge, plan.FarPoint)
+                : plan.Type == ENavGapType.StepUp && plan.Obstacle != null
+                    && NavGapDetector.TrainLip(owner, edge, plan.FarPoint, plan.TrainOutward, out var face)
+                    && face.collider == plan.Obstacle && plan.ObstacleFace.HasValue && NavBridge.Arrived(face.point, plan.ObstacleFace.Value, 0.15f));
 
         public override Vector3 GetPos()
         {

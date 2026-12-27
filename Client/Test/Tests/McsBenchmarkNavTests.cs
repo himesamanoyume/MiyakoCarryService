@@ -227,6 +227,46 @@ namespace MiyakoCarryService.Client.Test.Tests
                 Datas.ExfilData.PlatformClear(true, true, false, false) && Datas.ExfilData.PlatformClear(false, false, false, false)
                 && !Datas.ExfilData.PlatformClear(true, false, false, false) && !Datas.ExfilData.PlatformClear(true, true, false, true)
                 && !Datas.ExfilData.PlatformClear(true, true, true, false));
+            var ridgeCenter = new Vector3(-338.347f, 17.54f, -165.531f);
+            var ridgeStart = new Vector3(-90f, 34f, 430f);
+            context.Check("nav.lighthouseRidge", "灯塔往海岸线仅从南坡高处尝试下坡",
+                NavBridge.LighthouseRidge("Lighthouse", 21, "Shoreline", "LIG_TRANSIT_21", ridgeCenter, ridgeStart)
+                && !NavBridge.LighthouseRidge("Lighthouse", 21, "Woods", "LIG_TRANSIT_21", ridgeCenter, ridgeStart)
+                && !NavBridge.LighthouseRidge("Lighthouse", 21, "Shoreline", "LIG_TRANSIT_21", ridgeCenter, ridgeStart - Vector3.up * 20f)
+                && NavBridge.RidgeRoad().Length == 7);
+            context.Check("nav.trainSlope", "进站雪沟和墙角分别匹配，低处不触发",
+                NavBridge.TrainSlope(new(-258.9f, 17.197f, -680.4f)) && NavBridge.TrainSlope(new(-252.9f, 20.147f, -685.5f))
+                && !NavBridge.TrainSlope(new(-252.9f, 10.147f, -685.5f)) && NavBridge.YardTurn(new(36.90f, 4.897f, -588.1f)));
+            context.Check("nav.trainFence", "储备站三处铁丝网与铁路汇合点",
+                NavBridge.PlatformWire(new(54.06f, -5.9f, -55.59f)) && NavBridge.PlatformWire(new(74.12f, -5.9f, -60.97f))
+                && NavBridge.PlatformWire(new(-12.83f, -5.9f, -37.66f)) && !NavBridge.PlatformWire(new(27.28f, -5.9f, -48.41f))
+                && NavBridge.PlatformRoad(true, 0)[^1] == NavBridge.PlatformRoad(false, 2)[^1]);
+            context.Check("nav.streetRailing", "街区护栏两角与相邻开口区分",
+                NavBridge.StreetRailing(new(-143.718f, 2.087f, 190.944f)) && NavBridge.StreetRailing(new(-143.922f, 2.138f, 191.556f))
+                && !NavBridge.StreetRailing(new(-142.596f, 2.138f, 191.556f)));
+            var nearProbe = Datas.ExfilData.TrainProbe(33, 10f, 2f);
+            var farProbe = Datas.ExfilData.TrainProbe(143, 10f, 2f);
+            context.Check("nav.trainSides", "车厢沿长轴交错探测两侧", nearProbe.Across > 0f && nearProbe.Across == -farProbe.Across
+                && nearProbe.Along == farProbe.Along && Datas.ExfilData.TrainProbe(34, 10f, 2f).Along > nearProbe.Along);
+            context.Check("nav.trainBudget", "每侧六条路径，整次最多四十五条",
+                Datas.ExfilData.TrainBudget(32, 6, 32) && !Datas.ExfilData.TrainBudget(142, 6, 39)
+                && Datas.ExfilData.TrainBudget(252, 5, 44) && !Datas.ExfilData.TrainBudget(253, 0, 0)
+                && !Datas.ExfilData.TrainBudget(143, 0, 45));
+            context.Check("nav.trainWindow", "候车受启程时刻、上客时间和战局剩余时间约束",
+                Datas.ExfilData.WaitSeconds(425f, 1900f, 1352f, 300) > 1000f && Datas.ExfilData.WaitSeconds(425f, 600f, 1352f, 300) == 0f
+                && Datas.ExfilData.WaitSeconds(1562f, 800f, 1352f, 300) == 0f);
+            context.Check("nav.trainRetry", "到站跨帧后仅在零落点时复查两次",
+                !Datas.ExfilData.TrainProbeDue(0, 1, 1f) && Datas.ExfilData.TrainProbeDue(0, 2, 0.5f)
+                && Datas.ExfilData.TrainProbeDue(1, 4, 2f) && Datas.ExfilData.TrainProbeDue(2, 5, 5f)
+                && !Datas.ExfilData.TrainProbeDue(3, 100, 30f) && Datas.ExfilData.RetryTrain(0, true)
+                && !Datas.ExfilData.RetryTrain(0, false) && !Datas.ExfilData.RetryTrain(1, true));
+            context.Check("nav.trainSpan", "仅朝向车厢且高差和距离合格的边缘可用",
+                Datas.ExfilData.TrainSpan(Vector3.right, Vector3.zero, Vector3.right)
+                && !Datas.ExfilData.TrainSpan(Vector3.right, Vector3.zero, Vector3.left)
+                && NavGapDetector.TrainStep(0.2f, 1.3f) && !NavGapDetector.TrainStep(2.4f, 0.3f));
+            context.Check("nav.trainClimb", "攀爬检查方向、原生限高和最低台阶",
+                NavGapDetector.TrainClimb(1f, 0.6f, 1f, 0.8f) && !NavGapDetector.TrainClimb(1f, 0.5f, 1f, 1f)
+                && !NavGapDetector.TrainClimb(1f, 1.1f, 1f, 1f) && !NavGapDetector.TrainClimb(1f, 0.8f, 1f, 0.79f));
             var cliff = new Vector3(-172.35f, 41.89f, -6.39f);
             context.Check("nav.passSite", "途经例外绑定地图、转移方向、出口和触发器坐标",
                 Datas.TransitData.PassSite("Lighthouse", 21, "Shoreline", "LIG_TRANSIT_21", "Alpinist_light", cliff)

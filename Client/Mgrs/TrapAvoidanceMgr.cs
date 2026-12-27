@@ -479,11 +479,24 @@ namespace MiyakoCarryService.Client.Mgrs
             owner.SetTargetMoveSpeed(0.45f);
         }
 
+        [HideFromIl2Cpp]
+        private bool TrainPath(BotOwner owner, McsBotPlayerData state, Vector3[] points, int index)
+        {
+            if (index < 0 || index >= points.Length) return false;
+            Vector3[] remaining = [owner.Position, .. points[index..]];
+            if (!ClearDetour(owner, remaining, "EXFIL_Train")) return false;
+            if (state.TrainPlan is { } plan && (plan.Type == Enums.ENavGapType.None || Bots.Navigation.NavGapExecutor.IsHopping(owner))) return true;
+            return ExfilData.OutsideCar(state.TrainExit.GetComponent<BoxCollider>(), remaining);
+        }
+
         // 最终使用的是 EFT 交给各自 BotMover 的路线。战斗换位、重新开门及动态绊雷也要复核。
         internal void CheckPath(BotOwner owner, BotPathController controller)
         {
             var path = controller?.CurPath;
-            if (path == null || path.CurIndex < 0 || path.CurIndex >= path.Length || _areas.Count == 0) return;
+            if (path == null || path.CurIndex < 0 || path.CurIndex >= path.Length) return;
+            var escort = owner.GetMcsBotPlayerData();
+            var train = escort?.TrainExit;
+            if (_areas.Count == 0 && train == null) return;
             var now = Time.time;
             if (_checked.TryGetValue(owner.Pointer, out var previous) && previous.Path == path.Pointer && previous.Index == path.CurIndex && previous.Next > now) return;
             _checked[owner.Pointer] = (path.Pointer, path.CurIndex, now + 0.2f);
@@ -501,7 +514,8 @@ namespace MiyakoCarryService.Client.Mgrs
                 return;
             }
             if ((Bots.Navigation.NavGapExecutor.IsHopping(owner) && FirstHit(owner, owner.Position, corners, index, out _, out _) >= 0)
-                || !TryRoute(owner, owner.Position, ref corners, index))
+                || !TryRoute(owner, owner.Position, ref corners, index)
+                || train != null && !TrainPath(owner, escort, corners, corners == original ? index : 1))
             {
                 _failed[owner.Pointer] = (corners[^1], now + 1f);
                 controller.SetCurPath(null);
