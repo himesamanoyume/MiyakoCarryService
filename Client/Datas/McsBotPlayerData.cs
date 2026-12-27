@@ -65,6 +65,8 @@ namespace MiyakoCarryService.Client.Datas
         internal int TrainArrivalFrame = -1;
         internal float TrainArrivalTime;
         internal int TrainAttempts;
+        internal float TrainWaitUntil;
+        internal float NextTrainProbe;
 
         private void ClearTrain()
         {
@@ -75,8 +77,6 @@ namespace MiyakoCarryService.Client.Datas
             TrainArrivalTime = TrainWaitUntil = NextTrainProbe = 0f;
         }
 
-        internal float TrainWaitUntil;
-        internal float NextTrainProbe;
         public Vector3? TargetPos = null;
         internal Vector3 ActivationPosition;
         public bool MoveResetRequested = false;

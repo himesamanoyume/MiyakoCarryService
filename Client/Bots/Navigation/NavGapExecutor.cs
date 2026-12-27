@@ -419,7 +419,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 Cancel();
                 return true;
             }
-            if (direct || !_hopping && !_arrived)
+            if (direct || !_hopping && !_arrived && _stage == 0)
             {
                 if (_approach != null && (!NavBridge.Arrived(pos, _approach[0], 0.45f)
                     || TrapAvoidanceMgr.Current.FirstBarrier(owner, pos, _approach, out _)
@@ -431,6 +431,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 if (!Approach(owner, pos)) return true;
                 if (direct) { owner.Mover.Stop(); return true; }
                 if (!TrainReady(owner, pos)) { Cancel(); return true; }
+                _stage = 1;
+                _startTime = Time.time;
             }
             return false;
         }
@@ -848,7 +850,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return;
             }
 
-            if (_train != null && (!TrainReady(botOwner, pos) || vaultingComponent.GetVaultingStrategy() != EVaultingStrategy.Climb))
+            if (_train != null && (!TrainReady(botOwner, pos) || vaultingComponent.GetVaultingStrategy() != EVaultingStrategy.Climb
+                || botOwner.GetPlayer.VaultingGameplayRestrictions?.CanVaulting() != true || !botOwner.GetPlayer.IsForwardInputDirection))
             {
                 Cancel();
                 return;

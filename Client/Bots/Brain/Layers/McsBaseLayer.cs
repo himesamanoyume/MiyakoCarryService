@@ -733,7 +733,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 Time.realtimeSinceStartup - state.TrainArrivalTime)) return false;
             state.TrainAttempts++;
             var plan = ExfilData.TrainFloor(BotOwner, train, box, out var retry, out var detail);
-            if (plan != null) return !NavBridge.BeginTrain(BotOwner, state, plan) && StopTrainEscort("trainChanged");
+            if (plan != null)
+            {
+                if (!NavBridge.BeginTrain(BotOwner, state, plan)) return StopTrainEscort("trainChanged");
+                NavBridge.Trace(BotOwner, $"trainAccepted type={plan.Type} attempt={state.TrainAttempts}", plan.NearPoint, plan.FarPoint, true);
+                return false;
+            }
             if (!retry || state.TrainAttempts >= 3) return StopTrainEscort(detail);
             NavBridge.Trace(BotOwner, $"trainRetry={state.TrainAttempts} {detail}", BotOwner.Position, state.TargetPos.Value, true);
             return false;

@@ -192,6 +192,8 @@ namespace MiyakoCarryService.Client.Datas
             return (along, (sample < 143 ? 1 : -1) * (width - (row % 2 == 0 ? 0.55f : 1.15f)));
         }
 
+        internal static bool RetryTrain(int queries, bool boarding) => boarding && queries == 0;
+
         internal static bool TrainBudget(int sample, int sidePaths, int queries) => sample is >= 0 and < 253 && queries < 45
             && (sample < 33 || sidePaths < 6);
 
@@ -220,6 +222,7 @@ namespace MiyakoCarryService.Client.Datas
                 queries++;
                 Vector3[] way = [at];
                 if (!NavBridge.Arrived(at, plan.NearPoint, 0.15f) && !NavBridge.TryLeg(at, plan.NearPoint, out way)) return false;
+                way[0] = at;
                 if (!NavBridge.Arrived(way[^1], plan.NearPoint, 0.15f) || !TrainValid(plan)) return false;
                 if (!direct)
                 {
@@ -291,7 +294,7 @@ namespace MiyakoCarryService.Client.Datas
                 if (queries >= 45) break;
                 if (Route(lip)) return lip;
             }
-            retry = queries == 0 && Boarding(point);
+            retry = RetryTrain(queries, Boarding(point));
             detail = $"trainRays={rays} floors={floors} edges={edges} walls={walls} uneven={uneven} steps={steps} lips={lips.Count} paths={queries}";
             return null;
         }
