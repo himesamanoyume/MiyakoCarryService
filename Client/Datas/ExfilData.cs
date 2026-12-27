@@ -39,6 +39,24 @@ namespace MiyakoCarryService.Client.Datas
             or ("RezervBase", "EXFIL_ScavCooperation") or ("Sandbox" or "Sandbox_high", "Scav_coop_exit")
             or ("Shoreline", "Smugglers_Trail_coop") or ("TarkovStreets", "Exit_E10_coop") or ("Woods", "Factory Gate");
 
+        internal bool MatchesGoal(string name, Vector3 center, Vector3 target)
+        {
+            var exit = ExfiltrationPoint;
+            return exit != null && exit.isActiveAndEnabled && exit.Settings?.Name == name && !IsDisabled()
+                && exit.GetComponent<BoxCollider>() is { enabled: true, isTrigger: true } box && box.gameObject.activeInHierarchy
+                && Bots.Navigation.NavBridge.Arrived(box.bounds.center, center, 0.5f) && Inside(target)
+                && (TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.1f) || TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.75f));
+        }
+
+        internal bool CooperationGoal(Player lead, Vector3 target)
+        {
+            var point = ExfiltrationPoint;
+            return lead != null && point != null && point.isActiveAndEnabled && !IsDisabled() && point.TryCast<SharedExfiltrationPoint>() != null
+                && CooperationExit(lead.Location, point.Settings.Name) && point.InfiltrationMatch(lead)
+                && point.Requirements is [var requirement] && requirement?.TryCast<ScavCooperationRequirement>() != null && point.GetComponent<BoxCollider>() is { enabled: true } box
+                && TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.75f);
+        }
+
         internal bool CooperationEntered(Player lead)
         {
             var point = ExfiltrationPoint;
@@ -65,6 +83,7 @@ namespace MiyakoCarryService.Client.Datas
             return (map, name) switch
             {
                 ("Lighthouse", "Coastal_South_Road") when At(new(-295.8f, 11.86f, 420.6f)) => new(-282.1f, 6.02f, 422.2f),
+                ("Shoreline", "Adm Basement") when At(new(-256.87f, -7.708f, -149.782f)) => new(-256.87f, -8.26f, -149.78f),
                 ("Woods", "UN Roadblock") when At(new(-536.124f, 1.681f, 286.770f)) => new(-536.124f, -1.276f, 286.770f),
                 ("Woods", "un-sec") when At(new(-557.324f, 9.321f, -67.050f)) => new(-557.324f, 9.414f, -67.050f),
                 ("Woods", "ZB-014") when At(new(447.24f, -13.463f, 57.46f)) => new(446.61f, -14.17f, 62.25f),
@@ -90,6 +109,17 @@ namespace MiyakoCarryService.Client.Datas
             var body = result + Vector3.up * 0.75f;
             return (box.ClosestPoint(body) - body).sqrMagnitude < 0.0001f;
         }
+
+        internal static bool PlatformClear(bool current, bool same, bool feet, bool body) => (!current || same) && !feet && !body;
+
+        internal static bool WaitingOutside(Player player, ExfiltrationPoint point, BoxCollider box) =>
+            point != null && point.isActiveAndEnabled && box != null && box.enabled && box.gameObject.activeInHierarchy
+            && PlatformClear(player.ExfiltrationPoint != null, player.ExfiltrationPoint == point, TrapAvoidanceMgr.Contains(box, player.Position),
+                BodyContact(player, box, player.Position) || LiveContact(player, box));
+
+        internal static bool OnTrain(Player player, ExfiltrationPoint point) => Boarding(point) && player.ExfiltrationPoint == point
+            && point.Entered.Contains(player) && player.MovementContext.IsGrounded && point.GetComponent<BoxCollider>() is { enabled: true } car
+            && LiveContact(player, car) && FloorInBox(car, player.Position, out _);
 
         internal static bool Boarding(ExfiltrationPoint point) => point != null && point.Settings.Name == "EXFIL_Train"
             && point.Status == EExfiltrationStatus.AwaitsManualActivation && point.Settings.ExfiltrationType == EExfiltrationType.SharedTimer

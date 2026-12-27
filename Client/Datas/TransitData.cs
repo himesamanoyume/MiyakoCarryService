@@ -1,6 +1,7 @@
 using System.Linq;
 using System.Collections.Generic;
 using EFT.Interactive;
+using EFT.InventoryLogic;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
@@ -59,6 +60,40 @@ namespace MiyakoCarryService.Client.Datas
                 return true;
             }
             return false;
+        }
+
+        internal static bool PassSite(string map, int id, string destination, string point, string exit, Vector3 center) =>
+            (map, id, destination, point, exit) switch
+            {
+                ("Lighthouse", 21, "Shoreline", "LIG_TRANSIT_21", "Alpinist_light") => NavBridge.Arrived(center, new(-172.35f, 41.89f, -6.39f), 0.5f),
+                ("Interchange", 7, "TarkovStreets", "INT_TRANSIT_7", "Interchange Cooperation") => NavBridge.Arrived(center, new(278.69f, 21.95f, -30.97f), 0.5f),
+                _ => false
+            };
+
+        // 只允许步行经过当前护航无法使用的出口，不改变原生资格或装备。
+        internal bool CanPass(Player player, ExfiltrationPoint exit, BoxCollider box)
+        {
+            var point = TransitPoint;
+            if (point == null || !point.IsActive || exit == null || !exit.isActiveAndEnabled || box == null || !box.enabled
+                || exit.Requirements == null || exit.Entered == null || exit.QueuedPlayers == null
+                || !box.gameObject.activeInHierarchy || !box.isTrigger || exit.GetComponent<BoxCollider>() != box
+                || !PassSite(player.Location, point.parameters.id, point.parameters.location, point.parameters.name, exit.Settings.Name, box.bounds.center)
+                || player.ExfiltrationPoint != null && (player.ExfiltrationPoint != exit || !exit.Entered.Contains(player) || !LiveContact(player, box))
+                || exit.QueuedPlayers.Contains(player.RaidId)
+                || exit.HasMetRequirements(player.ProfileId) || exit.Status == EExfiltrationStatus.Countdown || Inside(player.Position)) return false;
+            if (exit.Settings.Name == "Alpinist_light")
+            {
+                if (exit.Settings.ExfiltrationType != EExfiltrationType.Individual || exit.Status != EExfiltrationStatus.RegularMode
+                    || player.InventoryController?.Inventory?.Equipment?.GetSlot(EquipmentSlot.ArmorVest)?.ContainedItem == null) return false;
+                foreach (var requirement in exit.Requirements)
+                    if (requirement?.TryCast<EmptySlotRequirement>() is { } empty && empty.RequiredSlot == EquipmentSlot.ArmorVest && !empty.Met(player, exit)) return true;
+                return false;
+            }
+            return player.Side is EPlayerSide.Bear or EPlayerSide.Usec && exit.InfiltrationMatch(player)
+                && exit.TryCast<SharedExfiltrationPoint>() != null && exit.Status == EExfiltrationStatus.UncompleteRequirements
+                && exit.Settings.ExfiltrationType == EExfiltrationType.SharedTimer && exit.Requirements is [var condition]
+                && condition?.TryCast<ScavCooperationRequirement>() is { } coop
+                && !coop.Met(player, exit) && (exit.Entered.Count == 0 || exit.Entered.Count == 1 && exit.Entered.Contains(player));
         }
 
         internal bool PassingTrain(EFT.Player player, ExfiltrationPoint exit, Collider shape)
