@@ -250,8 +250,10 @@ namespace MiyakoCarryService.Client.Mgrs
                         if (shape is not BoxCollider box || !box.enabled || !box.gameObject.activeInHierarchy || Contains(box, from)) continue;
                         if (Contains(box, to) || box.bounds.IntersectRay(ray, out var distance) && distance <= length && box.Raycast(ray, out _, length))
                         {
-                            if (state?.EscortZone is TransitData transit && exit.Settings.Name == "EXFIL_Train"
-                                && transit.PassingTrain(owner.GetPlayer, exit, box)) continue;
+                            if (state?.EscortZone is TransitData transit && state.TargetPos.HasValue && (exit.Settings.Name == "EXFIL_Train"
+                                ? transit.PassingTrain(owner.GetPlayer, exit, box)
+                                : !Bots.Navigation.NavGapExecutor.IsHopping(owner) && transit.Inside(state.TargetPos.Value)
+                                    && transit.CanPass(owner.GetPlayer, exit, box))) continue;
                             blocker = box;
                             segment = i;
                             issue = $"otherExit={exit.Settings.Name} segment={i} center={box.bounds.center:F2}";
