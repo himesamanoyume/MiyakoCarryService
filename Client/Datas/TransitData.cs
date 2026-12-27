@@ -1,4 +1,5 @@
 using System.Linq;
+using System.Collections.Generic;
 using EFT.Interactive;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Utils;
@@ -21,7 +22,7 @@ namespace MiyakoCarryService.Client.Datas
             _colliders = transitPoint.transform.GetComponentsInChildren<Collider>().ToList();
         }
 
-        internal bool TryWoodsLanding(BotOwner owner, Vector3 start, Vector3 target, float limit, out Vector3[] route)
+        internal bool TryWoodsLanding(BotOwner owner, Vector3 start, Vector3 target, Vector3 lastSafe, float limit, out Vector3[] route)
         {
             route = null;
             var point = TransitPoint;
@@ -30,24 +31,47 @@ namespace MiyakoCarryService.Client.Datas
                 || point.GetComponent<BoxCollider>() is not { enabled: true, isTrigger: true } box || !box.gameObject.activeInHierarchy
                 || !TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.75f) || TrapAvoidanceMgr.Current is not { } traps) return false;
 
-            var best = float.PositiveInfinity;
-            for (var i = 0; i < 9; i++)
+            var choices = new List<(Vector3 Floor, bool Blocked, float Distance)>();
+            for (var i = 0; i < 18; i++)
             {
-                if (i == 4) continue;
+                if (i % 9 == 4) continue;
                 var probe = Probe(box, i);
-                probe.y = target.y;
-                if (!NavMesh.SamplePosition(probe, out var mesh, 0.45f, -1) || !NavGapDetector.Supported(mesh.position, out var floor)
+                probe.y = box.bounds.max.y;
+                if (!Physics.Raycast(probe, Vector3.down, out var hit, box.bounds.size.y, LayersMaskController.PlayerStaticCollisionsMask,
+                        QueryTriggerInteraction.Ignore) || hit.normal.y < 0.75f || hit.collider.GetComponentInParent<Door>() != null
+                    || !NavMesh.SamplePosition(hit.point, out var mesh, 0.4f, -1) || !NavGapDetector.Supported(mesh.position, out var floor)
                     || !NavBridge.Arrived(mesh.position, floor, 0.25f) || !NavGapDetector.CanStand(floor)
                     || (floor - target).sqrMagnitude <= 1f || !TrapAvoidanceMgr.Contains(box, floor + Vector3.up * 0.75f)
-                    || !NavBridge.TryLeg(start, mesh.position, out var leg) || !TrapAvoidanceMgr.Contains(box, leg[^1] + Vector3.up * 0.75f)
-                    || !NavBridge.Arrived(leg[^1], floor, 0.25f) || !NavGapDetector.CanStand(leg[^1])) continue;
-                var length = NavGapDetector.PathLength(leg);
-                if (length > limit || length >= best || traps.FirstBarrier(owner, start, leg, out _)
-                    || !traps.ClearDetour(owner, leg, string.Empty)) continue;
-                route = leg;
-                best = length;
+                    || TrapAvoidanceMgr.Blocked(floor, floor, owner) || choices.Exists(c => (c.Floor - floor).sqrMagnitude < 0.25f)) continue;
+                choices.Add((mesh.position, TrapAvoidanceMgr.Blocked(lastSafe, floor, owner), (lastSafe - floor).sqrMagnitude));
             }
-            return route != null;
+            choices.Sort((a, b) => a.Blocked == b.Blocked ? a.Distance.CompareTo(b.Distance) : a.Blocked.CompareTo(b.Blocked));
+            var turns = 0;
+            for (var i = 0; i < choices.Count && i < 8; i++)
+            {
+                var foot = choices[i].Floor;
+                if (!NavBridge.TryLeg(start, foot, out var leg) || NavGapDetector.PathLength(leg) > limit) continue;
+                if (traps.FirstBarrier(owner, start, leg, out var barrier)
+                    && (!barrier.Wire || !NavBridge.WoodsLandingWire(barrier.Center) || turns++ >= 2 || !traps.TryTransitTurn(owner, ref leg, limit))) continue;
+                if (!TrapAvoidanceMgr.Contains(box, leg[^1] + Vector3.up * 0.75f) || !NavBridge.Arrived(leg[^1], foot, 0.25f)
+                    || !NavGapDetector.CanStand(leg[^1]) || !traps.ClearDetour(owner, leg, string.Empty)) continue;
+                route = leg;
+                return true;
+            }
+            return false;
+        }
+
+        internal bool PassingTrain(EFT.Player player, ExfiltrationPoint exit, Collider shape)
+        {
+            var point = TransitPoint;
+            if (player.Location != "RezervBase" || point == null || point.parameters.id != 19 || point.parameters.name != "REZ_TRANSIT_19"
+                || point.parameters.location != "Woods" || exit.Settings.Name != "EXFIL_Train" || exit.ExtendedCollider != shape
+                || exit.Status != EExfiltrationStatus.UncompleteRequirements || exit.Settings.ExfiltrationType != EExfiltrationType.SharedTimer
+                || exit.Requirements is not [var requirement] || requirement?.TryCast<TrainRequirement>() is not { } train || train.Locomotive == null
+                || train.Locomotive.TravelState.Value != EFT.MovingPlatforms.Locomotive.ETravelState.NotStarted
+                || exit.HasMetRequirements(player.ProfileId) || exit.QueuedPlayers.Contains(player.RaidId)) return false;
+            var car = exit.GetComponent<BoxCollider>();
+            return car != null && car != shape && car.enabled && car.gameObject.activeInHierarchy && !BodyContact(player, car, player.Position);
         }
 
         internal static bool CustomsBus(string map, string name, int id, string destination, Vector3 center) =>
@@ -99,11 +123,84 @@ namespace MiyakoCarryService.Client.Datas
         internal bool OnBusFloor(BotOwner owner, BoxCollider box, Vector3 at) => Inside(at)
             && BusFloor(owner, box, at, out var floor) && NavBridge.Arrived(at, floor, 0.3f);
 
+        internal const int ShoulderCount = 1 + 40 * 5;
+
+        internal static (float Across, float Along) BusPerimeter(int index, float width, float length)
+        {
+            var side = index % 2 == 0 ? 1f : -1f;
+            var slot = index / 2;
+            return slot < 15 ? (side * (width - 0.25f), (slot - 7) * (length - 0.25f) / 7f)
+                : ((slot - 17) * (width - 0.25f) / 3f, side * (length - 0.25f));
+        }
+
+        internal static float ShoulderOffset(int row, float radius) => row switch
+        {
+            0 => 0f,
+            1 => 0.15f,
+            2 => 0.24f,
+            3 when radius is > 0.08f and <= 0.5f => 0.25f + radius * 0.5f,
+            4 when radius is > 0.08f and <= 0.5f => 0.25f + radius - 0.04f,
+            _ => -1f
+        };
+
+        internal static bool RoadSpan(float distance, float rise) => distance is >= 0.2f and <= 2f && Mathf.Abs(rise) <= 0.5f;
+
+        internal static bool ShoulderWalk(BotOwner owner, BoxCollider box, Vector3 edge, Vector3 floor) =>
+            RoadSpan(Vector3.ProjectOnPlane(edge - floor, Vector3.up).magnitude, edge.y - floor.y)
+            && !BodyContact(owner.GetPlayer, box, edge) && BodyContact(owner.GetPlayer, box, floor)
+            && NavGapDetector.CanStand(edge) && NavGapDetector.CanStand(floor) && NavGapDetector.Corridor(edge, floor, 1.75f, owner);
+
+        internal static bool OnShoulder(BotOwner owner, BoxCollider box, Vector3 target)
+        {
+            var at = owner.Position;
+            return Mathf.Abs(target.y + 1.3f) <= 0.6f && NavBridge.Arrived(at, target, 0.35f)
+                && owner.GetPlayer.MovementContext.IsGrounded && LiveContact(owner.GetPlayer, box)
+                && NavGapDetector.Supported(at, out var floor) && NavBridge.Arrived(at, floor, 0.2f)
+                && NavGapDetector.CanStand(at) && !TrapAvoidanceMgr.Blocked(at, at, owner);
+        }
+
+        internal static bool Shoulder(BotOwner owner, BoxCollider box, int index, out Vector3 edge, out Vector3 floor)
+        {
+            edge = floor = default;
+            Vector3 probe, outward;
+            if (index == 0)
+            {
+                // T218 的实走落脚点；仍需按护航体型和本局路面重新检查。
+                probe = new(19.549f, -1.231f, 132.958f);
+                outward = new(-0.072f, 0f, -0.997f);
+            }
+            else
+            {
+                var transform = box.transform;
+                var size = Vector3.Scale(box.size, transform.lossyScale) * 0.5f;
+                var x = Mathf.Abs(size.x);
+                var z = Mathf.Abs(size.z);
+                if (Mathf.Min(x, z) <= 0.25f) return false;
+                var axis = Vector3.ProjectOnPlane(x > z ? transform.right : transform.forward, Vector3.up).normalized;
+                var across = Vector3.Cross(Vector3.up, axis);
+                var slot = (index - 1) / 5;
+                var offset = ShoulderOffset((index - 1) % 5, owner.GetPlayer.MovementContext.CharacterController.radius);
+                if (offset < 0f) return false;
+                var (a, b) = BusPerimeter(slot, Mathf.Min(x, z), Mathf.Max(x, z));
+                outward = (slot < 30 ? across : axis) * (slot % 2 == 0 ? 1f : -1f);
+                probe = box.bounds.center + across * a + axis * b + outward * offset;
+                probe.y = -1.3f;
+            }
+            if (!NavGapDetector.Supported(probe, out floor) || Mathf.Abs(floor.y + 1.3f) > 0.6f
+                || !BodyContact(owner.GetPlayer, box, floor) || !NavGapDetector.CanStand(floor)
+                || !NavMesh.SamplePosition(floor + outward, out var mesh, 0.75f, -1)
+                || !NavGapDetector.Supported(mesh.position, out edge) || !NavBridge.Arrived(edge, mesh.position, 0.2f)
+                || NavGapExecutor.IsVaultBlacklisted(edge)) return false;
+            return ShoulderWalk(owner, box, edge, floor);
+        }
+
         internal bool TryBusFloor(BotOwner owner, out Vector3 floor)
         {
             floor = default;
             var box = BusTrigger(owner.GetPlayer.Location);
             if (box == null) return false;
+            for (var i = 0; i < ShoulderCount; i++)
+                if (Shoulder(owner, box, i, out _, out floor)) return true;
             for (var i = 0; i < 10; i++)
                 if (BusFloor(owner, box, LandingProbe(i), out floor)) return true;
             if (BusFloor(owner, box, box.bounds.center, out floor)) return true;

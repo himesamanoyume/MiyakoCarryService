@@ -15,6 +15,7 @@ namespace MiyakoCarryService.Client.Models
         internal Collider Sill;
         internal EFT.Interactive.Door Door;
         internal BoxCollider Trigger;
+        internal bool Shoulder;
         internal Vector3[] Steps;
         public ENavGapType Type;
         public Vector3 NearPoint;

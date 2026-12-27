@@ -15,12 +15,17 @@ namespace MiyakoCarryService.Client.Datas
             private readonly Vector3 _half, _x, _y, _z, _extent;
             internal readonly Vector3 Center;
             internal readonly bool Wire;
+            private readonly bool _borderOnly;
+            internal bool AllowBackOut => _borderOnly;
+            private readonly Vector3 _physical;
             internal readonly EFT.Interactive.SniperFiringZone Sniper;
 
-            internal Area(Matrix4x4 matrix, Vector3 center, Vector3 size, bool wire, EFT.Interactive.SniperFiringZone sniper = null)
+            internal Area(Matrix4x4 matrix, Vector3 center, Vector3 size, bool wire, EFT.Interactive.SniperFiringZone sniper = null, bool borderOnly = false)
             {
                 Center = center;
                 Wire = wire;
+                _borderOnly = wire || borderOnly;
+                _physical = size * 0.5f;
                 Sniper = sniper;
                 _half = (size + new Vector3(0.6f, 0.1f, 0.1f)) * 0.5f;
                 _inverse = matrix.inverse;
@@ -73,8 +78,13 @@ namespace MiyakoCarryService.Client.Datas
                 var b = _inverse.MultiplyVector(to - Center);
                 if (Mathf.Abs(a.x) >= _half.x || Mathf.Abs(a.y) >= _half.y || Mathf.Abs(a.z) >= _half.z) return false;
                 if (from == to) return false;
+                if (_borderOnly) return (from - to).sqrMagnitude <= 9f && Mathf.Abs(from.y - to.y) <= 0.5f
+                    && (Outward(a.x, b.x, _physical.x, _half.x) || Outward(a.z, b.z, _physical.z, _half.z));
                 return Vector3.Dot(a, b - a) >= 0f && (Mathf.Abs(b.x) >= _half.x || Mathf.Abs(b.y) >= _half.y || Mathf.Abs(b.z) >= _half.z);
             }
+
+            internal static bool Outward(float start, float end, float physical, float padded) =>
+                Mathf.Abs(start) > physical && Mathf.Abs(start) < padded && (start > 0f ? end > padded : end < -padded);
 
             internal List<Vector3> Section(float height)
             {

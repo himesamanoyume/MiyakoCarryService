@@ -42,6 +42,7 @@ namespace MiyakoCarryService.Client.Mgrs
             if (registered == null || !TarkovApplication.Exist(out var app) || app.CurrentRaidSettings?.SelectedLocation is not { } map
                 || map.Id != player.Location || map.exits == null) return;
             var entry = player.Profile.Info.EntryPoint?.ToLowerInvariant();
+            ExfiltrationPoint[] scene = null;
             foreach (var row in map.exits)
             {
                 if (row == null || string.IsNullOrEmpty(row.Name)) continue;
@@ -51,6 +52,15 @@ namespace MiyakoCarryService.Client.Mgrs
                 var point = live.Length == 1 ? live[0] : null;
                 var matches = !string.IsNullOrEmpty(entry) && point?.EligibleEntryPoints?.Contains(entry) == true;
                 var reason = selected != null ? "NotPresent" : ExfilData.MissingExit(live.Length, matches, point?.Settings.Chance ?? 0f);
+                if (live.Length == 0 && selected == null)
+                {
+                    scene ??= LocationScene.GetAllObjects<ExfiltrationPoint>(true).Where(p => p != null
+                        && (p.TryCast<SharedExfiltrationPoint>() != null || p.TryCast<ScavExfiltrationPoint>() == null
+                            && p.TryCast<EFT.Interactive.SecretExfiltrations.SecretExfiltrationPoint>() == null)).ToArray();
+                    var exact = scene.Where(p => p.Settings?.Name == row.Name).ToArray();
+                    var spelling = scene.Count(p => p.Settings?.Name != row.Name && string.Equals(p.Settings?.Name?.Trim(), row.Name.Trim(), System.StringComparison.OrdinalIgnoreCase));
+                    reason += $" scene={exact.Length} active={exact.Count(p => p.isActiveAndEnabled)} spelling={spelling}";
+                }
                 McsLogger.LogDebug($"[Nav] exit={row.Name} entry={entry} registered={live.Length} chance={point?.Settings.Chance} reason={reason}");
             }
         }
@@ -85,11 +95,20 @@ namespace MiyakoCarryService.Client.Mgrs
                 else
                 {
                     var mask = exfiltrationController.GetScavExfiltrationMask(player.Profile.Id);
-                    for (int i = 0; i < 31; i++)
+                    var registered = exfiltrationController.ScavExfiltrationPoints;
+                    for (int i = 0; registered != null && i < registered.Length && i < 31; i++)
                     {
+                        var scavExfiltrationPoint = registered[i];
+                        if (scavExfiltrationPoint == null) continue;
+#if DEBUG
+                        if ((mask & (1 << i)) == 0)
+                        {
+                            var reason = scavExfiltrationPoint.EligibleIds?.Contains(player.ProfileId) == true ? "otherEntryPoint" : "notAssigned";
+                            McsLogger.LogDebug($"[Nav] scavExit={scavExfiltrationPoint.Settings?.Name} reason={reason}");
+                        }
+#endif
                         if ((mask & (1 << i)) != 0)
                         {
-                            var scavExfiltrationPoint = exfiltrationController.ScavExfiltrationPoints[i];
                             var data = scavExfiltrationPoint.GetData();
                             if (data != null)
                             {

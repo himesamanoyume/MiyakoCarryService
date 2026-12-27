@@ -45,6 +45,14 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             }
             if (mcsBotPlayerData.D2Switch is { } d2 && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction)
                 && UpdateD2(mcsBotPlayerData, d2)) return;
+            if (mcsBotPlayerData.BrakeUntil > UnityEngine.Time.time)
+            {
+                BotOwner.Mover.Sprint(false);
+                BotOwner.Steering.LookToMovingDirection();
+                _baseLogic.ChecksWhileMoving(out _);
+                BotOwner.GoToSomePointData.UpdateToGo(false, 0.45f);
+                return;
+            }
             var leadPlayer = mcsBotPlayerData.LeadPlayer;
             var botToLeaderSqrDistance = BotOwner.Position.McsSqrDistance(leadPlayer.Position);
             BotOwner.Steering.LookToMovingDirection();
@@ -183,7 +191,14 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 if (device.Id == SwitchData.D2Button)
                 {
                     state.D2Review = now + 1.5f;
-                    if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, 0.8f)
+                    if (state.D2Submitted == null || state.D2Submitted != device.ExfiltrationPoint
+                        || player.ExfiltrationPoint != null && player.ExfiltrationPoint != state.D2Submitted)
+                    {
+                        FinishDoor(state, false);
+                        return true;
+                    }
+                    if (!state.D2Submitted.isActiveAndEnabled || state.D2Submitted.ExtendedCollider != null && state.D2Submitted.ExtendedCollider.enabled
+                        || !Navigation.NavBridge.Arrived(at, state.TargetPos.Value, 0.8f)
                         || !SwitchData.LinkedD2(map, device.PreviousSwitch, out var current) || current != device
                         || device.ExfiltrationPoint.Status != EExfiltrationStatus.RegularMode
                         || !device.ExfiltrationPoint.GetData().TryFloor(BotOwner, null, out var floor)
@@ -205,7 +220,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             BotOwner.Steering.LookToPoint(handle);
             if (!data.D2Ready(map, state.D2Next != null, out var linked) || linked != state.D2Next
                 || !data.D2Stance(out var actual) || !Navigation.NavBridge.Arrived(at, actual, 0.6f)
-                || !player.MovementContext.IsGrounded || player.ExfiltrationPoint != null || !NavGapDetector.CanStand(at)
+                    && (device.Id != SwitchData.D2Button || !SwitchData.PanelFloor(at, device.GetInteractionPosition(device.transform.position), actual))
+                || !player.MovementContext.IsGrounded || !data.AtPanel(player) || !NavGapDetector.CanStand(at)
                 || TrapAvoidanceMgr.Blocked(at, at, BotOwner) || (handle - at).sqrMagnitude > 6.25f
                 || Physics.Linecast(at + Vector3.up, handle, out var wall, LayersMaskController.PlayerStaticCollisionsMask,
                     QueryTriggerInteraction.Ignore) && wall.collider.GetComponentInParent<Switch>() != device)
@@ -219,6 +235,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 if (now >= state.D2Review) FinishDoor(state, false);
                 return true;
             }
+            state.D2Submitted = device.Id == SwitchData.D2Button ? device.ExfiltrationPoint : null;
             state.D2Deadline = now + (device.Id == SwitchData.D2Button ? 75f : linked != null ? 45f : 10f);
             state.D2Review = now + 0.25f;
             try { player.ExecuteInteraction(device, new InteractionResult(EInteractionType.Open)); }
@@ -255,7 +272,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             }
             var at = BotOwner.Position;
             state.ClearingGate = DoorData.WoodsGate(state.Player.Location, door.Id, door.GetViewDirection(at));
-            if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, state.ClearingGate ? 0.25f : 0.4f))
+            var overrun = state.ClearingGate && DoorData.GateOverrun(at, state.TargetPos.Value);
+            if (!overrun && !Navigation.NavBridge.Arrived(at, state.TargetPos.Value, state.ClearingGate ? 0.25f : 0.4f))
             {
                 BotOwner.GoToSomePointData.UpdateToGo(false, 0.9f);
                 BotOwner.Steering.LookToMovingDirection();
@@ -263,7 +281,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
             BotOwner.StopMove();
-            if (state.ClearingGate && (!state.Player.MovementContext.IsGrounded || at.z < 66.45f || state.Player.ExfiltrationPoint != null
+            if (state.ClearingGate && (!state.Player.MovementContext.IsGrounded || state.Player.CurrentManagedState?.TryCast<IdlePlayerState>() == null))
+            {
+                if (BotOwner.Mover._lastTimePosChanged + 5f < now) FinishDoor(state, false);
+                return;
+            }
+            if (state.ClearingGate && (at.z < 66.45f || state.Player.ExfiltrationPoint != null
+                || overrun && !NavGapDetector.Corridor(state.TargetPos.Value, at, 1.75f, BotOwner)
                 || !NavGapDetector.CanStand(at) || TrapAvoidanceMgr.Blocked(at, at, BotOwner)))
             {
                 FinishDoor(state, false);
