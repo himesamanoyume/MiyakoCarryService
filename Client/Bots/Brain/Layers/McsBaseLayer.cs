@@ -770,6 +770,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 }
                 return false;
             }
+            if (!CanShootNow() && BotOwner.Mover._lastTimePosChanged + 4f < Time.time && McsBotPlayerData.EscortZone != null
+                && (!McsBotPlayerData.EscortStop.HasValue || !NavBridge.Arrived(BotOwner.Position, McsBotPlayerData.EscortStop.Value, 0.6f))
+                && NavBridge.TryEscortStep(BotOwner, McsBotPlayerData, out var sideStep))
+            {
+                McsBotPlayerData.EscortStop = _currentMoveTarget = sideStep;
+                McsBotPlayerData.NextEscortReview = Time.time + 0.5f;
+                McsBotPlayerData.RetryEscortStop = false;
+                _lastCalcCorners = [BotOwner.Position, sideStep];
+                ApplyMovePoint();
+                return false;
+            }
             if (McsBotPlayerData.EscortStop is Vector3 wait && McsBotPlayerData.EscortZone is { } zone)
             {
                 if (Time.time >= McsBotPlayerData.NextEscortReview)

@@ -217,8 +217,13 @@ namespace MiyakoCarryService.Client.Mgrs
 
         internal bool ClearDetour(BotOwner owner, Vector3[] path, string allowedExit = null) => ClearDetour(owner, path, allowedExit, out _);
 
-        internal bool ClearDetour(BotOwner owner, Vector3[] path, string allowedExit, out string issue)
+        internal bool ClearDetour(BotOwner owner, Vector3[] path, string allowedExit, out string issue) =>
+            ClearDetour(owner, path, allowedExit, out issue, out _, out _);
+
+        internal bool ClearDetour(BotOwner owner, Vector3[] path, string allowedExit, out string issue, out BoxCollider blocker, out int segment)
         {
+            blocker = null;
+            segment = -1;
             issue = "invalidDetour";
             if (path == null || path.Length < 2) return false;
             var state = owner?.GetMcsBotPlayerData();
@@ -247,7 +252,9 @@ namespace MiyakoCarryService.Client.Mgrs
                         {
                             if (state?.EscortZone is TransitData transit && exit.Settings.Name == "EXFIL_Train"
                                 && transit.PassingTrain(owner.GetPlayer, exit, box)) continue;
-                            issue = $"otherExit={exit.Settings.Name} segment={i}";
+                            blocker = box;
+                            segment = i;
+                            issue = $"otherExit={exit.Settings.Name} segment={i} center={box.bounds.center:F2}";
                             return false;
                         }
                     }
