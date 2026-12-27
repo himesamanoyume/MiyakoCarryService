@@ -29,6 +29,14 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             if (!mcsBotPlayerData.TargetPos.HasValue) return;
             if (mcsBotPlayerData.ClearanceStop is { } stop && Navigation.NavBridge.Arrived(BotOwner.Position, stop, 0.65f)) return;
             if (mcsBotPlayerData.EscortStop is { } waiting && Navigation.NavBridge.Arrived(BotOwner.Position, waiting, 0.6f)) return;
+            if (mcsBotPlayerData.BrakeUntil > UnityEngine.Time.time)
+            {
+                BotOwner.Mover.Sprint(false);
+                BotOwner.Steering.LookToMovingDirection();
+                _baseLogic.DoorOpen();
+                BotOwner.GoToSomePointData.UpdateToGo(false, 0.45f);
+                return;
+            }
             var leadPlayer = mcsBotPlayerData.LeadPlayer;
             var botToLeaderSqrDistance = BotOwner.Position.McsSqrDistance(leadPlayer.Position);
             var botToTargetSqrDistance = BotOwner.Position.McsSqrDistance(mcsBotPlayerData.TargetPos.Value);

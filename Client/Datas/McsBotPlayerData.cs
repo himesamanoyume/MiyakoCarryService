@@ -54,6 +54,7 @@ namespace MiyakoCarryService.Client.Datas
         internal TriggerData EscortZone;
         internal Vector3? EscortStop;
         internal float NextEscortReview;
+        internal float BrakeUntil;
         internal bool RetryEscortStop;
         internal TriggerData QuestZone;
         internal Vector3? ClearanceStop;

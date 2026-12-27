@@ -1,5 +1,6 @@
 using System;
 using System.Linq;
+using System.Collections.Generic;
 using EFT.Interactive;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Utils;
@@ -22,7 +23,7 @@ namespace MiyakoCarryService.Client.Datas
             _colliders = transitPoint.transform.GetComponentsInChildren<Collider>().ToList();
         }
 
-        internal bool TryWoodsLanding(BotOwner owner, Vector3 start, Vector3 target, float limit, out Vector3[] route)
+        internal bool TryWoodsLanding(BotOwner owner, Vector3 start, Vector3 target, Vector3 lastSafe, float limit, out Vector3[] route)
         {
             route = null;
             var point = TransitPoint;
@@ -31,24 +32,47 @@ namespace MiyakoCarryService.Client.Datas
                 || point.GetComponent<BoxCollider>() is not { enabled: true, isTrigger: true } box || !box.gameObject.activeInHierarchy
                 || !TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.75f) || TrapAvoidanceMgr.Current is not { } traps) return false;
 
-            var best = float.PositiveInfinity;
-            for (var i = 0; i < 9; i++)
+            var choices = new List<(Vector3 Floor, bool Blocked, float Distance)>();
+            for (var i = 0; i < 18; i++)
             {
-                if (i == 4) continue;
+                if (i % 9 == 4) continue;
                 var probe = Probe(box, i);
-                probe.y = target.y;
-                if (!NavMesh.SamplePosition(probe, out var mesh, 0.45f, -1) || !NavGapDetector.Supported(mesh.position, out var floor)
+                probe.y = box.bounds.max.y;
+                if (!Physics.Raycast(probe, Vector3.down, out var hit, box.bounds.size.y, LayersMaskController.PlayerStaticCollisionsMask,
+                        QueryTriggerInteraction.Ignore) || hit.normal.y < 0.75f || hit.collider.GetComponentInParent<Door>() != null
+                    || !NavMesh.SamplePosition(hit.point, out var mesh, 0.4f, -1) || !NavGapDetector.Supported(mesh.position, out var floor)
                     || !NavBridge.Arrived(mesh.position, floor, 0.25f) || !NavGapDetector.CanStand(floor)
                     || (floor - target).sqrMagnitude <= 1f || !TrapAvoidanceMgr.Contains(box, floor + Vector3.up * 0.75f)
-                    || !NavBridge.TryLeg(start, mesh.position, out var leg) || !TrapAvoidanceMgr.Contains(box, leg[^1] + Vector3.up * 0.75f)
-                    || !NavBridge.Arrived(leg[^1], floor, 0.25f) || !NavGapDetector.CanStand(leg[^1])) continue;
-                var length = NavGapDetector.PathLength(leg);
-                if (length > limit || length >= best || traps.FirstBarrier(owner, start, leg, out _)
-                    || !traps.ClearDetour(owner, leg, string.Empty)) continue;
-                route = leg;
-                best = length;
+                    || TrapAvoidanceMgr.Blocked(floor, floor, owner) || choices.Exists(c => (c.Floor - floor).sqrMagnitude < 0.25f)) continue;
+                choices.Add((mesh.position, TrapAvoidanceMgr.Blocked(lastSafe, floor, owner), (lastSafe - floor).sqrMagnitude));
             }
-            return route != null;
+            choices.Sort((a, b) => a.Blocked == b.Blocked ? a.Distance.CompareTo(b.Distance) : a.Blocked.CompareTo(b.Blocked));
+            var turns = 0;
+            for (var i = 0; i < choices.Count && i < 8; i++)
+            {
+                var foot = choices[i].Floor;
+                if (!NavBridge.TryLeg(start, foot, out var leg) || NavGapDetector.PathLength(leg) > limit) continue;
+                if (traps.FirstBarrier(owner, start, leg, out var barrier)
+                    && (!barrier.Wire || !NavBridge.WoodsLandingWire(barrier.Center) || turns++ >= 2 || !traps.TryTransitTurn(owner, ref leg, limit))) continue;
+                if (!TrapAvoidanceMgr.Contains(box, leg[^1] + Vector3.up * 0.75f) || !NavBridge.Arrived(leg[^1], foot, 0.25f)
+                    || !NavGapDetector.CanStand(leg[^1]) || !traps.ClearDetour(owner, leg, string.Empty)) continue;
+                route = leg;
+                return true;
+            }
+            return false;
+        }
+
+        internal bool PassingTrain(EFT.Player player, ExfiltrationPoint exit, Collider shape)
+        {
+            var point = TransitPoint;
+            if (player.Location != "RezervBase" || point == null || point.parameters.id != 19 || point.parameters.name != "REZ_TRANSIT_19"
+                || point.parameters.location != "Woods" || exit.Settings.Name != "EXFIL_Train" || exit.ExtendedCollider != shape
+                || exit.Status != EExfiltrationStatus.UncompleteRequirements || exit.Settings.ExfiltrationType != EExfiltrationType.SharedTimer
+                || exit.Requirements is not [TrainRequirement train] || train.Locomotive == null
+                || train.Locomotive.TravelState.Value != EFT.MovingPlatforms.Locomotive.ETravelState.NotStarted
+                || exit.HasMetRequirements(player.ProfileId) || exit.QueuedPlayers.Contains(player.ProfileId)) return false;
+            var car = exit.GetComponent<BoxCollider>();
+            return car != null && car != shape && car.enabled && car.gameObject.activeInHierarchy && !BodyContact(player, car, player.Position);
         }
 
         internal static bool CustomsBus(string map, string name, int id, string destination, Vector3 center) =>

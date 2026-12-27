@@ -235,8 +235,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var gate = lever && Arrived(start, new(-60.61f, -6.43f, -4.84f), 1f) && corners.Length > 1 && D2MeshGate(corners[1]);
             if (travel && !approaching && map == "RezervBase" && site?.EscortZone is TransitData woods && site.EscortStop == null
                 && site.TargetPos == target && ReserveTransit(map, woods.TransitPoint?.parameters.name, target) == 19
-                && traps != null && traps.FirstBarrier(owner, start, corners, out var wire) && wire.Wire && WoodsLandingWire(wire.Center)
-                && woods.TryWoodsLanding(owner, start, target, NavGapDetector.PathLength(corners) + 30f, out var landing))
+                && traps != null && traps.WoodsBarrier(owner, corners, out var index, out _, out _)
+                && woods.TryWoodsLanding(owner, start, target, index == 1 ? start : corners[index - 1], NavGapDetector.PathLength(corners) + 30f, out var landing))
             {
                 corners = landing;
                 site.TargetPos = landing[^1];
@@ -264,6 +264,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             string first = null;
             var central = false;
             var triedCentral = false;
+            var checkedTail = false;
             bool Try(Vector3[] via, out Vector3[] route)
             {
                 route = null;
@@ -277,6 +278,18 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     else if (lever && D2Corner(start, candidate) || gate && System.Array.FindIndex(candidate, 1, D2MeshGate) >= 1) _routeFailure = "d2Turn";
                     else if (traps.FirstBarrier(owner, start, candidate, out var hit))
                     {
+                        if (!checkedTail && rail == 19 && hit.Wire && WoodsLandingWire(hit.Center))
+                        {
+                            checkedTail = true;
+                            if (traps.TryTransitTurn(owner, ref candidate, Mathf.Min(limit, NavGapDetector.PathLength(candidate) + 30f))
+                                && Arrived(candidate[^1], goal, 0.25f))
+                            {
+                                route = candidate;
+                                _detours++;
+                                Trace(owner, "transitTurn site=REZ_TRANSIT_19", start, goal);
+                                return true;
+                            }
+                        }
                         central |= rail != 0 && hit.Wire && ReserveWire(hit.Center, rail) == 2;
                         _routeFailure = hit.Wire ? "wireBlocked" : "hazardBlocked";
 #if DEBUG
@@ -310,6 +323,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (rail != 0)
             {
                 var region = ReserveWire(obstacle.Center, rail);
+                if (rail == 19 && StationWire(obstacle.Center) && Try([new(98.46f, -6.96f, -41.92f), new(98.28f, -6.93f, -54.85f),
+                    new(107.21f, -6.95f, -68.76f), new(110.70f, -6.95f, -80.02f), new(116.04f, -6.89f, -96.33f),
+                    new(161.1f, -5.21f, -167.76f), new(203.37f, -6.86f, -197.09f)], out corners)) return true;
                 triedCentral = region == 2;
                 if (Try(RailRoad(rail, region), out corners)
                     || region == 3 && rail == 20 && Try(RailRoad(rail, region, true), out corners)) return true;
@@ -339,6 +355,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _ => 0
         };
 
+        internal static bool StationWire(Vector3 center) => Arrived(center, new(181.40f, -5.93f, -63.74f), 0.5f)
+            || Arrived(center, new(125.51f, -5.93f, -57.79f), 0.5f);
+
         internal static bool WoodsLandingWire(Vector3 center) => Arrived(center, new(214.77f, -5.93f, -200.46f), 0.5f)
             || Arrived(center, new(210.87f, -5.95f, -215.52f), 0.5f);
 
@@ -363,7 +382,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (transit is not (19 or 20) || region is < 1 or > 3) return null;
             Vector3[] approach = region switch
             {
-                1 => [new(-77.60f, -6.62f, 119.13f), new(-16.62f, -6.89f, 49.62f)],
+                1 => [new(-78.4f, -6.614f, 116.9f), new(-16.62f, -6.89f, 49.62f)],
                 2 => [new(-43.78f, -7f, -47.69f), new(-15.43f, -6.95f, -55.87f), new(19.21f, -6.95f, -65.87f)],
                 _ => [east ? new(62.36f, -6.95f, -79.52f) : new(53.55f, -6.87f, -77.38f)]
             };
