@@ -148,6 +148,50 @@ namespace MiyakoCarryService.Client.Test.Tests
                 Datas.ExfilData.MissingExit(0, false, 0f) == "notRegistered" && Datas.ExfilData.MissingExit(2, true, 100f) == "ambiguous"
                 && Datas.ExfilData.MissingExit(1, false, 0f) == "otherEntryPoint" && Datas.ExfilData.MissingExit(1, true, 0f) == "disabledChance"
                 && Datas.ExfilData.MissingExit(1, true, 50f) == "notEligible");
+            context.Check("nav.d2Split", "D2 分段限制起终误差、单段长度与累计预算",
+                NavBridge.ForwardLeg(40f, 60f, 0.1f, 0.1f, 20f, 90f, 30f)
+                && !NavBridge.ForwardLeg(40f, 60f, 0.1f, 0.11f, 20f, 90f, 30f)
+                && !NavBridge.ForwardLeg(40f, 101f, 0f, 0f, 20f, 90f, 30f)
+                && !NavBridge.ForwardLeg(40f, 60f, 0f, 0f, 160f, 90f, 30f));
+            var panel = NavBridge.D2ButtonFloor;
+            context.Check("nav.panelFloor", "D2 邻近站位必须在同层与实际把手范围内",
+                Datas.SwitchData.PanelFloor(panel + new Vector3(0.4f, 0f, 0f), panel + Vector3.up, panel)
+                && !Datas.SwitchData.PanelFloor(panel, panel + Vector3.up, panel)
+                && !Datas.SwitchData.PanelFloor(panel + Vector3.up, panel + Vector3.up, panel));
+            var sides = new HashSet<(float, float)>();
+            for (var i = 0; i < 40; i++) sides.Add(Datas.TransitData.BusPerimeter(i, 2f, 6f));
+            context.Check("nav.shoulder", "按旋转盒四边采样，路肩外移量受身体半径限制",
+                sides.Count == 40 && sides.Contains((1.75f, 0f)) && sides.Contains((0f, -5.75f))
+                && Datas.TransitData.ShoulderOffset(3, 0.2f) == 0.35f && Datas.TransitData.ShoulderOffset(4, 0f) < 0f
+                && Datas.TransitData.RoadSpan(1f, -0.04f) && !Datas.TransitData.RoadSpan(1f, 0.6f));
+            context.Check("nav.busTread", "台阶限制相邻高差、漂移和累计爬升",
+                NavGapDetector.BusTread(0.25f, 0.1f, 0.5f, 1f) && !NavGapDetector.BusTread(0.31f, 0f, 0.5f, 1f)
+                && !NavGapDetector.BusTread(0.1f, 0.41f, 0.5f, 1f) && !NavGapDetector.BusTread(0.1f, 0f, 1.2f, 1f));
+            context.Check("nav.streetMine", "定向雷按哑雷、清除和爆炸状态排除",
+                Mgrs.TrapAvoidanceMgr.ArmedMine(false, false, false) && !Mgrs.TrapAvoidanceMgr.ArmedMine(true, false, false)
+                && !Mgrs.TrapAvoidanceMgr.ArmedMine(false, true, false) && !Mgrs.TrapAvoidanceMgr.ArmedMine(false, false, true));
+            context.Check("nav.turnBrake", "危险急弯三米内复核切角",
+                Mgrs.TrapAvoidanceMgr.SharpTurn(3f, 0.74f) && !Mgrs.TrapAvoidanceMgr.SharpTurn(3.1f, 0f)
+                && !Mgrs.TrapAvoidanceMgr.SharpTurn(1f, 0.75f));
+            context.Check("nav.sameFace", "附加边缘只能向同侧退出，不能越过实物",
+                Datas.ObstacleData.Area.Outward(0.73f, 1f, 0.5f, 0.8f) && Datas.ObstacleData.Area.Outward(-0.73f, -1f, 0.5f, 0.8f)
+                && !Datas.ObstacleData.Area.Outward(0.5f, 1f, 0.5f, 0.8f) && !Datas.ObstacleData.Area.Outward(0.73f, -1f, 0.5f, 0.8f));
+            context.Check("nav.stationWire", "车站围栏与转移区末段分别处理",
+                NavBridge.StationWire(new(181.40f, -5.93f, -63.74f)) && NavBridge.StationWire(new(125.51f, -5.93f, -57.79f))
+                && !NavBridge.StationWire(new(214.77f, -5.93f, -200.46f)));
+            var roadblock = new Vector3(-536.124f, -1.276f, 286.770f);
+            context.Check("nav.woodsLow", "森林联合国路障接近点按已走进度裁剪",
+                NavBridge.Road("Woods", new(472f, -20f, 299f), roadblock, false)?.Length == 6
+                && NavBridge.Road("Woods", new(-111f, -8f, 187f), roadblock, false)?.Length == 3
+                && NavBridge.Road("Woods", new(-408f, -1f, 306f), roadblock, false) == null);
+            context.Check("nav.outerGate", "森林门刹停只容许门外小幅偏移",
+                Datas.DoorData.GateOverrun(new(447.40f, -14.05f, 66.83f), new(447.77f, -14.20f, 66.73f))
+                && !Datas.DoorData.GateOverrun(new(448f, -14.05f, 66.83f), new(447.77f, -14.20f, 66.73f)));
+            context.Check("nav.coop", "合作撤离限定地图与出口名，区分免费 E7 和车辆",
+                Datas.ExfilData.CooperationExit("bigmap", "Custom_scav_pmc") && Datas.ExfilData.CooperationExit("Woods", "Factory Gate")
+                && !Datas.ExfilData.CooperationExit("Woods", "Custom_scav_pmc")
+                && Datas.ExfilData.ExitFloor("TarkovStreets", "E7", new(213.12f, 0.09f, -104.96f)).HasValue
+                && !Datas.ExfilData.ExitFloor("TarkovStreets", "E7_car", new(213.12f, 0.09f, -104.96f)).HasValue);
             var wire = Datas.ObstacleData.Area.FromWire(Vector3.left, Vector3.right);
             context.Check("nav.wireBox", "绊雷阻挡同层穿越，其他楼层保持通行",
                 !wire.Wire && wire.Intersect(Vector3.back, Vector3.forward, out _, out _)

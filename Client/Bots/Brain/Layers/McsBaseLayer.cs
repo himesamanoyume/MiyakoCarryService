@@ -2160,7 +2160,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return true;
             }
             var d2Target = mcsBotPlayerData?.D2Switch != null && mcsBotPlayerData.TargetPos == targetPos && !_followingLead;
-            if (bus == null && !d2Target && travel && NavBridge.TryPlanStepDown(BotOwner, targetPos, path))
+            if (bus == null && travel && (d2Target ? mcsBotPlayerData.ProxyTargetId == SwitchData.D2Button
+                && NavBridge.TryPanelGap(BotOwner, targetPos, path) : NavBridge.TryPlanStepDown(BotOwner, targetPos, path)))
             {
                 _currentMoveRetries = 0;
                 _lastCalcCorners = null;

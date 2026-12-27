@@ -384,11 +384,37 @@ namespace MiyakoCarryService.Client.Mgrs
             if (Hit(owner, end, end, out _, out _)) return false;
             var length = Vector3.Distance(start, corners[index]);
             for (var i = index + 1; i < corners.Length; i++) length += Vector3.Distance(corners[i - 1], corners[i]);
+            if (blocked == index && area.Intersect(start, start, out _, out _) && TryBackOut(owner, start, end, area, out var back))
+            {
+                corners = back;
+                return true;
+            }
             var budget = 30;
             var result = Around(owner, start, end, area, height, length + 30f, true, ref budget);
             if (result == null) return false;
             corners = result;
             return true;
+        }
+
+        private bool TryBackOut(BotOwner owner, Vector3 start, Vector3 target, ObstacleData.Area area, out Vector3[] route)
+        {
+            route = null;
+            if (!area.AllowBackOut || Bots.Navigation.NavGapExecutor.IsHopping(owner)) return false;
+            var forward = Vector3.ProjectOnPlane(target - start, Vector3.up).normalized;
+            var budget = 12;
+            for (var i = 0; i < 12 && budget > 0; i++)
+            {
+                var probe = start + Quaternion.Euler(0f, i * 30f, 0f) * forward * (i % 2 == 0 ? 1f : 2f);
+                if (!NavMesh.SamplePosition(probe, out var mesh, 0.35f, -1) || !area.MovingOut(start, mesh.position)
+                    || !NavGapDetector.Supported(mesh.position, out _) || !NavGapDetector.CanStand(mesh.position)
+                    || !NavGapDetector.Corridor(start, mesh.position, 1.75f, owner) || NavMesh.Raycast(start, mesh.position, out _, -1)
+                    || !Leg(mesh.position, target, out var tail, ref budget) || FirstBarrier(owner, mesh.position, tail, out _)) continue;
+                Vector3[] candidate = [start, mesh.position, .. tail[1..]];
+                if (FirstBarrier(owner, start, candidate, out _) || !ClearDetour(owner, candidate)) continue;
+                route = candidate;
+                return true;
+            }
+            return false;
         }
 
         internal static bool SharpTurn(float distance, float dot) => distance is >= 0f and <= 3f && dot < 0.75f;

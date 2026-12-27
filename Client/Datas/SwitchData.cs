@@ -85,6 +85,36 @@ namespace MiyakoCarryService.Client.Datas
                 && !TriggerData.BodyContact(player, main, player.Position);
         }
 
+        internal static bool PanelFloor(Vector3 at, Vector3 handle, Vector3 original)
+        {
+            var offset = at - handle;
+            return offset.x * offset.x + offset.z * offset.z <= 0.64f && offset.y is >= -2.05f and <= 0f
+                && Mathf.Abs(at.y - original.y) <= 0.3f && (at - original).sqrMagnitude >= 0.04f;
+        }
+
+        internal bool TryPanelFloor(BotOwner owner, Vector3 original, out Vector3[] route)
+        {
+            route = null;
+            if (!D2Ready(owner.GetPlayer.Location, false, out _) || Switch.Id != D2Button
+                || !NavBridge.Arrived(original, NavBridge.D2ButtonFloor, 0.5f) || Mgrs.TrapAvoidanceMgr.Current is not { } traps) return false;
+            var handle = Switch.GetInteractionPosition(Switch.transform.position);
+            var tested = new System.Collections.Generic.List<Vector3>(3);
+            for (var i = 0; i < 8 && tested.Count < 3; i++)
+            {
+                var probe = new Vector3(handle.x, original.y, handle.z) + Quaternion.Euler(0f, 45f * i, 0f) * Vector3.forward * 0.55f;
+                if (!NavMesh.SamplePosition(probe, out var mesh, 0.32f, -1) || !PanelFloor(mesh.position, handle, original)
+                    || tested.Exists(p => (p - mesh.position).sqrMagnitude < 0.04f) || !NavGapDetector.CanStand(mesh.position)
+                    || !NavGapDetector.Supported(mesh.position, out _) || Switch.ExfiltrationPoint.GetData().Inside(mesh.position)) continue;
+                tested.Add(mesh.position);
+                if (!NavBridge.TryLeg(owner.Position, mesh.position, out var leg) || !NavBridge.Arrived(leg[^1], mesh.position, 0.1f)
+                    || !PanelFloor(leg[^1], handle, original) || !NavGapDetector.CanStand(leg[^1]) || !NavGapDetector.Supported(leg[^1], out _)
+                    || traps.FirstBarrier(owner, owner.Position, leg, out _) || !traps.ClearDetour(owner, leg, string.Empty)) continue;
+                route = leg;
+                return true;
+            }
+            return false;
+        }
+
         internal bool D2Stance(out Vector3 stance)
         {
             stance = default;

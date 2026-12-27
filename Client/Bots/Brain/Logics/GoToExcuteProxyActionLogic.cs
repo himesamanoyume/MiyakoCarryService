@@ -219,6 +219,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             BotOwner.Steering.LookToPoint(handle);
             if (!data.D2Ready(map, state.D2Next != null, out var linked) || linked != state.D2Next
                 || !data.D2Stance(out var actual) || !Navigation.NavBridge.Arrived(at, actual, 0.6f)
+                    && (device.Id != SwitchData.D2Button || !SwitchData.PanelFloor(at, device.GetInteractionPosition(device.transform.position), actual))
                 || !player.MovementContext.IsGrounded || !data.AtPanel(player) || !NavGapDetector.CanStand(at)
                 || TrapAvoidanceMgr.Blocked(at, at, BotOwner) || (handle - at).sqrMagnitude > 6.25f
                 || Physics.Linecast(at + Vector3.up, handle, out var wall, LayersMaskController.PlayerStaticCollisionsMask,

@@ -219,6 +219,15 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 corners = partial;
                 complete = true;
             }
+            if (!complete && d2 && travel && site.ProxyTargetId == SwitchData.D2Button && _recoveryQueries > 0
+                && path.status == NavMeshPathStatus.PathPartial && path.corners is { Length: > 1 } native
+                && native[^1].y - target.y > 10f && site.D2Switch.TryPanelFloor(owner, target, out var nearbyPanel))
+            {
+                site.TargetPos = nearbyPanel[^1];
+                corners = nearbyPanel;
+                Trace(owner, "d2PanelFloor", start, nearbyPanel[^1]);
+                return true;
+            }
             if (!complete && d2 && site.ProxyTargetId == SwitchData.D2Lever && travel && start.x < -140f && start.y > -10f)
                 complete = TryVia(start, target, [new(-159.35f, -6.30f, 67.02f)], out corners);
             if (!complete) return false;
@@ -1024,6 +1033,22 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _routeFailure = $"bus shoulders={shoulders} edges={edges} openings={openings} first={first} {_routeFailure}";
             Trace(owner, "busRejected", start, box.bounds.center, true);
             return false;
+        }
+
+        internal bool TryPanelGap(BotOwner owner, Vector3 target, NavMeshPath path)
+        {
+            if (CoolingDown || IsCrossing || HasDetour || owner.GetPlayer.Location != "RezervBase" || !Arrived(target, D2ButtonFloor, 0.5f)
+                || path.status != NavMeshPathStatus.PathPartial || path.corners is not { Length: > 0 } partial
+                || partial[^1].y >= -9f || (partial[^1] - owner.Position).sqrMagnitude > 144f
+                || !NavMesh.CalculatePath(target, owner.Position, -1, _detourPath) || _detourPath.status != NavMeshPathStatus.PathPartial
+                || _detourPath.corners is not { Length: > 0 } reverse || reverse[^1].y >= -9f
+                || !NavGapDetector.TryPassage(owner, owner.Position, partial[^1], reverse[^1], target, out var gap)
+                || TrapAvoidanceMgr.Current is not { } traps || traps.FirstBarrier(owner, owner.Position, gap.Way, out _)
+                || !traps.ClearDetour(owner, gap.Way, string.Empty) || !TriggerData.ClearLeg(owner, gap.FarPoint, target, string.Empty, float.PositiveInfinity)) return false;
+            _gapTarget = target;
+            _gap = gap;
+            _executor.Begin(gap, owner);
+            return true;
         }
 
         public bool TryPlanStepDown(BotOwner botOwner, Vector3 targetPos, NavMeshPath path)

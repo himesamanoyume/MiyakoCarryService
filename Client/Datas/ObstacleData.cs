@@ -16,6 +16,7 @@ namespace MiyakoCarryService.Client.Datas
             internal readonly Vector3 Center;
             internal readonly bool Wire;
             private readonly bool _borderOnly;
+            internal bool AllowBackOut => _borderOnly;
             private readonly Vector3 _physical;
             internal readonly EFT.Interactive.SniperFiringZone Sniper;
 
