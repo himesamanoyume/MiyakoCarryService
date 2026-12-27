@@ -182,7 +182,14 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 if (device.Id == SwitchData.D2Button)
                 {
                     state.D2Review = now + 1.5f;
-                    if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, 0.8f)
+                    if (state.D2Submitted == null || state.D2Submitted != device.ExfiltrationPoint
+                        || player.ExfiltrationPoint != null && player.ExfiltrationPoint != state.D2Submitted)
+                    {
+                        FinishDoor(state, false);
+                        return true;
+                    }
+                    if (!state.D2Submitted.isActiveAndEnabled || state.D2Submitted.ExtendedCollider != null && state.D2Submitted.ExtendedCollider.enabled
+                        || !Navigation.NavBridge.Arrived(at, state.TargetPos.Value, 0.8f)
                         || !SwitchData.LinkedD2(map, device.PreviousSwitch, out var current) || current != device
                         || device.ExfiltrationPoint.Status != EExfiltrationStatus.RegularMode
                         || !device.ExfiltrationPoint.GetData().TryFloor(BotOwner, null, out var floor)
@@ -204,7 +211,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             BotOwner.Steering.LookToPoint(handle);
             if (!data.D2Ready(map, state.D2Next != null, out var linked) || linked != state.D2Next
                 || !data.D2Stance(out var actual) || !Navigation.NavBridge.Arrived(at, actual, 0.6f)
-                || !player.MovementContext.IsGrounded || player.ExfiltrationPoint != null || !NavGapDetector.CanStand(at)
+                || !player.MovementContext.IsGrounded || !data.AtPanel(player) || !NavGapDetector.CanStand(at)
                 || TrapAvoidanceMgr.Blocked(at, at, BotOwner) || (handle - at).sqrMagnitude > 6.25f
                 || Physics.Linecast(at + Vector3.up, handle, out var wall, LayersMaskController.PlayerStaticCollisionsMask,
                     QueryTriggerInteraction.Ignore) && wall.collider.GetComponentInParent<Switch>() != device)
@@ -218,6 +225,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 if (now >= state.D2Review) FinishDoor(state, false);
                 return true;
             }
+            state.D2Submitted = device.Id == SwitchData.D2Button ? device.ExfiltrationPoint : null;
             state.D2Deadline = now + (device.Id == SwitchData.D2Button ? 75f : linked != null ? 45f : 10f);
             state.D2Review = now + 0.25f;
             try { player.ExecuteInteraction(device, new InteractionResult(EInteractionType.Open)); }

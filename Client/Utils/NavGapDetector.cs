@@ -264,6 +264,30 @@ namespace MiyakoCarryService.Client.Utils
             return Mathf.Abs(last.y - to.y) <= 0.3f;
         }
 
+        internal static bool BusTread(float step, float drift, float height, float rise) => Mathf.Abs(step) <= 0.3f
+            && Mathf.Abs(drift) <= 0.4f && height >= Mathf.Min(0f, rise) - 0.1f && height <= Mathf.Max(0f, rise) + 0.1f;
+
+        internal static bool BusSteps(BotOwner owner, Vector3 start, Vector3 end)
+        {
+            var rise = end.y - start.y;
+            var count = Mathf.CeilToInt(Vector3.Distance(start, end) / 0.2f);
+            if (count is < 1 or > 12 || Mathf.Abs(rise) > 1.3f || !CanStand(start) || !CanStand(end)) return false;
+            var last = start;
+            for (var i = 1; i <= count; i++)
+            {
+                var probe = Vector3.Lerp(start, end, (float)i / count);
+                if (!Supported(new(probe.x, last.y, probe.z), out var next) || !BusTread(next.y - last.y, next.y - probe.y, next.y - start.y, rise)) return false;
+                var bend = next.y >= last.y ? new Vector3(last.x, next.y, last.z) : new Vector3(next.x, last.y, next.z);
+                if (!CanStand(bend) || !CanStand(next) || !Clear(last, bend) || !Clear(bend, next)) return false;
+                last = next;
+            }
+            return (last - end).sqrMagnitude <= 0.0025f;
+
+            bool Clear(Vector3 a, Vector3 b) => !TrapAvoidanceMgr.Blocked(a, b, owner) && ((a - b).sqrMagnitude < 0.000001f
+                || !Physics.CapsuleCast(a + Vector3.up * 0.33f, a + Vector3.up * 1.51f, 0.24f, b - a,
+                    Vector3.Distance(a, b), LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore));
+        }
+
         internal static bool BusClear(BotOwner owner, Vector3 edge, Vector3 floor, bool sideDoor, out RaycastHit face, out string issue)
         {
             face = default;
@@ -274,7 +298,7 @@ namespace MiyakoCarryService.Client.Utils
             if (sideDoor || Mathf.Abs(rise) <= 0.5f)
             {
                 issue = "wallOrSteps";
-                return Mathf.Abs(rise) <= 1.3f && Corridor(edge, floor, 1.75f, owner);
+                return Mathf.Abs(rise) <= 1.3f && (Corridor(edge, floor, 1.75f, owner) || sideDoor && BusSteps(owner, edge, floor));
             }
             issue = "height";
             if (rise < 0.6f || !Singleton<GlobalConfiguration>.Instantiated) return false;

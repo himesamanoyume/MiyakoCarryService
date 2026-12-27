@@ -19,7 +19,9 @@ namespace MiyakoCarryService.Client.Datas
         public ExfilData(ExfiltrationPoint exfiltrationPoint) : base()
         {
             _exfilRef = new WeakReference<ExfiltrationPoint>(exfiltrationPoint);
-            _colliders = exfiltrationPoint.transform.GetComponentsInChildren<Collider>().ToList();
+            if (exfiltrationPoint.Settings?.Name == SwitchData.D2Exit)
+                _colliders = [exfiltrationPoint.GetComponent<BoxCollider>()];
+            else _colliders = exfiltrationPoint.transform.GetComponentsInChildren<Collider>().ToList();
         }
 
         public override string GetActionName() => ExfiltrationPoint.Settings.Name.McsLocalized();

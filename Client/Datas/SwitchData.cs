@@ -67,6 +67,24 @@ namespace MiyakoCarryService.Client.Datas
                 && device.PreviousSwitch.DoorState == EDoorState.Open && device.ExfiltrationPoint.Status == EExfiltrationStatus.UncompleteRequirements;
         }
 
+        internal bool AtPanel(Player player)
+        {
+            var point = player.ExfiltrationPoint;
+            var device = Switch;
+            if (device == null) return false;
+            if (point == null) return device.Id != D2Button || device.ExfiltrationPoint != null
+                && device.ExfiltrationPoint.GetComponent<BoxCollider>() is { enabled: true } box && box.gameObject.activeInHierarchy
+                && !TriggerData.LiveContact(player, box) && !TriggerData.BodyContact(player, box, player.Position);
+            if (device.Id != D2Button || device.ExfiltrationPoint != point || !point.isActiveAndEnabled
+                || player.Side is not (EPlayerSide.Usec or EPlayerSide.Bear) || point.Status != EExfiltrationStatus.UncompleteRequirements
+                || point.GetComponent<BoxCollider>() is not { enabled: true } main || !main.gameObject.activeInHierarchy
+                || point.ExtendedCollider is not { } outer || outer == main || !point.Entered.Contains(player)
+                || !point.InfiltrationMatch(player) || point.HasMetRequirements(player.ProfileId)
+                || point.Requirements is not { Length: 1 } || point.Requirements[0] is not WorldEventRequirement) return false;
+            return TriggerData.LiveContact(player, outer) && !TriggerData.LiveContact(player, main)
+                && !TriggerData.BodyContact(player, main, player.Position);
+        }
+
         internal bool D2Stance(out Vector3 stance)
         {
             stance = default;

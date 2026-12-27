@@ -69,6 +69,7 @@ namespace MiyakoCarryService.Client.Datas
         internal DoorData ProxyDoor;
         internal SwitchData D2Switch;
         internal Switch D2Next;
+        internal ExfiltrationPoint D2Submitted;
         internal float D2Deadline, D2Review;
         internal int DoorAttempts;
         internal float DoorDeadline;
@@ -391,6 +392,7 @@ namespace MiyakoCarryService.Client.Datas
             ProxyDoor = null;
             D2Switch = null;
             D2Next = null;
+            D2Submitted = null;
             D2Deadline = D2Review = 0f;
             DoorAttempts = 0;
             ClearingGate = false;
@@ -484,6 +486,7 @@ namespace MiyakoCarryService.Client.Datas
                 {
                     D2Switch = null;
                     D2Next = null;
+                    D2Submitted = null;
                     D2Deadline = D2Review = 0f;
                     ClearingGate = false;
                     ProxyDoor?.Release(BotOwner);
@@ -1140,6 +1143,7 @@ namespace MiyakoCarryService.Client.Datas
             ProxyDoor = null;
             D2Switch = null;
             D2Next = null;
+            D2Submitted = null;
             IsLooting = false;
             base.Dispose();
             _botOwnerRef = null;

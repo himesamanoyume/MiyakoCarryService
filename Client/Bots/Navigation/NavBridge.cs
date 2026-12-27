@@ -128,6 +128,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var detours = _detours;
             corners = null;
             var result = bus == null || box != null;
+            if (result && bus != null && !TransitData.BusLevel(target.y)) result = false;
             if (result) result = PlanRoute(owner, start, target, path, travel, out corners);
             if (bus != null)
             {
@@ -231,6 +232,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (d2 && traps == null) return false;
             var lever = d2 && site.ProxyTargetId == SwitchData.D2Lever && Arrived(target, D2LeverFloor, 0.5f);
             var turn = lever && D2Corner(start, corners);
+            var gate = lever && Arrived(start, new(-60.61f, -6.43f, -4.84f), 1f) && corners.Length > 1 && D2MeshGate(corners[1]);
             if (travel && !approaching && map == "RezervBase" && site?.EscortZone is TransitData woods && site.EscortStop == null
                 && site.TargetPos == target && ReserveTransit(map, woods.TransitPoint?.parameters.name, target) == 19
                 && traps != null && traps.FirstBarrier(owner, start, corners, out var wire) && wire.Wire && WoodsLandingWire(wire.Center)
@@ -243,7 +245,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 return true;
             }
             var before = corners;
-            if (!turn && (traps == null || traps.TryRoute(owner, start, ref corners, corners.Length > 1 ? 1 : 0)))
+            if (!gate && !turn && (traps == null || traps.TryRoute(owner, start, ref corners, corners.Length > 1 ? 1 : 0)))
             {
                 if (d2 && corners.Length > 1 && (!traps.ClearDetour(owner, corners, string.Empty)
                     || lever && D2Corner(start, corners))) return RejectLeg("d2Barrier", 0, 1, start, target, corners[^1]);
@@ -253,7 +255,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _routeFailure = turn ? "d2Turn" : "hazardBlocked";
             if (!travel) return false;
             var blocked = traps.FirstBarrier(owner, start, corners, out var obstacle);
-            if (!turn && (!blocked || !obstacle.Wire)) return false;
+            if (!gate && !turn && (!blocked || !obstacle.Wire)) return false;
             var goal = approaching ? corners[^1] : target;
             var name = site?.EscortZone is TransitData transit ? transit.TransitPoint?.parameters.name : site?.EscortExit ?? site?.ProxyTargetId;
             var rail = ReserveTransit(map, name, goal);
@@ -272,7 +274,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 {
                     if (NavGapDetector.PathLength(candidate) > limit) _routeFailure = "detourLimit";
                     else if (!Arrived(candidate[^1], goal, 0.4f)) _routeFailure = "detourEndpoint";
-                    else if (lever && D2Corner(start, candidate)) _routeFailure = "d2Turn";
+                    else if (lever && D2Corner(start, candidate) || gate && System.Array.FindIndex(candidate, 1, D2MeshGate) >= 1) _routeFailure = "d2Turn";
                     else if (traps.FirstBarrier(owner, start, candidate, out var hit))
                     {
                         central |= rail != 0 && hit.Wire && ReserveWire(hit.Center, rail) == 2;
@@ -295,7 +297,15 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
 
             if (turn) return Try(D2Road(true, false), out corners) || Try(D2Road(true, true), out corners);
-            if (lever && ReserveWire(obstacle.Center) == 2)
+            if (gate) return Try([new(-56.78f, -6.62f, -1.64f), new(-51.48f, -6.68f, 6.10f), new(-36.22f, -6.66f, 7.13f),
+                new(-24.15f, -6.82f, 1.67f), new(-26.11f, -6.88f, -6.13f), new(-35.24f, -6.86f, -16.24f),
+                new(-55.47f, -6.95f, -30.44f), new(-59.84f, -9.83f, -35.22f)], out corners);
+            if (lever && Arrived(obstacle.Center, new(-33.75f, -5.75f, 100.84f), 0.5f))
+                return Try([new(-60.68f, 0.88f, 136.14f), new(-76.4f, -2.314f, 133.7f), new(-78.4f, -6.614f, 116.9f),
+                    new(-87.8f, -6.814f, 110.5f), new(-102.3f, -7.064f, 106.2f), new(-137.17f, -6.91f, 63.97f),
+                    new(-153.61f, -6.81f, 67.99f), new(-158.92f, -9.14f, 70.27f), new(-137.41f, -10.36f, 64.73f),
+                    new(-116.33f, -14.54f, 57.31f)], out corners);
+            if (lever && (ReserveWire(obstacle.Center) == 2 || Arrived(obstacle.Center, new(54.06f, -5.90f, -55.59f), 0.5f)))
                 return Try(D2Road(false, false), out corners) || Try(D2Road(false, true), out corners);
             if (rail != 0)
             {
@@ -430,11 +440,56 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (!alternate) return start.x > 150f
                 ? [new(132.68f, -0.81f, 51.24f), new(60.26f, -2.28f, 80.88f), new(34.19f, -1.44f, 87.22f), new(18.45f, -1.06f, 119.14f)]
                 : [new(-2.98f, -4.87f, 117.32f), new(18.45f, -1.06f, 119.14f)];
+            if (start.x is >= 275f and <= 340f && start.z is >= -220f and <= -150f)
+                return [new(310.95f, 1.14f, -170.88f), new(330.30f, 1.15f, -167f), new(346.43f, -0.09f, -128.46f),
+                    new(329.30f, -0.80f, 7.30f), new(231.30f, -0.80f, 31.80f), new(132.68f, -0.81f, 51.24f),
+                    new(60.26f, -2.28f, 80.88f), new(18.45f, -1.06f, 119.14f)];
             if (start.x < -120f && start.z < 0f)
                 return [new(-106.33f, 0.39f, 9.14f), new(-38.03f, 0.39f, 4.13f), new(16.38f, -1.14f, 26.55f), new(18.45f, -1.06f, 119.14f)];
             return start.x > 365f && start.z > 75f
                 ? [new(319.61f, -1.33f, 16.4f), new(191.69f, -0.69f, 35.96f), new(132.68f, -0.81f, 51.24f),
                     new(60.26f, -2.28f, 80.88f), new(18.45f, -1.06f, 119.14f)] : null;
+        }
+
+        internal static bool ForwardLeg(float span, float length, float first, float last, float spent, float direct, float left) =>
+            span > 0f && length >= span * 0.5f && length <= span * 2f + 20f && first is >= 0f and <= 0.1f
+            && last is >= 0f and <= 0.1f && direct >= 30f && spent >= 0f && left >= 0f && spent + length + left <= direct * 2f + 60f;
+
+        // 反向连通只提供拆分位置，不能把反向下落直接当作正向通路。
+        private bool TryForwardSplit(Vector3 start, Vector3 target, Vector3[] reverse, out Vector3[] corners)
+        {
+            corners = null;
+            var direct = Vector3.Distance(start, target);
+            if (direct < 30f || reverse.Length < 4 || !Connected(reverse, target, start)) return false;
+            var points = new List<Vector3> { start };
+            var spent = 0f;
+            var budget = 9;
+            bool Forward(int from, int to)
+            {
+                if (budget-- <= 0) return false;
+                var at = points[^1];
+                var goal = to == 0 ? target : reverse[to];
+                _recoveryQueries++;
+                if (NavMesh.CalculatePath(at, goal, -1, _detourPath) && _detourPath.status == NavMeshPathStatus.PathComplete)
+                {
+                    Vector3[] leg = _detourPath.corners;
+                    var length = NavGapDetector.PathLength(leg);
+                    if (leg.Length > 1 && ForwardLeg(Vector3.Distance(at, goal), length, Vector3.Distance(at, leg[0]),
+                        Vector3.Distance(leg[^1], goal), spent, direct, Vector3.Distance(leg[^1], target)))
+                    {
+                        for (var i = 1; i < leg.Length; i++) if (points[^1] != leg[i]) points.Add(leg[i]);
+                        spent += length;
+                        return true;
+                    }
+                }
+                if (from - to <= 1) return false;
+                var mid = (from + to) / 2;
+                return Forward(from, mid) && Forward(mid, to);
+            }
+            var split = reverse.Length / 2;
+            if (!Forward(reverse.Length - 1, split) || !Forward(split, 0)) return false;
+            corners = points.ToArray();
+            return Connected(corners, start, target) && Arrived(corners[^1], target, 0.1f);
         }
 
         private bool TryReconnect(BotOwner owner, Vector3 start, Vector3 target, Vector3[] partial, out Vector3[] corners)
@@ -444,6 +499,18 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (distance < 3f) return false;
             if (!NavMesh.SamplePosition(start, out var origin, 0.4f, -1) || !NavMesh.SamplePosition(target, out var end, 0.4f, -1))
                 return RejectLeg("noMesh", 0, 1, start, target, null);
+            var state = owner.GetMcsBotPlayerData();
+            if (owner.GetPlayer.Location == "RezervBase" && state?.D2Switch != null && state.ProxyTargetId == SwitchData.D2Button
+                && Arrived(target, D2ButtonFloor, 0.5f) && distance >= 30f)
+            {
+                _recoveryQueries++;
+                if (NavMesh.CalculatePath(target, start, -1, _detourPath) && _detourPath.status == NavMeshPathStatus.PathComplete
+                    && TryForwardSplit(start, target, _detourPath.corners, out corners))
+                {
+                    Trace(owner, "forwardSplit", start, target);
+                    return true;
+                }
+            }
             var road = Road(owner.GetPlayer.Location, start, target, false);
             if (road != null && TryVia(start, target, road, out corners)) return true;
             if (road != null && owner.GetPlayer.Location == "bigmap" && (target - new Vector3(20.944f, -0.578f, 139.606f)).sqrMagnitude <= 49f
@@ -689,6 +756,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         internal static readonly Vector3 D2LeverFloor = new(-117.476f, -14.514f, 22.376f);
         internal static readonly Vector3 D2ButtonFloor = new(-117.24f, -18.36f, 168.81f);
 
+        internal static bool D2MeshGate(Vector3 point) => Arrived(point, new(-60.80f, -6.714f, -5.40f), 0.5f);
+
         internal static bool D2Corner(Vector3 start, Vector3[] path)
         {
             if (start.x is < -98.65f or > -92f || start.y is < -15.6f or > -14.8f || start.z is < 2f or > 7.6f) return false;
@@ -849,25 +918,36 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         {
             corners = null;
             if (Time.time < _nextBusProbe || CoolingDown || IsCrossing) return false;
-            _nextBusProbe = Time.time + 0.75f;
             var start = owner.Position;
             _routeFailure = null;
             _recoveryQueries = 0;
             var openings = 0;
             var edges = 0;
             string first = null;
-            for (var i = 0; i < 68 && openings < 3; i++)
+            var shoulders = 0;
+            for (var probe = 0; probe < TransitData.ShoulderCount + 68 && openings < 3; probe++)
             {
-                if (!bus.BusEntrance(owner, box, i, out var edge, out var floor, out var face, out var issue))
+                if (shoulders >= 4 && probe < TransitData.ShoulderCount) probe = TransitData.ShoulderCount;
+                var shoulder = probe < TransitData.ShoulderCount;
+                RaycastHit face = default;
+                Vector3 edge, floor;
+                if (shoulder)
+                {
+                    if (!TransitData.Shoulder(owner, box, probe, out edge, out floor)) continue;
+                    shoulders++;
+                }
+                else if (!bus.BusEntrance(owner, box, probe - TransitData.ShoulderCount, out edge, out floor, out face, out var issue))
                 {
                     if (issue is not ("floor" or "edge")) { edges++; first ??= issue; }
                     continue;
                 }
-                openings++;
+                if (!shoulder) openings++;
                 Vector3[] approach = [start];
                 if (!Arrived(start, edge, 0.3f) && !TryLeg(start, edge, out approach)
                     && (!TryVia(start, edge, CustomsRoad(start, false), out approach)
                         && (CustomsRoad(start, true) is not { } alternate || !TryVia(start, edge, alternate, out approach)))) continue;
+                if (shoulder && !TransitData.ShoulderWalk(owner, box, approach[^1], floor)) continue;
+                if (shoulder) edge = approach[^1];
                 if (bus.Crosses(approach) || TrapAvoidanceMgr.Current is not { } traps
                     || approach.Length > 1 && (!traps.ClearDetour(owner, approach, string.Empty) || traps.FirstBarrier(owner, start, approach, out _))
                     || !traps.ClearDetour(owner, [edge, floor], string.Empty)) continue;
@@ -899,14 +979,15 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 }
                 _gapTarget = floor;
                 state.TargetPos = floor;
-                _gap = new NavGapInfo { Trigger = box, NearPoint = edge, FarPoint = floor, Way = [.. approach, floor],
+                _gap = new NavGapInfo { Trigger = box, Shoulder = shoulder, NearPoint = edge, FarPoint = floor, Way = [.. approach, floor],
                     Type = face.collider == null ? ENavGapType.Bridge : ENavGapType.StepUp,
                     Obstacle = face.collider, ObstacleFace = face.collider == null ? null : face.point };
                 corners = _gap.Way;
                 _executor.Begin(_gap, owner);
                 return true;
             }
-            _routeFailure = $"bus edges={edges} openings={openings} first={first} {_routeFailure}";
+            _nextBusProbe = Time.time + 0.75f;
+            _routeFailure = $"bus shoulders={shoulders} edges={edges} openings={openings} first={first} {_routeFailure}";
             Trace(owner, "busRejected", start, box.bounds.center, true);
             return false;
         }

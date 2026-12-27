@@ -22,6 +22,27 @@ namespace MiyakoCarryService.Client.Datas
         private static bool ValidTrigger(Collider shape) => shape != null && shape.enabled && shape.gameObject.activeInHierarchy
             && shape.isTrigger && shape is not MeshCollider { convex: false };
 
+        internal static bool BodyContact(Player player, Collider shape, Vector3 feet)
+        {
+            if (player == null || !ValidTrigger(shape)) return false;
+            var body = player.MovementContext.CharacterController;
+            var radius = Mathf.Min(body.radius, body.height * 0.5f);
+            var center = body.bounds.center + (feet - player.Position);
+            return radius > 0f && (shape.ClosestPoint(center) - center).sqrMagnitude < radius * radius;
+        }
+
+        internal static bool LiveContact(Player player, Collider shape)
+        {
+            if (player == null || !ValidTrigger(shape)) return false;
+            var search = player.GetTriggerColliderSearcher();
+            var layer = 1 << shape.gameObject.layer;
+            if (search == null || !search.IsEnabled || search._collider == null || (search._castLayerMask.value & layer) == 0) return false;
+            var body = player.CharacterController.bounds;
+            foreach (var hit in Physics.OverlapBox(body.center, body.extents, search._collider.transform.rotation, layer, QueryTriggerInteraction.Collide))
+                if (hit == shape) return true;
+            return false;
+        }
+
         internal bool Inside(Vector3 at)
         {
             if (_colliders == null) return false;
@@ -171,7 +192,10 @@ namespace MiyakoCarryService.Client.Datas
         internal bool ReadyToFollow(McsBotPlayerData state)
         {
             var lead = state.LeadPlayer;
-            if (lead == null || !Inside(lead.Position)) return false;
+            if (lead == null) return false;
+            if (this is TransitData bus && bus.IsCustomsBus(lead.Location))
+                return bus.BusTrigger(lead.Location) is { } box && LiveContact(lead, box);
+            if (!Inside(lead.Position)) return false;
             if (this is ExfilData exit)
             {
                 var point = exit.ExfiltrationPoint;

@@ -290,14 +290,15 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             {
                 var state = botOwner.GetMcsBotPlayerData();
                 if (state?.EscortZone is not Datas.TransitData bus || _bus.Trigger == null || bus.BusTrigger(botOwner.GetPlayer.Location) != _bus.Trigger
-                    || !bus.Inside(_destination) || (!_hopping || LowPass) && !bus.ReadyToFollow(state)
+                    || (_bus.Shoulder ? !Datas.TriggerData.BodyContact(botOwner.GetPlayer, _bus.Trigger, _destination) : !bus.Inside(_destination))
+                    || (!_hopping || LowPass) && !bus.ReadyToFollow(state)
                     || TrapAvoidanceMgr.Blocked(pos, _destination, botOwner))
                 {
                     Cancel();
                     return;
                 }
                 if (_hopping && NavBridge.Arrived(pos, _destination, 0.45f) && botOwner.GetPlayer.MovementContext.IsGrounded
-                    && bus.OnBusFloor(botOwner, _bus.Trigger, pos))
+                    && (_bus.Shoulder ? Datas.TransitData.OnShoulder(botOwner, _bus.Trigger, _destination) : bus.OnBusFloor(botOwner, _bus.Trigger, pos)))
                 {
                     botOwner.Mover.Stop();
                     if (_settledSince == 0f) _settledSince = Time.time;
@@ -629,6 +630,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (!_hopping)
             {
                 if (!Approach(owner, pos)) return;
+                if (_bus?.Shoulder == true && (!owner.GetPlayer.MovementContext.IsGrounded
+                    || !Datas.TransitData.ShoulderWalk(owner, _bus.Trigger, pos, _destination))) { FailPassage(); return; }
                 owner.Mover.Stop();
                 _hopping = true;
                 _hopStartTime = Time.time;
@@ -654,12 +657,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (Time.time >= _nextProbe)
             {
                 _nextProbe = Time.time + 0.25f;
-                if (!NavGapDetector.Corridor(pos, _destination, _type == ENavGapType.Bridge ? 1.75f : _type == ENavGapType.Crouch ? 1.25f : 0.7f, owner))
+                if (!NavGapDetector.Corridor(pos, _destination, _type == ENavGapType.Bridge ? 1.75f : _type == ENavGapType.Crouch ? 1.25f : 0.7f, owner)
+                    && (_bus == null || _bus.Shoulder || !NavGapDetector.BusSteps(owner, pos, _destination)))
                 {
                     FailPassage();
                     return;
                 }
             }
+            if (_bus?.Shoulder == true) owner.SetTargetMoveSpeed(0.3f);
             Direct(owner, _destination);
         }
 

@@ -100,11 +100,84 @@ namespace MiyakoCarryService.Client.Datas
         internal bool OnBusFloor(BotOwner owner, BoxCollider box, Vector3 at) => Inside(at)
             && BusFloor(owner, box, at, out var floor) && NavBridge.Arrived(at, floor, 0.3f);
 
+        internal const int ShoulderCount = 1 + 40 * 5;
+
+        internal static (float Across, float Along) BusPerimeter(int index, float width, float length)
+        {
+            var side = index % 2 == 0 ? 1f : -1f;
+            var slot = index / 2;
+            return slot < 15 ? (side * (width - 0.25f), (slot - 7) * (length - 0.25f) / 7f)
+                : ((slot - 17) * (width - 0.25f) / 3f, side * (length - 0.25f));
+        }
+
+        internal static float ShoulderOffset(int row, float radius) => row switch
+        {
+            0 => 0f,
+            1 => 0.15f,
+            2 => 0.24f,
+            3 when radius is > 0.08f and <= 0.5f => 0.25f + radius * 0.5f,
+            4 when radius is > 0.08f and <= 0.5f => 0.25f + radius - 0.04f,
+            _ => -1f
+        };
+
+        internal static bool RoadSpan(float distance, float rise) => distance is >= 0.2f and <= 2f && Mathf.Abs(rise) <= 0.5f;
+
+        internal static bool ShoulderWalk(BotOwner owner, BoxCollider box, Vector3 edge, Vector3 floor) =>
+            RoadSpan(Vector3.ProjectOnPlane(edge - floor, Vector3.up).magnitude, edge.y - floor.y)
+            && !BodyContact(owner.GetPlayer, box, edge) && BodyContact(owner.GetPlayer, box, floor)
+            && NavGapDetector.CanStand(edge) && NavGapDetector.CanStand(floor) && NavGapDetector.Corridor(edge, floor, 1.75f, owner);
+
+        internal static bool OnShoulder(BotOwner owner, BoxCollider box, Vector3 target)
+        {
+            var at = owner.Position;
+            return Mathf.Abs(target.y + 1.3f) <= 0.6f && NavBridge.Arrived(at, target, 0.35f)
+                && owner.GetPlayer.MovementContext.IsGrounded && LiveContact(owner.GetPlayer, box)
+                && NavGapDetector.Supported(at, out var floor) && NavBridge.Arrived(at, floor, 0.2f)
+                && NavGapDetector.CanStand(at) && !TrapAvoidanceMgr.Blocked(at, at, owner);
+        }
+
+        internal static bool Shoulder(BotOwner owner, BoxCollider box, int index, out Vector3 edge, out Vector3 floor)
+        {
+            edge = floor = default;
+            Vector3 probe, outward;
+            if (index == 0)
+            {
+                // T218 的实走落脚点；仍需按护航体型和本局路面重新检查。
+                probe = new(19.549f, -1.231f, 132.958f);
+                outward = new(-0.072f, 0f, -0.997f);
+            }
+            else
+            {
+                var transform = box.transform;
+                var size = Vector3.Scale(box.size, transform.lossyScale) * 0.5f;
+                var x = Mathf.Abs(size.x);
+                var z = Mathf.Abs(size.z);
+                if (Mathf.Min(x, z) <= 0.25f) return false;
+                var axis = Vector3.ProjectOnPlane(x > z ? transform.right : transform.forward, Vector3.up).normalized;
+                var across = Vector3.Cross(Vector3.up, axis);
+                var slot = (index - 1) / 5;
+                var offset = ShoulderOffset((index - 1) % 5, owner.GetPlayer.MovementContext.CharacterController.radius);
+                if (offset < 0f) return false;
+                var (a, b) = BusPerimeter(slot, Mathf.Min(x, z), Mathf.Max(x, z));
+                outward = (slot < 30 ? across : axis) * (slot % 2 == 0 ? 1f : -1f);
+                probe = box.bounds.center + across * a + axis * b + outward * offset;
+                probe.y = -1.3f;
+            }
+            if (!NavGapDetector.Supported(probe, out floor) || Mathf.Abs(floor.y + 1.3f) > 0.6f
+                || !BodyContact(owner.GetPlayer, box, floor) || !NavGapDetector.CanStand(floor)
+                || !NavMesh.SamplePosition(floor + outward, out var mesh, 0.75f, -1)
+                || !NavGapDetector.Supported(mesh.position, out edge) || !NavBridge.Arrived(edge, mesh.position, 0.2f)
+                || NavGapExecutor.IsVaultBlacklisted(edge)) return false;
+            return ShoulderWalk(owner, box, edge, floor);
+        }
+
         internal bool TryBusFloor(BotOwner owner, out Vector3 floor)
         {
             floor = default;
             var box = BusTrigger(owner.GetPlayer.Location);
             if (box == null) return false;
+            for (var i = 0; i < ShoulderCount; i++)
+                if (Shoulder(owner, box, i, out _, out floor)) return true;
             for (var i = 0; i < 10; i++)
                 if (BusFloor(owner, box, LandingProbe(i), out floor)) return true;
             if (BusFloor(owner, box, box.bounds.center, out floor)) return true;
