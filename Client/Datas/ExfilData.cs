@@ -123,6 +123,11 @@ namespace MiyakoCarryService.Client.Datas
             && PlatformClear(player.ExfiltrationPoint != null, player.ExfiltrationPoint == point, TrapAvoidanceMgr.Contains(box, player.Position),
                 BodyContact(player, box, player.Position) || LiveContact(player, box));
 
+        // 站台可以进入同一列车的外圈，但接近入口前不得穿过主盒。
+        internal static bool OutsideCar(BoxCollider car, Vector3[] path) => car != null && car.enabled && car.gameObject.activeInHierarchy
+            && path is { Length: > 0 } && !TrapAvoidanceMgr.Contains(car, path[0] + Vector3.up * 0.75f)
+            && !TrapAvoidanceMgr.Contains(car, path[0] + Vector3.up * 0.1f) && !FirstEntry(car, path, out _);
+
         internal static bool OnTrain(Player player, NavGapInfo plan) => TrainValid(plan) && player.ExfiltrationPoint == plan.Train
             && plan.Train.Entered?.Contains(player) == true && player.MovementContext.IsGrounded
             && NavBridge.Arrived(player.Position, plan.FarPoint, 0.5f) && LiveContact(player, plan.Trigger)
@@ -218,7 +223,7 @@ namespace MiyakoCarryService.Client.Datas
                 if (!NavBridge.Arrived(way[^1], plan.NearPoint, 0.15f) || !TrainValid(plan)) return false;
                 if (!direct)
                 {
-                    if (FirstEntry(box, way, out _) || !NavGapDetector.Supported(way[^1], out var edge)
+                    if (!OutsideCar(box, way) || !NavGapDetector.Supported(way[^1], out var edge)
                         || !NavBridge.Arrived(edge, plan.NearPoint, 0.3f) || !TrainEntry(owner, plan, edge)) return false;
                     plan.NearPoint = way[^1];
                     way = [.. way, plan.FarPoint];
