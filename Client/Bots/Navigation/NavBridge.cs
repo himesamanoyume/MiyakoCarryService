@@ -1351,6 +1351,16 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return false;
         }
 
+        internal bool BeginTrain(BotOwner owner, McsBotPlayerData state, NavGapInfo plan)
+        {
+            if (IsCrossing || HasDetour || state.BoardingTrain || state.TrainExit != plan.Train || !ExfilData.TrainValid(plan)) return false;
+            state.TrainPlan = _gap = plan;
+            state.TargetPos = _gapTarget = plan.FarPoint;
+            state.TrainWaitUntil = Time.time + 60f;
+            _executor.Begin(plan, owner);
+            return true;
+        }
+
         internal bool TryPanelGap(BotOwner owner, Vector3 target, NavMeshPath path)
         {
             if (CoolingDown || IsCrossing || HasDetour || owner.GetPlayer.Location != "RezervBase" || !Arrived(target, D2ButtonFloor, 0.5f)

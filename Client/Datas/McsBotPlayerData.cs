@@ -60,7 +60,21 @@ namespace MiyakoCarryService.Client.Datas
         internal Vector3? ClearanceStop;
         internal float NextClearanceCheck;
         internal ExfiltrationPoint TrainExit;
-        internal bool BoardingTrain;
+        internal Models.NavGapInfo TrainPlan;
+        internal bool BoardingTrain => TrainPlan != null;
+        internal int TrainArrivalFrame = -1;
+        internal float TrainArrivalTime;
+        internal int TrainAttempts;
+
+        private void ClearTrain()
+        {
+            TrainExit = null;
+            TrainPlan = null;
+            TrainArrivalFrame = -1;
+            TrainAttempts = 0;
+            TrainArrivalTime = TrainWaitUntil = NextTrainProbe = 0f;
+        }
+
         internal float TrainWaitUntil;
         internal float NextTrainProbe;
         public Vector3? TargetPos = null;
@@ -406,9 +420,7 @@ namespace MiyakoCarryService.Client.Datas
             ClearanceStop = null;
             NextClearanceCheck = 0f;
             IntentVersion++;
-            TrainExit = null;
-            BoardingTrain = false;
-            TrainWaitUntil = NextTrainProbe = 0f;
+            ClearTrain();
             List<string> preserved = null;
             if (exclude != null)
             {
@@ -500,8 +512,7 @@ namespace MiyakoCarryService.Client.Datas
                     EscortStop = null;
                     RetryEscortStop = false;
                     ClearanceStop = null;
-                    TrainExit = null;
-                    BoardingTrain = false;
+                    ClearTrain();
                 }
                 _intents.Remove(intent);
             }

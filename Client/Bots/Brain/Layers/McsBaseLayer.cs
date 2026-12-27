@@ -693,6 +693,52 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
         }
 
+        private bool StopTrainEscort(string reason)
+        {
+            NavBridge.Trace(BotOwner, reason, BotOwner.Position, McsBotPlayerData.TargetPos.Value, true);
+            BotOwner.StopMove();
+            McsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
+            McsBotPlayerData.TargetPos = null;
+            McsBotPlayerData.MoveResetRequested = true;
+            BotOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.Negative });
+            return true;
+        }
+
+        private bool WaitForTrain(ExfiltrationPoint train)
+        {
+            var state = McsBotPlayerData;
+            BotOwner.StopMove();
+            RefreshStuckTimer();
+            if (CanShootNow()) return true;
+            if (Time.time < state.NextTrainProbe) return false;
+            state.NextTrainProbe = Time.time + 0.5f;
+            var box = train.GetComponent<BoxCollider>();
+            if (!ExfilData.WaitingOutside(BotOwner.GetPlayer, train, box) || !box.isTrigger || state.LeadPlayer == null
+                || !train.InfiltrationMatch(state.LeadPlayer) || !ExfilData.Platform(BotOwner.GetPlayer.Location, box.bounds.center, out var platform)
+                || !NavBridge.Arrived(platform, state.TargetPos.Value, 0.5f)) return StopTrainEscort("trainChanged");
+            if (!ExfilData.Boarding(train))
+            {
+                var remaining = ExfilData.TrainWindow(train);
+                if (state.TrainArrivalFrame >= 0 || remaining <= 0f) return StopTrainEscort("trainWindowClosed");
+                if (state.TrainWaitUntil == 0f) state.TrainWaitUntil = Time.time + remaining;
+                return false;
+            }
+            if (state.TrainArrivalFrame < 0)
+            {
+                state.TrainArrivalFrame = Time.frameCount;
+                state.TrainArrivalTime = Time.realtimeSinceStartup;
+                state.TrainWaitUntil = Time.time + 15f;
+            }
+            if (!ExfilData.TrainProbeDue(state.TrainAttempts, Time.frameCount - state.TrainArrivalFrame,
+                Time.realtimeSinceStartup - state.TrainArrivalTime)) return false;
+            state.TrainAttempts++;
+            var plan = ExfilData.TrainFloor(BotOwner, train, box, out var retry, out var detail);
+            if (plan != null) return !NavBridge.BeginTrain(BotOwner, state, plan) && StopTrainEscort("trainChanged");
+            if (!retry || state.TrainAttempts >= 3) return StopTrainEscort(detail);
+            NavBridge.Trace(BotOwner, $"trainRetry={state.TrainAttempts} {detail}", BotOwner.Position, state.TargetPos.Value, true);
+            return false;
+        }
+
         public virtual bool EndEscortToPointByWay()
         {
             if (IsApproachingThreat())
@@ -826,47 +872,20 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 }
                 return false;
             }
-            if (McsBotPlayerData.TrainExit != null)
+            if (hasEscort && McsBotPlayerData.EscortExit == "EXFIL_Train")
             {
                 var train = McsBotPlayerData.TrainExit;
-                var box = train.GetComponent<BoxCollider>();
-                var waiting = !McsBotPlayerData.BoardingTrain && NavBridge.Arrived(BotOwner.Position, targetPos.Value, 2f);
-                if (waiting && McsBotPlayerData.TrainWaitUntil == 0f) McsBotPlayerData.TrainWaitUntil = Time.time + 30f;
-                if (waiting && (Time.time >= McsBotPlayerData.TrainWaitUntil || BotOwner.GetPlayer.ExfiltrationPoint != null
-                        && BotOwner.GetPlayer.ExfiltrationPoint != train)
-                    || McsBotPlayerData.BoardingTrain
-                    && (Time.time >= McsBotPlayerData.TrainWaitUntil || !ExfilData.Boarding(train) || !ExfilData.FloorInBox(box, targetPos.Value, out _)))
+                if (train == null || McsBotPlayerData.TrainWaitUntil > 0f && Time.time >= McsBotPlayerData.TrainWaitUntil
+                    || BotOwner.GetPlayer.ExfiltrationPoint != null && BotOwner.GetPlayer.ExfiltrationPoint != train)
+                    return StopTrainEscort("trainUnavailable");
+                if (McsBotPlayerData.BoardingTrain)
                 {
-                    BotOwner.StopMove();
-                    McsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
-                    McsBotPlayerData.TargetPos = null;
-                    McsBotPlayerData.MoveResetRequested = true;
-                    BotOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.Negative });
-                    return true;
+                    var plan = McsBotPlayerData.TrainPlan;
+                    if (!plan.TrainSettled || plan.Train != train || !ExfilData.OnTrain(BotOwner.GetPlayer, plan))
+                        return StopTrainEscort("trainInterrupted");
                 }
-                if (waiting && !CanShootNow())
-                {
-                    BotOwner.StopMove();
-                    BotOwner.Mover._lastTimePosChanged = Time.time;
-                    if (Time.time < McsBotPlayerData.NextTrainProbe) return false;
-                    McsBotPlayerData.NextTrainProbe = Time.time + 1f;
-                    if (!ExfilData.WaitingOutside(BotOwner.GetPlayer, train, box)
-                        || !ExfilData.TrainFloor(train, box, BotOwner.Position, out var floor)) return false;
-                    McsBotPlayerData.TargetPos = floor;
-                    McsBotPlayerData.BoardingTrain = true;
-                    McsBotPlayerData.TrainWaitUntil = Time.time + 30f;
-                    _nextUpdatePosTime = 0f;
-                    return true;
-                }
-                if (waiting) return true;
-            }
-            if (McsBotPlayerData.BoardingTrain && McsBotPlayerData.TrainExit == null)
-            {
-                BotOwner.StopMove();
-                McsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
-                McsBotPlayerData.TargetPos = null;
-                McsBotPlayerData.MoveResetRequested = true;
-                return true;
+                else if (NavBridge.Arrived(BotOwner.Position, targetPos.Value, 2f)) return WaitForTrain(train);
+                else if (McsBotPlayerData.TrainArrivalFrame >= 0) return StopTrainEscort("leftPlatform");
             }
             if (NavBridge.Arrived(BotOwner.Position, targetPos.Value, McsBotPlayerData.BoardingTrain ? 0.5f : 2f)
                 && (McsBotPlayerData.EscortZone is TransitData transit && transit.IsCustomsBus(BotOwner.GetPlayer.Location)
@@ -876,7 +895,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     : McsBotPlayerData.EscortZone == null || McsBotPlayerData.EscortZone.Inside(BotOwner.Position))
                 && (!ExfilData.CooperationExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
                     || McsBotPlayerData.EscortZone is ExfilData coop && coop.CooperationEntered(McsBotPlayerData.LeadPlayer))
-                && (!McsBotPlayerData.BoardingTrain || ExfilData.OnTrain(BotOwner.GetPlayer, McsBotPlayerData.TrainExit)))
+                && (!McsBotPlayerData.BoardingTrain || McsBotPlayerData.TrainPlan.TrainSettled))
             {
                 McsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
                 BotOwner.TalkMsg(new McsMsg
@@ -2018,6 +2037,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             var groundPos = BotOwner.Position;
+            // 登车只执行一次。动作已结束时先交给 EndEscort 核实，禁止普通寻路重新投影到车下。
+            if (McsBotPlayerData.EscortExit == "EXFIL_Train" && (McsBotPlayerData.BoardingTrain || McsBotPlayerData.TrainExit == null
+                || NavBridge.Arrived(groundPos, escortPos.Value, 2f)))
+            {
+                _currentMoveTarget = groundPos;
+                _lastCalcCorners = [groundPos];
+                nextUpdateTime = 0.5f;
+                return;
+            }
             McsBotPlayerData.ClearanceStop = null;
             if (TrapAvoidanceMgr.FlareExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
                 && TrapAvoidanceMgr.Current?.HasClearance(BotOwner) != true)
@@ -2186,7 +2214,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 return true;
             }
             var d2Target = mcsBotPlayerData?.D2Switch != null && mcsBotPlayerData.TargetPos == targetPos && !_followingLead;
-            if (bus == null && travel && (d2Target ? mcsBotPlayerData.ProxyTargetId == SwitchData.D2Button
+            if (bus == null && travel && (_followingLead || mcsBotPlayerData?.TrainExit == null) && (d2Target ? mcsBotPlayerData.ProxyTargetId == SwitchData.D2Button
                 && NavBridge.TryPanelGap(BotOwner, targetPos, path) : NavBridge.TryPlanStepDown(BotOwner, targetPos, path)))
             {
                 _currentMoveRetries = 0;
