@@ -21,14 +21,9 @@ namespace MiyakoCarryService.Client.Patches.Bots
         [ThreadStatic]
         private static bool _isPropagating;
 
-        [ThreadStatic]
-        private static bool _blockedThisCall;
-
         [PatchPrefix]
         public static bool Prefix(BotGroupHostility __instance, IPlayer player)
         {
-            _blockedThisCall = false;
-
             if (player == null)
             {
                 return true;
@@ -44,7 +39,6 @@ namespace MiyakoCarryService.Client.Patches.Bots
             {
                 if (McsMgr.IsMcsBotPlayer(player.ProfileId))
                 {
-                    _blockedThisCall = true;
                     return false;
                 }
             }
@@ -56,7 +50,6 @@ namespace MiyakoCarryService.Client.Patches.Bots
 
             if (Tools.IsForbiddenEnemy(player))
             {
-                _blockedThisCall = true;
                 return false;
             }
 
@@ -92,12 +85,10 @@ namespace MiyakoCarryService.Client.Patches.Bots
         }
 
         [PatchPostfix]
-        public static void Postfix(BotGroupHostility __instance, IPlayer player)
+        public static void Postfix(BotGroupHostility __instance, IPlayer player, bool __runOriginal)
         {
-            var blocked = _blockedThisCall;
-            _blockedThisCall = false;
-
-            if (player == null || _isPropagating || blocked)
+            // SAIN 也会拒绝尚未就绪的 AI；任一前缀取消加敌后都不能向护航小队传播。
+            if (!__runOriginal || player == null || _isPropagating)
             {
                 return;
             }
