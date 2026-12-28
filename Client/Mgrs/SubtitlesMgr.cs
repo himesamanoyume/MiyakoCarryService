@@ -12,6 +12,7 @@ using MiyakoCarryService.Client.Models;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
 using Il2CppInterop.Runtime.Injection;
+using Il2CppInterop.Runtime.Attributes;
 using MiyakoCarryService.Client.Events;
 using MiyakoCarryService.Client.Mgrs;
 
@@ -290,11 +291,7 @@ namespace MiyakoCarryService.Client.Mgrs
 
                 if (isMyMcsBotPlayer)
                 {
-                    if (!ShouldSilencePhrases(mcsLeadPlayer))
-                    {
-                        mcsBotPlayer.AIData.BotOwner.BotTalk.TrySay(msg.PhraseTrigger);
-                    }
-                    ShowMsg(mcsLeadPlayer, mcsBotPlayer, msg);
+                    SpeakAndShow(mcsLeadPlayer, mcsBotPlayer, msg);
                 }
                 else
                 {
@@ -313,12 +310,16 @@ namespace MiyakoCarryService.Client.Mgrs
             }
             else
             {
-                if (!ShouldSilencePhrases(mcsLeadPlayer))
-                {
-                    mcsBotPlayer.AIData.BotOwner.BotTalk.TrySay(msg.PhraseTrigger);
-                }
-                ShowMsg(mcsLeadPlayer, mcsBotPlayer, msg);
+                SpeakAndShow(mcsLeadPlayer, mcsBotPlayer, msg);
             }
+        }
+
+        [HideFromIl2Cpp]
+        private void SpeakAndShow(Player lead, Player bot, McsMsg msg)
+        {
+            if (!ShouldSilencePhrases(lead) && !SAINUtils.TrySay(bot, msg.PhraseTrigger))
+                bot.AIData?.BotOwner?.BotTalk?.TrySay(msg.PhraseTrigger);
+            ShowMsg(lead, bot, msg);
         }
 
         private bool ShouldSilencePhrases(Player mcsLeadPlayer)

@@ -7,6 +7,7 @@ using MiyakoCarryService.Client.Models;
 using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Events;
 using SPTushonka.Reflection.Patching;
+using MiyakoCarryService.Client.Patches.SAIN;
 using EFT;
 using EFT.Communications;
 using System;
@@ -21,12 +22,14 @@ namespace MiyakoCarryService.Client
     [BepInPlugin(McsGUID, McsPluginName, BepInExClientVersion)]
     [BepInProcess(EFTapp)]
     [BepInDependency(BigBrainGUID, BepInDependency.DependencyFlags.HardDependency)]
+    [BepInDependency(SAINGUID, BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class MiyakoCarryServicePlugin : BasePlugin
     {
         public const string BepInExClientVersion = "1.99.1";
         public static System.Version ClientVersion { get; } = new(BepInExClientVersion);
         public const string EFTapp = "EscapeFromTarkov.exe";
         public const string McsGUID = "top.himesamanoyume.miyakocarryservice";
+        public const string SAINGUID = "me.sol.sain";
         public const string FikaGUID = "com.fika.core";
         public const string BigBrainGUID = "xyz.drakia.bigbrain";
 #if DEBUG
@@ -110,11 +113,14 @@ namespace MiyakoCarryService.Client
             McsPluginClientConfig = McsRequestHandler.GetMcsPluginClientConfig();
             EnableAllPatches();
             GameLoop.Instance.Init();
+            if (IL2CPPChainloader.Instance.Plugins.TryGetValue(SAINGUID, out var sain) && sain.Instance != null)
+                SainPlayVoiceLinePatch.Install(_patchManager, sain.Instance.GetType().Assembly);
             Extensibility.McsSubsystemBootstrap.OnClientStarted?.Invoke();
         }
 
         public override bool Unload()
         {
+            SainPlayVoiceLinePatch.Uninstall(_patchManager);
             if (MiyakoCarryServiceSingleton<GameLoop>.Instantiated)
             {
                 GameLoop.Instance.Destroy();

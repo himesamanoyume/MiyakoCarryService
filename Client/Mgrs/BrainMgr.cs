@@ -165,6 +165,7 @@ namespace MiyakoCarryService.Client.Mgrs
             if (hasCustomLayer)
             {
                 LayerUtils.McsRemoveNonKeepLayers(botOwner, Classification.KeepLayerNames);
+                if (McsMgr.IsMcsBotPlayer(botOwner.ProfileId)) SAINUtils.ReleaseLayer(botOwner);
             }
         }
     }
