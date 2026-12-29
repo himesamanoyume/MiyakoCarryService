@@ -1,3 +1,4 @@
+#if DEBUG
 using MiyakoCarryService.Client.Models;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
@@ -99,3 +100,4 @@ namespace MiyakoCarryService.Client.Test.Model
         }
     }
 }
+#endif

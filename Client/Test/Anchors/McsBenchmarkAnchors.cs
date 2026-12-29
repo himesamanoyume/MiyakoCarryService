@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Collections.Generic;
 using MiyakoCarryService.Client.Test.Model;
 using UnityEngine;
@@ -155,3 +156,4 @@ namespace MiyakoCarryService.Client.Test.Anchors
         }
     }
 }
+#endif

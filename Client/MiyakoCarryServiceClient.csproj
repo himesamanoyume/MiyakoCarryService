@@ -18,10 +18,9 @@
     <Trademark>https://sp-mod.com/mod/2709/miyako-carry-service</Trademark>
     <RootNamespace>MiyakoCarryService.Client</RootNamespace>
   </PropertyGroup>
-  <!-- 基准测试代码只存在于 Debug 构建；Release 整目录剔除，生产版本不含任何基准测试代码。
-       生产侧唯一的中性接缝是 Client\Extensibility\McsSubsystemBootstrap.cs（Release 下无订阅者）。 -->
-  <ItemGroup Condition="'$(Configuration)' == 'Release'">
-    <Compile Remove="Test\**\*.cs" />
+  <!-- 在源码的 DEBUG 条件之外，非 Debug 构建也从编译清单排除整个测试目录。 -->
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Compile Remove="Test\**\*.cs;Extensibility\McsSubsystemBootstrap.cs" />
     <None Remove="Test\**" />
   </ItemGroup>
   <ItemGroup>

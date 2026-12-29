@@ -1,3 +1,4 @@
+#if DEBUG
 using System;
 using EFT;
 using EFT.HealthSystem;
@@ -78,3 +79,4 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
     }
 }
+#endif

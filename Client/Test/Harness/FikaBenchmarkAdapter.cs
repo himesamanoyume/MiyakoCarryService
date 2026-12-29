@@ -1,3 +1,4 @@
+#if DEBUG
 using System;
 using System.Reflection;
 using System.Threading.Tasks;
@@ -280,3 +281,4 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
     }
 }
+#endif

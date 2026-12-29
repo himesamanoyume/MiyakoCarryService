@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Collections;
 using System.Collections.Generic;
 using Comfort.Common;
@@ -563,3 +564,4 @@ namespace MiyakoCarryService.Client.Test.Tests
         }
     }
 }
+#endif

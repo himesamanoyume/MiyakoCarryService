@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Reflection;
 using EFT;
 using HarmonyLib;
@@ -44,3 +45,4 @@ namespace MiyakoCarryService.Client.Test.Harness.Patches
         }
     }
 }
+#endif

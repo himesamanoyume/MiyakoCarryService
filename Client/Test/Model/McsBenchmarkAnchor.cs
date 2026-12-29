@@ -1,3 +1,4 @@
+#if DEBUG
 using UnityEngine;
 
 namespace MiyakoCarryService.Client.Test.Model
@@ -64,3 +65,4 @@ namespace MiyakoCarryService.Client.Test.Model
         }
     }
 }
+#endif

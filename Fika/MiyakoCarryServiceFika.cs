@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
+#if DEBUG
 using System.Threading.Tasks;
+#endif
 using MiyakoCarryService.Fika.Packets;
 using MiyakoCarryService.Client.Mgrs;
 using Fika.Core.Modding.Events;
@@ -12,7 +14,9 @@ using Fika.Core.Modding;
 using EFT;
 using Fika.Core.Networking.LiteNetLib;
 using MiyakoCarryService.Client.Events;
+#if DEBUG
 using MiyakoCarryService.Client.Extensibility;
+#endif
 using MiyakoCarryService.Client;
 using MiyakoCarryService.Fika.Patches;
 using MiyakoCarryService.Client.Patches.Events;
@@ -55,8 +59,10 @@ namespace MiyakoCarryService.Fika
                 patch.Enable();
             }
 
+#if DEBUG
             McsSubsystemBootstrap.PrepareMultiplayerHostForBenchmarkRaid = PrepareHostForBenchmarkRaid;
             McsSubsystemBootstrap.IsMultiplayerHostReadyForBenchmarkRaid = IsFikaHostReady;
+#endif
 
             FikaEventDispatcher.SubscribeEvent<FikaNetworkManagerCreatedEvent>(OnFikaNetworkCreated);
             McsEventApi.Subscribe<SubtitlesMgrHandleFikaEvent>(SendTalkMsgPacket, this);
@@ -65,6 +71,7 @@ namespace MiyakoCarryService.Fika
             McsEventApi.Subscribe<ConfigEntrySettingChangedEvent>(SendMcsBotPlayerConfigPacket, this);
         }
 
+#if DEBUG
         /// <summary>
         /// 基准测试进图前的准备：走 Fika 自己的开房流程，把 GroupId / ClientType = Host / RaidCode 等备好。
         ///
@@ -119,9 +126,16 @@ namespace MiyakoCarryService.Fika
         {
             return FikaBackendUtils.IsServer && !string.IsNullOrEmpty(FikaBackendUtils.GroupId);
         }
+#endif
 
         public void OnDestroy()
         {
+#if DEBUG
+            if (McsSubsystemBootstrap.PrepareMultiplayerHostForBenchmarkRaid == PrepareHostForBenchmarkRaid)
+                McsSubsystemBootstrap.PrepareMultiplayerHostForBenchmarkRaid = null;
+            if (McsSubsystemBootstrap.IsMultiplayerHostReadyForBenchmarkRaid == IsFikaHostReady)
+                McsSubsystemBootstrap.IsMultiplayerHostReadyForBenchmarkRaid = null;
+#endif
             foreach (var patch in _patches)
             {
                 patch.Disable();

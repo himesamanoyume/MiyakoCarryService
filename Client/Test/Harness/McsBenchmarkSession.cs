@@ -1,3 +1,4 @@
+#if DEBUG
 using MiyakoCarryService.Client.Test.Config;
 using MiyakoCarryService.Client.Test.Model;
 
@@ -80,3 +81,4 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
     }
 }
+#endif

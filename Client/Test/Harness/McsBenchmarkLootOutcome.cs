@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Collections.Concurrent;
 
 namespace MiyakoCarryService.Client.Test.Harness
@@ -57,3 +58,4 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
     }
 }
+#endif

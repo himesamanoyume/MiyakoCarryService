@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Reflection;
 using EFT;
 using HarmonyLib;
@@ -48,3 +49,4 @@ namespace MiyakoCarryService.Client.Test.Harness.Patches
     //   · 更要命的是它**确定性崩溃**：脚本重载之后，`Install()` 走到它这一步时
     //     MonoMod 在 `Detour.Apply → GetFunctionPointer` 上把进程搞崩（两次日志逐字相同，见 SKILL §4.40）。
 }
+#endif

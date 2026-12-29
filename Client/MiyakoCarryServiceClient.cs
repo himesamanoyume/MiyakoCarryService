@@ -129,7 +129,9 @@ namespace MiyakoCarryService.Client
             }
             EnableAllPatches();
             GameLoop.Instance.Init();
+#if DEBUG
             Extensibility.McsSubsystemBootstrap.OnClientStarted?.Invoke();
+#endif
         }
 
         private void OnLog(string condition, string stackTrace, LogType type)
