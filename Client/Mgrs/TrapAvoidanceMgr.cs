@@ -308,15 +308,15 @@ namespace MiyakoCarryService.Client.Mgrs
             return -1;
         }
 
-        internal bool WoodsBarrier(BotOwner owner, Vector3[] path, out int index, out ObstacleData.Area hit, out float height)
+        internal bool TransitBarrier(BotOwner owner, int rail, Vector3[] path, out int index, out ObstacleData.Area hit, out float height)
         {
             index = FirstHit(owner, owner.Position, path, 1, out hit, out height);
-            return index > 0 && hit.Wire && Bots.Navigation.NavBridge.WoodsLandingWire(hit.Center);
+            return index > 0 && hit.Wire && Bots.Navigation.NavBridge.LandingWire(rail, hit.Center);
         }
 
-        internal bool TryTransitTurn(BotOwner owner, ref Vector3[] path, float limit)
+        internal bool TryTransitTurn(BotOwner owner, int rail, ref Vector3[] path, float limit)
         {
-            if (!WoodsBarrier(owner, path, out var index, out var hit, out var height)) return false;
+            if (!TransitBarrier(owner, rail, path, out var index, out var hit, out var height)) return false;
             var prefix = new List<Vector3> { owner.Position };
             for (var j = 1; j < index; j++) prefix.Add(path[j]);
             var remaining = limit - NavGapDetector.PathLength(prefix.ToArray());

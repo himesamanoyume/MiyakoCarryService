@@ -24,15 +24,26 @@ namespace MiyakoCarryService.Client.Datas
             _colliders = transitPoint.transform.GetComponentsInChildren<Collider>().ToList();
         }
 
-        internal bool TryWoodsLanding(BotOwner owner, Vector3 start, Vector3 target, Vector3 lastSafe, float limit, out Vector3[] route)
+        internal bool MatchesRail(int rail) => TransitPoint is { IsActive: true } point && point.parameters.id == rail
+            && (rail, point.parameters.location, point.parameters.name) is (18, "bigmap", "REZ_TRANSIT_18")
+                or (19, "Woods", "REZ_TRANSIT_19") or (20, "Lighthouse", "REZ_TRANSIT_20");
+
+        // 只替换被最后一道围栏挡住的尾段，保留已验证的楼梯和铁路，不改变转移目标的身份。
+        internal bool TryRailLanding(BotOwner owner, int rail, Vector3[] original, int index, float limit, out Vector3[] route)
         {
             route = null;
             var point = TransitPoint;
-            if (point == null || !point.IsActive || point.parameters.id != 19 || point.parameters.location != "Woods"
-                || NavBridge.ReserveTransit(owner.GetPlayer.Location, point.parameters.name, target) != 19
+            var target = original[^1];
+            var start = owner.Position;
+            if (rail is not (19 or 20) || !MatchesRail(rail) || index < 1 || index >= original.Length
+                || NavBridge.ReserveTransit(owner.GetPlayer.Location, point.parameters.name, target) != rail
                 || point.GetComponent<BoxCollider>() is not { enabled: true, isTrigger: true } box || !box.gameObject.activeInHierarchy
                 || !TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.75f) || TrapAvoidanceMgr.Current is not { } traps) return false;
 
+            var prefix = original[..index];
+            prefix[0] = start;
+            var lastSafe = prefix[^1];
+            if (prefix.Length > 1 && (traps.FirstBarrier(owner, start, prefix, out _) || !traps.ClearDetour(owner, prefix, string.Empty))) return false;
             var choices = new List<(Vector3 Floor, bool Blocked, float Distance)>();
             for (var i = 0; i < 18; i++)
             {
@@ -52,10 +63,12 @@ namespace MiyakoCarryService.Client.Datas
             for (var i = 0; i < choices.Count && i < 8; i++)
             {
                 var foot = choices[i].Floor;
-                if (!NavBridge.TryLeg(start, foot, out var leg) || NavGapDetector.PathLength(leg) > limit) continue;
+                if (!NavBridge.TryLeg(lastSafe, foot, out var tail) || !NavBridge.Arrived(tail[0], lastSafe, 0.25f)) continue;
+                Vector3[] leg = [.. prefix, .. tail[1..]];
+                if (NavGapDetector.PathLength(leg) > limit) continue;
                 if (traps.FirstBarrier(owner, start, leg, out var barrier)
-                    && (!barrier.Wire || !NavBridge.WoodsLandingWire(barrier.Center) || turns++ >= 2 || !traps.TryTransitTurn(owner, ref leg, limit))) continue;
-                if (!TrapAvoidanceMgr.Contains(box, leg[^1] + Vector3.up * 0.75f) || !NavBridge.Arrived(leg[^1], foot, 0.25f)
+                    && (!barrier.Wire || !NavBridge.LandingWire(rail, barrier.Center) || turns++ >= 2 || !traps.TryTransitTurn(owner, rail, ref leg, limit))) continue;
+                if (!Inside(leg[^1]) || !TrapAvoidanceMgr.Contains(box, leg[^1] + Vector3.up * 0.75f) || !NavBridge.Arrived(leg[^1], foot, 0.25f)
                     || !NavGapDetector.CanStand(leg[^1]) || !traps.ClearDetour(owner, leg, string.Empty)) continue;
                 route = leg;
                 return true;
