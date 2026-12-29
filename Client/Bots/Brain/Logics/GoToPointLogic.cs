@@ -25,6 +25,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
 
+            if (WalkTerrain(mcsBotPlayerData, _baseLogic)) return;
             var leadPlayer = mcsBotPlayerData.LeadPlayer;
             var botToLeaderSqrDistance = BotOwner.Position.McsSqrDistance(leadPlayer.Position);
             BotOwner.Steering.LookToMovingDirection();

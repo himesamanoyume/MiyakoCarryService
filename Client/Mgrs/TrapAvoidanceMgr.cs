@@ -121,35 +121,38 @@ namespace MiyakoCarryService.Client.Mgrs
                 {
                     if (shape == null || !shape.enabled || !shape.gameObject.activeInHierarchy) continue;
                     var barbed = trap is BarbedWireData || trap is DamageTriggerData { DamageTrigger: BarbedWire };
-                    if (shape is BoxCollider box)
+                    if (shape is BoxCollider field && trap is BorderZoneData { BorderZone: Minefield })
+                        _areas.Add(ObstacleData.Area.MinefieldBox(field));
+                    else if (shape is BoxCollider box)
                         _areas.Add(new ObstacleData.Area(box.transform.localToWorldMatrix, box.transform.TransformPoint(box.center), box.size, barbed, sniper,
                             trap is DamageTriggerData { DamageTrigger: FlameDamageTrigger }));
-                    else
-                        _areas.Add(new ObstacleData.Area(Matrix4x4.identity, shape.bounds.center, shape.bounds.size, barbed, sniper));
+                    else if (barbed) _areas.Add(ObstacleData.Area.WorldBody(shape.bounds.center, shape.bounds.size, true));
+                    else _areas.Add(new ObstacleData.Area(Matrix4x4.identity, shape.bounds.center, shape.bounds.size, false, sniper));
                 }
             }
             foreach (var (mine, trigger, shape) in _mines)
             {
                 if (mine == null || trigger == null || !trigger.isActiveAndEnabled || shape == null || !shape.enabled || !shape.isTrigger
                     || !ArmedMine(mine._mineData.IsDummy, ClearedMine(mine), ExplodedMine(mine))) continue;
-                if (shape is BoxCollider box)
-                    _areas.Add(new ObstacleData.Area(box.transform.localToWorldMatrix, box.transform.TransformPoint(box.center), box.size, false, borderOnly: true));
-                else _areas.Add(new ObstacleData.Area(Matrix4x4.identity, shape.bounds.center, shape.bounds.size, false, borderOnly: true));
+                _areas.Add(ObstacleData.Area.WorldBody(shape.bounds.center, shape.bounds.size, false));
             }
-            var zones = Comfort.Common.Singleton<GameWorld>.Instance?.BorderZones;
+            var world = Comfort.Common.Singleton<GameWorld>.Instance;
+            var woods = world?.MainPlayer?.Location == "Woods";
+            var zones = world?.BorderZones;
             if (zones == null) return;
             foreach (var zone in zones)
             {
                 if (zone == null || !zone.gameObject.activeInHierarchy || zone.Collider is not { enabled: true } box
                     || !box.gameObject.activeInHierarchy) continue;
                 var sniper = zone as SniperFiringZone;
-                if (sniper == null ? !_streets || zone is not Minefield
+                if (sniper == null ? !(_streets || woods) || zone is not Minefield
                     : !_streets && sniper._playersWithImmuneToFire?.flareTypeForImmune != FlareEventType.ExitActivate) continue;
                 var center = box.transform.TransformPoint(box.center);
                 var recorded = false;
                 foreach (var area in _areas)
                     if (area.Sniper == sniper && area.Center == center) { recorded = true; break; }
-                if (!recorded) _areas.Add(new ObstacleData.Area(box.transform.localToWorldMatrix, center, box.size, false, sniper));
+                if (!recorded) _areas.Add(sniper == null ? ObstacleData.Area.MinefieldBox(box)
+                    : new ObstacleData.Area(box.transform.localToWorldMatrix, center, box.size, false, sniper));
             }
         }
 

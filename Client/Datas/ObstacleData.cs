@@ -18,16 +18,35 @@ namespace MiyakoCarryService.Client.Datas
             private readonly bool _borderOnly;
             internal bool AllowBackOut => _borderOnly;
             private readonly Vector3 _physical;
+            private readonly float _bodyOffset;
+            private readonly BoxCollider _sheared;
+            internal Vector3 Extent => _extent;
+
+            internal static Area WorldBody(Vector3 center, Vector3 size, bool wire) =>
+                new(Matrix4x4.identity, center, size, wire, body: true);
+
+            internal static Area MinefieldBox(BoxCollider box)
+            {
+                var matrix = box.transform.localToWorldMatrix;
+                var shear = Mathf.Abs(Vector3.Dot(matrix.MultiplyVector(Vector3.right).normalized,
+                    matrix.MultiplyVector(Vector3.forward).normalized)) > 0.01f;
+                return new Area(matrix, box.transform.TransformPoint(box.center), box.size, false, sheared: shear ? box : null);
+            }
+
             internal readonly EFT.Interactive.SniperFiringZone Sniper;
 
-            internal Area(Matrix4x4 matrix, Vector3 center, Vector3 size, bool wire, EFT.Interactive.SniperFiringZone sniper = null, bool borderOnly = false)
+            internal Area(Matrix4x4 matrix, Vector3 center, Vector3 size, bool wire, EFT.Interactive.SniperFiringZone sniper = null, bool borderOnly = false,
+                bool body = false, BoxCollider sheared = null)
             {
                 Center = center;
                 Wire = wire;
                 _borderOnly = wire || borderOnly;
+                _bodyOffset = body ? 0.9f : 0f;
+                _sheared = sheared;
                 _physical = size * 0.5f;
                 Sniper = sniper;
-                _half = (size + new Vector3(0.6f, 0.1f, 0.1f)) * 0.5f;
+                var padding = body ? (wire ? 0.3f : 0.5f) : 0f;
+                _half = _physical + (body ? new Vector3(padding, 0.95f, padding) : new Vector3(0.3f, 0.05f, 0.05f));
                 _inverse = matrix.inverse;
                 _x = matrix.MultiplyVector(Vector3.right * _half.x);
                 _y = matrix.MultiplyVector(Vector3.up * _half.y);
@@ -60,8 +79,24 @@ namespace MiyakoCarryService.Client.Datas
             {
                 enter = 0f;
                 leave = 1f;
-                var a = from - Center;
-                var b = to - Center;
+                if (_sheared != null && _sheared.enabled && _sheared.gameObject.activeInHierarchy)
+                {
+                    var bounds = _sheared.bounds;
+                    bounds.Expand(1.2f);
+                    var span = to - from;
+                    if (!bounds.Contains(from) && (!bounds.IntersectRay(new Ray(from, span), out var near) || near > span.magnitude)) return false;
+                    var count = Mathf.Max(1, Mathf.CeilToInt(span.magnitude / 0.4f));
+                    for (var i = 0; i <= count; i++)
+                    {
+                        var foot = Vector3.Lerp(from, to, (float)i / count);
+                        if ((_sheared.ClosestPoint(foot) - foot).sqrMagnitude > 0.36f) continue;
+                        enter = leave = (float)i / count;
+                        return true;
+                    }
+                    return false;
+                }
+                var a = from - Center + Vector3.up * _bodyOffset;
+                var b = to - Center + Vector3.up * _bodyOffset;
                 if (Mathf.Min(a.x, b.x) > _extent.x || Mathf.Max(a.x, b.x) < -_extent.x
                     || Mathf.Min(a.z, b.z) > _extent.z || Mathf.Max(a.z, b.z) < -_extent.z
                     || Mathf.Min(a.y, b.y) > _extent.y || Mathf.Max(a.y, b.y) < -_extent.y) return false;
@@ -74,8 +109,9 @@ namespace MiyakoCarryService.Client.Datas
             // 出生在危险区内时允许沿同侧向外移动，不能把一次穿过整个盒子的路线当作脱困。
             internal bool MovingOut(Vector3 from, Vector3 to)
             {
-                var a = _inverse.MultiplyVector(from - Center);
-                var b = _inverse.MultiplyVector(to - Center);
+                if (_sheared != null || _bodyOffset > 0f && !Wire) return false;
+                var a = _inverse.MultiplyVector(from - Center + Vector3.up * _bodyOffset);
+                var b = _inverse.MultiplyVector(to - Center + Vector3.up * _bodyOffset);
                 if (Mathf.Abs(a.x) >= _half.x || Mathf.Abs(a.y) >= _half.y || Mathf.Abs(a.z) >= _half.z) return false;
                 if (from == to) return false;
                 if (_borderOnly) return (from - to).sqrMagnitude <= 9f && Mathf.Abs(from.y - to.y) <= 0.5f
@@ -89,7 +125,7 @@ namespace MiyakoCarryService.Client.Datas
             internal List<Vector3> Section(float height)
             {
                 var points = new List<Vector3>(6);
-                var center = Center;
+                var center = Center - Vector3.up * _bodyOffset;
                 void Slice(Vector3 edge, Vector3 u, Vector3 v)
                 {
                     if (Mathf.Abs(edge.y) < 0.00001f) return;

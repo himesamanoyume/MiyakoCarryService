@@ -1,6 +1,7 @@
 
 using DrakiaXYZ.BigBrain.Brains;
 using EFT;
+using MiyakoCarryService.Client.Extensions;
 
 namespace MiyakoCarryService.Client.Bots.Brain.Logics
 {
@@ -16,6 +17,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         public override void Update(CustomLayer.ActionData data)
         {
             if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
+            if (WalkTerrain(BotOwner.GetMcsBotPlayerData(), _baseLogic)) return;
             _baseLogic.UpdateNodeByMain(data);
         }
     }

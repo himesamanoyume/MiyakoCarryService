@@ -158,6 +158,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
             if (NavBridge.IsCrossing) return false;
             var type = CurrentAction.Type;
+            if ((type == typeof(GoToPointLogic) || type == typeof(RunToPointLogic) || type == typeof(EscortToPointByWayLogic)
+                || type == typeof(GoToExcuteProxyActionLogic)) && McsBotPlayerData != null && _currentMoveTarget.HasValue
+                && !CanShootNow() && !IsApproachingThreat() && NavBridge.TryOpenLeaf(BotOwner, McsBotPlayerData, _currentMoveTarget.Value))
+            {
+                RefreshStuckTimer();
+                return false;
+            }
             if ((type == typeof(GoToPointLogic) || type == typeof(RunToPointLogic)
                 || type == typeof(EscortToPointByWayLogic) || type == typeof(GoToExcuteProxyActionLogic))
                 && CurrentAction.Reason is not ("Mcs:MoveOutFriend" or "Mcs:FlankForClearShot" or "Mcs:TurnCover")

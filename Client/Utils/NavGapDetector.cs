@@ -264,6 +264,27 @@ namespace MiyakoCarryService.Client.Utils
             return Mathf.Abs(last.y - to.y) <= 0.3f;
         }
 
+        internal static bool UnevenFloor(float first, float second, float third) => Mathf.Abs(first) >= 0.14f
+            || Mathf.Abs(second - first) >= 0.14f || Mathf.Abs(third - second) >= 0.14f || Mathf.Abs(third) >= 0.28f;
+
+        internal static bool UnevenAhead(Vector3 at, Vector3 direction)
+        {
+            var step = Vector3.ProjectOnPlane(direction, Vector3.up).normalized * 0.45f;
+            return !Supported(at, out var start) || !Supported(start + step, out var first)
+                || !Supported(first + step, out var second) || !Supported(second + step, out var third)
+                || UnevenFloor(first.y - start.y, second.y - start.y, third.y - start.y);
+        }
+
+        internal static bool OpenLeaf(Vector3 at, Vector3 next, out RaycastHit hit)
+        {
+            var delta = next - at;
+            var reach = Mathf.Min(1.2f, delta.magnitude);
+            var mask = LayersMaskController.PlayerStaticCollisionsMask;
+            return (Physics.Raycast(at + Vector3.up, delta, out hit, reach, mask, QueryTriggerInteraction.Ignore)
+                || Physics.SphereCast(at + Vector3.up, 0.14f, delta, out hit, reach, mask, QueryTriggerInteraction.Ignore))
+                && Mathf.Abs(hit.normal.y) < 0.2f && hit.collider.GetComponentInParent<EFT.Interactive.Door>()?.DoorState == EFT.Interactive.EDoorState.Open;
+        }
+
         internal static bool BusTread(float step, float drift, float height, float rise) => Mathf.Abs(step) <= 0.3f
             && Mathf.Abs(drift) <= 0.4f && height >= Mathf.Min(0f, rise) - 0.1f && height <= Mathf.Max(0f, rise) + 0.1f;
 

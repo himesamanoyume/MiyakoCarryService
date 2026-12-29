@@ -28,6 +28,10 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private float _reuseDetourUntil;
         private Vector3 _lastBlockedPoint;
         private float _nextDetourTime;
+        private float _nextLeafCheck;
+        private float _leafSince;
+        private Vector3 _leafOrigin;
+        private int _leafIntent = -1;
         private float _detourEndTime;
         private float _avoidUntil;
         private float _nextReconnectTime;
@@ -1015,6 +1019,60 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 _avoidUntil = Time.time + 10f;
             }
             _detourEndTime = 0f;
+        }
+
+        internal static bool LeafBudget(float length, float original, float error) => original > 0f && length > 0f
+            && length <= original + 6f && error is >= 0f and <= 0.1f;
+
+        internal bool TryOpenLeaf(BotOwner owner, McsBotPlayerData state, Vector3 target)
+        {
+            var now = Time.time;
+            if (now < _nextLeafCheck || HasDetour || IsCrossing || state.TrainExit != null || state.ProxyDoor != null
+                || state.ClearanceStop != null || state.IsTaskRunning || owner.DoorOpener.Interacting
+                || TrapAvoidanceMgr.Current is not { } traps) return false;
+            _nextLeafCheck = now + 0.15f;
+            var at = owner.Position;
+            if (_leafIntent != state.IntentVersion || (at - _leafOrigin).sqrMagnitude > 0.0225f || now - _leafSince > 2f)
+            {
+                _leafIntent = state.IntentVersion;
+                _leafSince = now;
+                _leafOrigin = at;
+                return false;
+            }
+            var path = owner.Mover.ActualPathController?.CurPath;
+            if (now - _leafSince < 0.35f || path == null || path.CurIndex < 0 || path.CurIndex >= path.Length
+                || !Arrived(path.LastCorner(), target, 0.45f) || !owner.GetPlayer.MovementContext.IsGrounded
+                || !NavGapDetector.OpenLeaf(at, path.CurrentCorner(), out var hit)) return false;
+            _nextLeafCheck = now + 1.5f;
+            var normal = Vector3.ProjectOnPlane(hit.normal, Vector3.up).normalized;
+            var tangent = Vector3.Cross(normal, Vector3.up);
+            var center = hit.collider.bounds.center;
+            center.y = at.y;
+            var original = GetRemainingDistance(owner, target);
+            if (float.IsInfinity(original)) return false;
+            for (var i = 0; i < 4; i++)
+            {
+                var edge = center + tangent * ((i < 2 ? 0.95f : 1.25f) * (i % 2 == 0 ? 1f : -1f));
+                if (!TryVia(at, target, [edge + normal * 0.55f, edge - normal * 0.55f], out var route)
+                    || !LeafBudget(NavGapDetector.PathLength(route), original, Vector3.Distance(route[^1], target))
+                    || traps.FirstBarrier(owner, at, route, out _) || !traps.ClearDetour(owner, route, string.Empty)
+                    || state.EscortZone?.Crosses(route) == true) continue;
+                var clear = true;
+                for (var j = 1; j < route.Length; j++)
+                {
+                    var from = route[j - 1];
+                    var to = route[j];
+                    if (j > 1 && Arrived(to, at, 0.4f) || hit.collider.Raycast(new Ray(from + Vector3.up, to - from), out _, Vector3.Distance(from, to))
+                        || (from - center).sqrMagnitude < 6.25f && !NavGapDetector.Corridor(from, Vector3.MoveTowards(from, to, 3f), 1.75f, owner))
+                    { clear = false; break; }
+                }
+                if (!clear) continue;
+                state.WalkUntil = now + 1.5f;
+                ApplyRoute(owner, route, route[^1]);
+                Trace(owner, "openLeaf", at, target, true);
+                return true;
+            }
+            return false;
         }
 
         public bool TryPlanDetour(BotOwner botOwner, Vector3 target, out Vector3 point)
