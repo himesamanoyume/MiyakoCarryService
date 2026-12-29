@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Collections.Generic;
 
 namespace MiyakoCarryService.Client.Test.Harness
@@ -186,3 +187,4 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
     }
 }
+#endif

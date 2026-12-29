@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Collections.Generic;
 using EFT;
 using UnityEngine;
@@ -93,3 +94,4 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
     }
 }
+#endif

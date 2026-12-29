@@ -1,3 +1,4 @@
+#if DEBUG
 using DrakiaXYZ.BigBrain.Brains;
 using EFT;
 
@@ -34,3 +35,4 @@ namespace MiyakoCarryService.Client.Test.Bots
         }
     }
 }
+#endif

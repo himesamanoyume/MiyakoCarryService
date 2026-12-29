@@ -1,3 +1,4 @@
+#if DEBUG
 using System;
 using System.ComponentModel;
 
@@ -20,3 +21,4 @@ namespace MiyakoCarryService.Client.Test.Model
         Transfer = 2,
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 using System;
 using EFT;
 using MiyakoCarryService.Client.Mgrs;
@@ -115,3 +116,4 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
     }
 }
+#endif

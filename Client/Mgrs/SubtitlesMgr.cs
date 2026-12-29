@@ -281,6 +281,7 @@ namespace MiyakoCarryService.Client.Mgrs
             {
                 var myPlayer = Singleton<GameWorld>.Instance.MainPlayer;
 
+#if DEBUG
                 // "这个护航是不是本机的"：外部子系统可以接管（见 McsSubsystemBootstrap.ResolveLocalMcsBotPlayerOwnership）。
                 // 基准测试里老板是假 AI 老板，护航的 squad 挂在它名下，按"真玩家 == 老板"判定会认不出来，
                 // 于是字幕被当成"对端玩家的护航"走 Fika 通知发出去 —— 单机没人接，字幕整条丢失。
@@ -288,6 +289,9 @@ namespace MiyakoCarryService.Client.Mgrs
                     && (Extensibility.McsSubsystemBootstrap.ResolveLocalMcsBotPlayerOwnership
                             ?.Invoke(myPlayer.ProfileId, mcsBotPlayer.ProfileId)
                         ?? McsMgr.IsMyMcsBotPlayer(myPlayer.ProfileId, mcsBotPlayer.ProfileId));
+#else
+                var isMyMcsBotPlayer = myPlayer != null && McsMgr.IsMyMcsBotPlayer(myPlayer.ProfileId, mcsBotPlayer.ProfileId);
+#endif
 
                 if (isMyMcsBotPlayer)
                 {

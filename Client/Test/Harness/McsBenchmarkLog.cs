@@ -1,3 +1,4 @@
+#if DEBUG
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
 
@@ -63,3 +64,4 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
     }
 }
+#endif

@@ -1,3 +1,4 @@
+#if DEBUG
 using System;
 using System.Threading.Tasks;
 using EFT;
@@ -7,7 +8,7 @@ namespace MiyakoCarryService.Client.Extensibility
 {
     /// <summary>
     /// 外部子系统（调试 / 测试工具）的挂载点。
-    /// 生产环境无订阅者：委托为 null 时零开销、零行为改变。
+    /// 仅在 Debug 构建中提供，Release 不保留挂载点。
     /// </summary>
     public static class McsSubsystemBootstrap
     {
@@ -113,3 +114,4 @@ namespace MiyakoCarryService.Client.Extensibility
         public static Func<bool> SuppressMcsBotPlayerDamageGuard;
     }
 }
+#endif

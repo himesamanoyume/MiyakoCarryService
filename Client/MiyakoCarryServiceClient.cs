@@ -115,7 +115,9 @@ namespace MiyakoCarryService.Client
             GameLoop.Instance.Init();
             if (IL2CPPChainloader.Instance.Plugins.TryGetValue(SAINGUID, out var sain) && sain.Instance != null)
                 SainPlayVoiceLinePatch.Install(_patchManager, sain.Instance.GetType().Assembly);
+#if DEBUG
             Extensibility.McsSubsystemBootstrap.OnClientStarted?.Invoke();
+#endif
         }
 
         public override bool Unload()

@@ -3350,7 +3350,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             if (previous != null)
             {
                 BotOwner.ShootData?.EndShoot();
+#if DEBUG
                 Extensibility.McsSubsystemBootstrap.OnRetarget?.Invoke(BotOwner, previous, goalEnemy);
+#endif
                 if (goalEnemy?.IsVisible == true)
                 {
                     if (TurnAngle(goalEnemy) >= 100f) _lastLargeTurn = time;

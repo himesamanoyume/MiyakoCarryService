@@ -8,7 +8,9 @@ using EFT;
 using EFT.UI.Matchmaker;
 using MiyakoCarryService.Client.Bots.Navigation;
 using MiyakoCarryService.Client.Events;
+#if DEBUG
 using MiyakoCarryService.Client.Extensibility;
+#endif
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Extensions.ToIl2Cpp;
 using MiyakoCarryService.Client.Misc;
@@ -625,10 +627,11 @@ namespace MiyakoCarryService.Client.Mgrs
 
         public bool IsMcsMemberPlayer(string mcsBotPlayerId, out Player mcsLeadPlayer)
         {
-            // 产线：老板就是真玩家。基准测试把老板换成假 AI 老板时，由接缝把"本机老板"指过去 ——
-            // 否则护航会被当成"对端玩家的"，代理完成会走 Fika 分支发包给不存在的对端。
-            mcsLeadPlayer = McsSubsystemBootstrap.ResolveLocalLeadPlayer?.Invoke()
-                            ?? Singleton<GameWorld>.Instance.MainPlayer;
+#if DEBUG
+            mcsLeadPlayer = McsSubsystemBootstrap.ResolveLocalLeadPlayer?.Invoke() ?? Singleton<GameWorld>.Instance.MainPlayer;
+#else
+            mcsLeadPlayer = Singleton<GameWorld>.Instance.MainPlayer;
+#endif
             if (mcsLeadPlayer == null)
             {
                 return false;

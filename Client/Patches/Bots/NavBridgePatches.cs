@@ -3,7 +3,9 @@ using EFT;
 using EFT.ObstacleCollision;
 using HarmonyLib;
 using MiyakoCarryService.Client.Bots.Navigation;
+#if DEBUG
 using MiyakoCarryService.Client.Extensibility;
+#endif
 using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Extensions;
 using SPTushonka.Reflection.Patching;
@@ -45,16 +47,20 @@ namespace MiyakoCarryService.Client.Patches.Bots
                 return true;
             }
 
+#if DEBUG
             // 外部子系统（基准测试）要求强制传送时不再拦截 —— 见 McsSubsystemBootstrap.SuppressHopTeleportGuard。
             // 为 null 时（产线）这一步零开销，下面的判定原样生效。
             if (McsSubsystemBootstrap.SuppressHopTeleportGuard?.Invoke() == true)
             {
                 return true;
             }
+#endif
 
             if (NavGapExecutor.RescueInProgress)
             {
+#if DEBUG
                 McsSubsystemBootstrap.OnNavTeleport?.Invoke(botOwner);
+#endif
                 return true;
             }
 
@@ -69,7 +75,9 @@ namespace MiyakoCarryService.Client.Patches.Bots
                 return false;
             }
 
+#if DEBUG
             if (distance > 0.35f) McsSubsystemBootstrap.OnNavTeleport?.Invoke(botOwner);
+#endif
             return true;
         }
     }

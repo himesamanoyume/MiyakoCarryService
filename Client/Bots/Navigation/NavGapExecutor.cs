@@ -169,6 +169,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             });
         }
 
+#if DEBUG
         /// <summary>
         /// 清掉某个位置附近的翻越黑名单条目。
         ///
@@ -186,6 +187,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
             _vaultBlacklist.RemoveAll(entry => entry.Pos.McsSqrDistance(pos) <= radius * radius);
         }
+#endif
 
         public static void OnMoverTick(BotOwner botOwner)
         {
@@ -339,7 +341,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     if (_settledSince == 0f) _settledSince = Time.time;
                     if (Time.time - _settledSince >= 0.25f)
                     {
+#if DEBUG
                         Extensibility.McsSubsystemBootstrap.OnNavLanded?.Invoke(botOwner, _type, _edge, pos);
+#endif
                         Cancel();
                     }
                     return;
@@ -433,7 +437,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 if (Time.time - _settledSince >= 0.25f)
                 {
                     _train.TrainSettled = true;
+#if DEBUG
                     if (!direct) Extensibility.McsSubsystemBootstrap.OnNavLanded?.Invoke(owner, _type, _edge, pos);
+#endif
                     Cancel();
                 }
                 return true;
@@ -978,7 +984,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var pos = botOwner.Position;
             if (!botOwner.GetPlayer.MovementContext.IsGrounded || !NavMesh.SamplePosition(pos, out var sample, 0.3f, -1)
                 || TrapAvoidanceMgr.Blocked(pos, sample.position, _botOwner)) return;
+#if DEBUG
             if (_hopping) Extensibility.McsSubsystemBootstrap.OnNavLanded?.Invoke(botOwner, _type, _edge, pos);
+#endif
             if (_cabin == null && _passage == ENavPassage.None && _hopping && _type != ENavGapType.StepDown)
                 PlayerVaultHints.Add(new VaultHint { StartPos = _edge, EndPos = sample.position, Forward = (sample.position - _edge).normalized,
                     Type = _type, Expires = Time.time + 90f });

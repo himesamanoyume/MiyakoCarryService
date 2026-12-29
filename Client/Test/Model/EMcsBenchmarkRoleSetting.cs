@@ -1,3 +1,4 @@
+#if DEBUG
 namespace MiyakoCarryService.Client.Test.Model
 {
     /// <summary>
@@ -19,3 +20,4 @@ namespace MiyakoCarryService.Client.Test.Model
         Client,
     }
 }
+#endif

@@ -18,6 +18,7 @@
   <!-- 4.1 的自动进图、刷人及 IL 探针依赖 Mono。5.0 Debug 只加载普通战局观测。 -->
   <ItemGroup>
     <Compile Remove="Test\**\*.cs" />
+    <Compile Remove="Extensibility\McsSubsystemBootstrap.cs" Condition="'$(Configuration)' != 'Debug'" />
   </ItemGroup>
   <ItemGroup Condition="'$(Configuration)' == 'Debug'">
     <Compile Include="Test\Harness\McsBenchmarkObservation.cs" />

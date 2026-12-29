@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Reflection;
 using DrakiaXYZ.BigBrain.Brains;
 using HarmonyLib;
@@ -28,3 +29,4 @@ namespace MiyakoCarryService.Client.Test.Harness.Patches
         }
     }
 }
+#endif

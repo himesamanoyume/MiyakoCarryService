@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Collections;
 using EFT;
 using EFT.Interactive;
@@ -283,3 +284,4 @@ namespace MiyakoCarryService.Client.Test.Tests
         }
     }
 }
+#endif

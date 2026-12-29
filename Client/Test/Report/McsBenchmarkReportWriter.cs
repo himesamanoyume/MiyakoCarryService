@@ -1,3 +1,4 @@
+#if DEBUG
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -232,3 +233,4 @@ namespace MiyakoCarryService.Client.Test.Report
         }
     }
 }
+#endif

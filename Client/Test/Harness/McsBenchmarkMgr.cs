@@ -1,3 +1,4 @@
+#if DEBUG
 using System.Collections;
 using System.Collections.Generic;
 using MiyakoCarryService.Client.Test.Anchors;
@@ -807,3 +808,4 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
     }
 }
+#endif

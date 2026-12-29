@@ -1,3 +1,4 @@
+#if DEBUG
 using System;
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Extensibility;
@@ -614,3 +615,4 @@ namespace MiyakoCarryService.Client.Test.Harness
         }
     }
 }
+#endif

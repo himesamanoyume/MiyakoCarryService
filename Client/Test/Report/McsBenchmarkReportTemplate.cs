@@ -1,3 +1,4 @@
+#if DEBUG
 namespace MiyakoCarryService.Client.Test.Report
 {
     /// <summary>
@@ -401,3 +402,4 @@ render();
 ";
     }
 }
+#endif

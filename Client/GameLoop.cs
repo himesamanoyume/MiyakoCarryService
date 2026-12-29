@@ -524,10 +524,12 @@ namespace MiyakoCarryService.Client
 
         public async Task SpawnMcsBotPlayer()
         {
+#if DEBUG
             if (Extensibility.McsSubsystemBootstrap.SuppressProductionBotPlayerSpawn?.Invoke() == true)
             {
                 return;
             }
+#endif
 
             var gameWorld = Singleton<GameWorld>.Instance;
             var currentGameWorldInstanceId = gameWorld.GetInstanceID();

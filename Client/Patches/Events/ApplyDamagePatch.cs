@@ -6,7 +6,9 @@ using EFT;
 using EFT.Ballistics;
 using EFT.HealthSystem;
 using HarmonyLib;
+#if DEBUG
 using MiyakoCarryService.Client.Extensibility;
+#endif
 using MiyakoCarryService.Client.Extensions;
 using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Misc;
