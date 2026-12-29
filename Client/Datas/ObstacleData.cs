@@ -15,6 +15,7 @@ namespace MiyakoCarryService.Client.Datas
             private readonly Vector3 _half, _x, _y, _z, _extent;
             internal readonly Vector3 Center;
             internal readonly bool Wire;
+            internal readonly bool Toxic;
             private readonly bool _borderOnly;
             internal bool AllowBackOut => _borderOnly;
             private readonly Vector3 _physical;
@@ -22,8 +23,8 @@ namespace MiyakoCarryService.Client.Datas
             private readonly BoxCollider _sheared;
             internal Vector3 Extent => _extent;
 
-            internal static Area WorldBody(Vector3 center, Vector3 size, bool wire) =>
-                new(Matrix4x4.identity, center, size, wire, body: true);
+            internal static Area WorldBody(Vector3 center, Vector3 size, bool wire, bool toxic = false) =>
+                new(Matrix4x4.identity, center, size, wire, body: true, toxic: toxic);
 
             internal static Area MinefieldBox(BoxCollider box)
             {
@@ -36,10 +37,11 @@ namespace MiyakoCarryService.Client.Datas
             internal readonly EFT.Interactive.SniperFiringZone Sniper;
 
             internal Area(Matrix4x4 matrix, Vector3 center, Vector3 size, bool wire, EFT.Interactive.SniperFiringZone sniper = null, bool borderOnly = false,
-                bool body = false, BoxCollider sheared = null)
+                bool body = false, BoxCollider sheared = null, bool toxic = false)
             {
                 Center = center;
                 Wire = wire;
+                Toxic = wire && toxic;
                 _borderOnly = wire || borderOnly;
                 _bodyOffset = body ? 0.9f : 0f;
                 _sheared = sheared;
@@ -121,6 +123,24 @@ namespace MiyakoCarryService.Client.Datas
 
             internal static bool Outward(float start, float end, float physical, float padded) =>
                 Mathf.Abs(start) > physical && Mathf.Abs(start) < padded && (start > 0f ? end > padded : end < -padded);
+
+            internal bool NearToxic(Vector3 feet)
+            {
+                if (!Toxic) return false;
+                var delta = feet + Vector3.up * _bodyOffset - Center;
+                if (Mathf.Abs(delta.y) > _extent.y + 0.65f) return false;
+                var dx = Mathf.Max(0f, Mathf.Abs(delta.x) - _extent.x);
+                var dz = Mathf.Max(0f, Mathf.Abs(delta.z) - _extent.z);
+                return dx * dx + dz * dz <= 16f;
+            }
+
+            internal List<Vector3> Outer(float y, float margin)
+            {
+                var dx = _extent.x + margin;
+                var dz = _extent.z + margin;
+                return [new(Center.x - dx, y, Center.z - dz), new(Center.x + dx, y, Center.z - dz),
+                    new(Center.x + dx, y, Center.z + dz), new(Center.x - dx, y, Center.z + dz)];
+            }
 
             internal List<Vector3> Section(float height)
             {

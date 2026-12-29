@@ -6,7 +6,7 @@ namespace MiyakoCarryService.Client.Models
 {
     internal enum ENavPassage
     {
-        None, Cistern, Office, Crate, Bedroom, OfficeEntry, Descent, Sewer
+        None, Cistern, Office, Crate, Bedroom, OfficeEntry, Descent, Sewer, SewerReturn
     }
 
     public class NavGapInfo
@@ -15,7 +15,11 @@ namespace MiyakoCarryService.Client.Models
         internal Collider Sill;
         internal EFT.Interactive.Door Door;
         internal BoxCollider Trigger;
+        internal Datas.TransitData Transit;
         internal EFT.Interactive.ExfiltrationPoint Train;
+        internal EFT.Interactive.ExfiltrationPoint Cabin;
+        internal bool LeavingCabin;
+        internal int IntentVersion;
         internal Collider TrainSurface;
         internal Vector3 TrainOutward;
         internal bool TrainSettled;

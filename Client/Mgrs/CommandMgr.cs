@@ -441,6 +441,19 @@ namespace MiyakoCarryService.Client.Mgrs
             var myPlayerPos = Singleton<GameWorld>.Instance.MainPlayer.Position;
             foreach (var switchData in Gameloop.GetDatas<SwitchData, SwitchDataMgr>())
             {
+                if (isTeam && Singleton<GameWorld>.Instance.MainPlayer.Location == "laboratory" && SwitchData.FloorButton(switchData.Switch?.Id)) continue;
+                if (!isTeam && switchData.Switch?.ContextMenuTip == "EXFIL_button_elevator"
+                    && switchData.LabLink(Singleton<GameWorld>.Instance.MainPlayer.Location, out _, out var call) && call != null)
+                {
+                    menu.RegisterCommand($"{switchData.GetActionName()} → {call.ContextMenuTip.McsLocalized()}",
+                        switchData.GetActionTargetName(myPlayerPos), ECommandType.InteractionProxyAction.ToString(), mcsBotPlayers,
+                        disabled: () => !switchData.LabReady(Singleton<GameWorld>.Instance.MainPlayer, true, out _),
+                        resolver: () => new McsCommandContext
+                        {
+                            TargetId = switchData.Id(),
+                            Extensions = { [SwitchData.LiftCommand] = new McsValue { Type = EMcsValueType.Bool, BoolValue = true } }
+                        });
+                }
                 if (!isTeam && switchData.Id() == SwitchData.D2Lever && Singleton<GameWorld>.Instance.MainPlayer.Location == "RezervBase")
                 {
                     menu.RegisterCommand($"{switchData.GetActionName()} → {Locales.D2GATESWITCH.McsLocalized()}",
@@ -705,6 +718,20 @@ namespace MiyakoCarryService.Client.Mgrs
                             ctx.Position = zone is TransitData bus && bus.TryBusFloor(botOwner, out var landing) ? landing : null;
                             mcsBotPlayerData.EscortZone = zone;
                         }
+                        else if (mcsBotPlayer.Location == "laboratory" && exit != null && ExfilData.LiftName(ctx.TargetId))
+                        {
+                            var lift = exit.ExfiltrationPoint;
+                            if (SwitchData.Called(lift) && lift.GetComponent<BoxCollider>() is { enabled: true, isTrigger: true } box
+                                && ExfilData.CabinSill(ctx.TargetId, box.bounds.center, out _, out var inside)
+                                && ExfilData.FloorInBox(box, inside, out var cabin) && Bots.Navigation.NavBridge.Arrived(inside, cabin, 0.3f))
+                            {
+                                ctx.Position = cabin;
+                                mcsBotPlayerData.EscortZone = zone;
+                            }
+                            else ctx.Position = null;
+                        }
+                        else if (zone is TransitData { SurveyName: not null } special && special.SurveyBox(mcsBotPlayer.Location) == null)
+                            ctx.Position = null;
                         else if (zone.TryFloor(botOwner, ctx.Position, out var actual))
                         {
                             ctx.Position = actual;
@@ -717,10 +744,9 @@ namespace MiyakoCarryService.Client.Mgrs
                             mcsBotPlayerData.EscortZone = zone;
                             ctx.Position = botOwner.Position;
                         }
-                        else if (zone is TransitData && ctx.TargetId is "SHO_TRANSIT_43" or "FAC_TRANSIT_14")
+                        else if (zone is TransitData { SurveyName: "SHO_TRANSIT_43" or "FAC_TRANSIT_14" } passage)
                         {
-                            var trigger = zone.GetColliders().OfType<BoxCollider>().FirstOrDefault(x => x.enabled && x.isTrigger);
-                            ctx.Position = trigger?.bounds.center;
+                            ctx.Position = passage.SurveyBox(mcsBotPlayer.Location)?.bounds.center;
                             mcsBotPlayerData.EscortZone = zone;
                         }
                         else ctx.Position = null;
@@ -1089,10 +1115,20 @@ namespace MiyakoCarryService.Client.Mgrs
                 var stance = Vector3.zero;
                 var linked = ctx.Extensions != null && ctx.Extensions.TryGetValue(SwitchData.D2Command, out var option)
                     && option is { Type: EMcsValueType.Bool, BoolValue: true };
+                var lift = ctx.Extensions != null && ctx.Extensions.TryGetValue(SwitchData.LiftCommand, out var liftOption)
+                    && liftOption is { Type: EMcsValueType.Bool, BoolValue: true };
+                var lab = SwitchData.LabExit(mcsBotPlayer.Location, ctx.TargetId) != null;
+                EFT.Interactive.Switch call = null;
                 var d2 = mcsBotPlayer.Location == "RezervBase" && ctx.TargetId is SwitchData.D2Lever or SwitchData.D2Button;
                 EFT.Interactive.Switch next = null;
                 var power = mcsBotPlayer.Location == "RezervBase" && ctx.TargetId == Bots.Navigation.NavBridge.PowerSwitchId;
                 if (interactableObjectData == null || interactableObjectData is DoorData candidate && !candidate.TryApproach(botOwner, out stance)
+                    || SwitchData.LabRelay(mcsBotPlayer.Location, ctx.TargetId)
+                    || mcsBotPlayer.Location == "laboratory" && SwitchData.FloorButton(ctx.TargetId)
+                        && (ctx.ShouldCheckExclude || interactableObjectData is not SwitchData { CabinButton: true })
+                    || lift && (!lab || ctx.ShouldCheckExclude || linked)
+                    || lab && (interactableObjectData is not SwitchData labDevice || !labDevice.LabReady(mcsBotPlayerData.LeadPlayer, lift, out call)
+                        || !labDevice.LabStance(botOwner, out stance))
                     || linked && (!d2 || ctx.TargetId != SwitchData.D2Lever || ctx.ShouldCheckExclude)
                     || d2 && (interactableObjectData is not SwitchData device || !device.D2Ready(mcsBotPlayer.Location, linked, out next)
                         || !device.D2Stance(out stance) || TrapAvoidanceMgr.Blocked(stance, stance, botOwner))
@@ -1113,6 +1149,12 @@ namespace MiyakoCarryService.Client.Mgrs
                         mcsBotPlayerData.ProxyDoor = door;
                         mcsBotPlayerData.TargetPos = stance;
                     }
+                    else if (lab)
+                    {
+                        mcsBotPlayerData.LabDevice = (SwitchData)interactableObjectData;
+                        mcsBotPlayerData.LabCall = lift ? call : null;
+                        mcsBotPlayerData.TargetPos = stance;
+                    }
                     else if (d2)
                     {
                         mcsBotPlayerData.D2Switch = (SwitchData)interactableObjectData;
@@ -1130,6 +1172,7 @@ namespace MiyakoCarryService.Client.Mgrs
                             botOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.Negative });
                             return;
                         }
+                        mcsBotPlayerData.LabDevice = cabin;
                         mcsBotPlayerData.TargetPos = floor;
                     }
                     else mcsBotPlayerData.TargetPos = interactableObjectData.GetPos();

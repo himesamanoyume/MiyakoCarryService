@@ -125,8 +125,8 @@ namespace MiyakoCarryService.Client.Mgrs
                         _areas.Add(ObstacleData.Area.MinefieldBox(field));
                     else if (shape is BoxCollider box)
                         _areas.Add(new ObstacleData.Area(box.transform.localToWorldMatrix, box.transform.TransformPoint(box.center), box.size, barbed, sniper,
-                            trap is DamageTriggerData { DamageTrigger: FlameDamageTrigger }));
-                    else if (barbed) _areas.Add(ObstacleData.Area.WorldBody(shape.bounds.center, shape.bounds.size, true));
+                            trap is DamageTriggerData { DamageTrigger: FlameDamageTrigger }, toxic: trap is BarbedWireData));
+                    else if (barbed) _areas.Add(ObstacleData.Area.WorldBody(shape.bounds.center, shape.bounds.size, true, trap is BarbedWireData));
                     else _areas.Add(new ObstacleData.Area(Matrix4x4.identity, shape.bounds.center, shape.bounds.size, false, sniper));
                 }
             }
@@ -343,9 +343,20 @@ namespace MiyakoCarryService.Client.Mgrs
             return corners.Length > 1 && (corners[0] - start).sqrMagnitude <= 0.16f && (corners[^1] - end).sqrMagnitude <= 0.0625f;
         }
 
-        private Vector3[] Around(BotOwner owner, Vector3 start, Vector3 end, ObstacleData.Area hit, float height, float limit, bool second, ref int budget, bool single = false)
+        private Vector3[] Around(BotOwner owner, Vector3 start, Vector3 end, ObstacleData.Area hit, float height, float limit, bool second, ref int budget, bool single = false, float margin = 0f)
         {
-            var section = hit.Section(height);
+            // 连续毒网的第二次绕行也要独立留出转向余量，不能退回贴边路线。
+            if (hit.Toxic && margin == 0f)
+            {
+                for (var pass = 0; pass < 3 && budget > 0; pass++)
+                {
+                    var turn = Around(owner, start, end, hit, height, limit, second, ref budget, single,
+                        pass == 0 ? 0.75f : pass == 1 ? 1.15f : 0.55f);
+                    if (turn != null) return turn;
+                }
+                return null;
+            }
+            var section = hit.Toxic ? hit.Outer(height, margin) : hit.Section(height);
             if (section.Count < 3) return null;
             Vector3[] best = null;
             for (var i = 0; i < section.Count && budget > 0; i++)
@@ -355,6 +366,8 @@ namespace MiyakoCarryService.Client.Mgrs
                 Vector3[] side = null;
                 if ((a - start).sqrMagnitude > (b - start).sqrMagnitude) (a, b) = (b, a);
                 if (!NavMesh.SamplePosition(a, out var near, 0.4f, -1) || !NavMesh.SamplePosition(b, out var far, 0.4f, -1)
+                    || hit.Toxic && ((a - near.position).sqrMagnitude > 0.04f || (b - far.position).sqrMagnitude > 0.04f
+                        || !NavGapDetector.CanStand(near.position) || !NavGapDetector.CanStand(far.position))
                     || Mathf.Abs(near.position.y - height) > 0.4f || Mathf.Abs(far.position.y - height) > 0.4f
                     || !Leg(start, near.position, out var approach, ref budget) || FirstHit(owner, start, approach, 1, out _, out _) >= 0
                     || !single && (!Leg(approach[^1], far.position, out side, ref budget) || FirstHit(owner, approach[^1], side, 1, out _, out _) >= 0)) continue;
@@ -433,8 +446,16 @@ namespace MiyakoCarryService.Client.Mgrs
 
         private void Brake(BotOwner owner, Vector3[] corners, int index)
         {
-            if (index + 1 >= corners.Length || Bots.Navigation.NavGapExecutor.ControlsMovement(owner)) return;
+            if (Bots.Navigation.NavGapExecutor.ControlsMovement(owner)) return;
             var at = owner.Position;
+            if (owner.GetPlayer.Location == "Labyrinth")
+                foreach (var area in _areas)
+                    if (area.NearToxic(at))
+                    {
+                        SlowDown(owner);
+                        return;
+                    }
+            if (index + 1 >= corners.Length) return;
             var corner = corners[index];
             var delta = corner - at;
             if (delta.sqrMagnitude > 9f) return;
@@ -443,9 +464,15 @@ namespace MiyakoCarryService.Client.Mgrs
             var after = Vector3.MoveTowards(corner, corners[index + 1], 1.5f);
             if (!Blocked(at, after, owner) && !Blocked(corner, corner + incoming * 1.5f, owner)
                 && !Blocked(corner - incoming * 1.5f, after, owner)) return;
+            SlowDown(owner);
+        }
+
+        private static void SlowDown(BotOwner owner)
+        {
             var state = owner.GetMcsBotPlayerData();
             if (state != null) state.BrakeUntil = Time.time + 0.6f;
-            owner.Mover.Sprint(false);
+            if (owner.GetPlayer.MovementContext.IsSprintEnabled) owner.Mover.Sprint(false);
+            owner.Mover.SprintPause(0.6f);
             owner.SetTargetMoveSpeed(0.45f);
         }
 

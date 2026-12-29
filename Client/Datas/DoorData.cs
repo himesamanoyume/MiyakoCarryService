@@ -72,6 +72,18 @@ namespace MiyakoCarryService.Client.Datas
             owner.GetPlayer.StartInteraction(door, new InteractionResult(EInteractionType.Open), () => { });
         }
 
+        internal static float SwingSample(float arc) => Mathf.Abs(arc) is >= 35f and <= 180f ? Mathf.Clamp(arc, -90f, 90f) : 0f;
+
+        internal static float Retreat(float width, float distance, float swing) => width is >= 0.5f and <= 1.8f
+            && distance is >= 0f and <= 3f && Mathf.Abs(swing) > 0.025f
+            ? swing > 0f ? Mathf.Clamp(width + 0.45f - distance, 0.7f, 1.65f) : 0.85f : 0f;
+
+        internal static bool CanSlide(bool toward, float back, float across, float elapsed) => !toward
+            && back is >= 0.32f and <= 1.65f && across is >= -0.1f and < 0.58f && elapsed >= 0.12f;
+
+        internal static bool HandleLeg(int steps, float initial, float left, float previous, float length) => steps is >= 0 and < 12
+            && initial >= 12f && left >= 2f && left <= initial - 5f && left <= previous - 5f && length is >= 5f and <= 180f;
+
         internal static bool SameSide(Vector3 at, Vector3 stance, Vector3 handle)
         {
             var normal = stance - handle;
@@ -110,6 +122,7 @@ namespace MiyakoCarryService.Client.Datas
             var handle = door.GetViewDirection(at);
             var woods = WoodsGate(owner.GetPlayer.Location, door.Id, handle);
             var second = door.GetInteractionPosition(handle + (handle - first) * 2f);
+            Vector3? distant = null;
             var best = float.MaxValue;
             foreach (var side in new[] { first, second })
             {
@@ -129,7 +142,13 @@ namespace MiyakoCarryService.Client.Datas
                         || cellars && (pos.x > 66.15f || !NavBridge.Arrived(probe, pos, 0.25f)) || !SameSide(pos, side, handle)
                         || !NavGapDetector.CanStand(pos) || TrapAvoidanceMgr.Blocked(pos, pos, owner) || !CanReachHandle(pos, woods)) continue;
                     Vector3[] path = [start];
-                    if (!NavBridge.Arrived(start, pos, 0.25f) && !NavBridge.TryLeg(start, pos, out path)) continue;
+                    if (!NavBridge.Arrived(start, pos, 0.25f) && !NavBridge.TryLeg(start, pos, out path))
+                    {
+                        if (!previous.HasValue && !distant.HasValue && owner.GetPlayer.Location == "Shoreline"
+                            && door.Id == "door_Shoreline_Sanatorium_indoor_00289" && door.KeyId == "679b9716597ba2ed120c3d3f"
+                            && (start - pos).sqrMagnitude >= 144f && SameSide(start, side, handle)) distant = pos;
+                        continue;
+                    }
                     if (TrapAvoidanceMgr.Current != null && (!TrapAvoidanceMgr.Current.TryRoute(owner, start, ref path, 1) || path.Length > 1 && !TrapAvoidanceMgr.Current.ClearDetour(owner, path))) continue;
                     var length = NavGapDetector.PathLength(path);
                     if (previous.HasValue && NavBridge.Arrived(previous.Value, pos, 0.15f)) length += 5f;
@@ -146,6 +165,11 @@ namespace MiyakoCarryService.Client.Datas
                     best = length;
                     point = pos;
                 }
+            }
+            if (best == float.MaxValue && distant.HasValue)
+            {
+                point = distant.Value;
+                return true;
             }
             return best < float.MaxValue;
         }

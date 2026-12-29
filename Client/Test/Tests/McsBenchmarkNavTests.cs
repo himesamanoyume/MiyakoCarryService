@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Generic;
 using EFT;
+using MiyakoCarryService.Client.Bots.Brain.Logics;
 using MiyakoCarryService.Client.Bots.Navigation;
 using MiyakoCarryService.Client.Enums;
 using MiyakoCarryService.Client.Models;
@@ -244,11 +245,63 @@ namespace MiyakoCarryService.Client.Test.Tests
             context.Check("nav.streetRailing", "街区护栏两角与相邻开口区分",
                 NavBridge.StreetRailing(new(-143.718f, 2.087f, 190.944f)) && NavBridge.StreetRailing(new(-143.922f, 2.138f, 191.556f))
                 && !NavBridge.StreetRailing(new(-142.596f, 2.138f, 191.556f)));
+            context.Check("nav.trainMeasured", "T398 灯塔与 T400 储备站实测跨度朝向车内，反方向不可用",
+                Datas.ExfilData.TrainSpan(new(8.8f,11.9970016f,-890.306f), new(7.220017f,12.15818f,-890.306f), Vector3.right)
+                && Datas.ExfilData.TrainSpan(new(122.254829f,-5.124293f,-138.175751f), new(121.721741f,-5.04217529f,-140.183716f), Vector3.forward)
+                && !Datas.ExfilData.TrainSpan(new(122.254829f,-5.124293f,-138.175751f), new(121.721741f,-5.04217529f,-140.183716f), Vector3.back));
+            context.Check("nav.trainBanks", "窄缝两侧都要有支撑，拒绝悬空和超宽缺口",
+                NavGapDetector.TrainBanks(0.2f, 0.2f) && !NavGapDetector.TrainBanks(0.16f, 0.25f)
+                && !NavGapDetector.TrainBanks(0.16f, float.PositiveInfinity) && !NavGapDetector.TrainBanks(-0.1f, 0.2f));
+            context.Check("nav.trainJump", "门槛短跳限制水平距离和高差", NavGapDetector.TrainJumpSpan(0.55f, -0.28f)
+                && NavGapDetector.TrainJumpSpan(2.25f, 0.28f) && !NavGapDetector.TrainJumpSpan(2.26f, 0f) && !NavGapDetector.TrainJumpSpan(1f, 0.29f));
+            context.Check("nav.trainDoors", "两侧偏移和末排车门都纳入采样",
+                Datas.ExfilData.TrainProbe(253, 10f, 2f).Along > Datas.ExfilData.TrainProbe(473, 10f, 2f).Along
+                && Datas.ExfilData.TrainProbe(693, 10f, 2f).Across == -Datas.ExfilData.TrainProbe(1138, 10f, 2f).Across
+                && Datas.ExfilData.TrainProbe(1582, 10f, 2f).Along < 10f && Datas.ExfilData.TrainBudget(1582, 5, 44));
+            context.Check("nav.openLeaf", "开启门扇绕行限制额外路程与终点偏移", NavBridge.LeafBudget(16f,10f,0.1f)
+                && !NavBridge.LeafBudget(16.1f,10f,0f) && !NavBridge.LeafBudget(11f,10f,0.11f));
+            context.Check("nav.walk", "台阶、坡度和急弯分别限速，平直道路不触发",
+                NavGapDetector.UnevenFloor(0.14f, 0.1f, 0f) && NavGapDetector.UnevenFloor(0.1f,0.2f,0.3f)
+                && !NavGapDetector.UnevenFloor(0.01f,0f,-0.02f) && McsBotBaseLogic.SlowLeg(2f,0f,0.5f,0.69f)
+                && McsBotBaseLogic.SlowLeg(3f,-0.6f,0f,1f) && !McsBotBaseLogic.SlowLeg(3f,0f,1f,1f));
+            var bodyWire = Datas.ObstacleData.Area.WorldBody(Vector3.up, new(1f,0.1f,1f), true);
+            var bodyMine = Datas.ObstacleData.Area.WorldBody(Vector3.up, new(1f,0.1f,1f), false);
+            context.Check("nav.bodyHazard", "非盒体铁丝网和定向雷按身体宽度拦截，异层不受影响",
+                bodyWire.Intersect(Vector3.left, Vector3.right, out _, out _) && !bodyWire.Intersect(Vector3.up * 3f, Vector3.up * 4f, out _, out _)
+                && bodyWire.MovingOut(Vector3.right * 0.7f, Vector3.right) && !bodyMine.MovingOut(Vector3.right * 0.7f, Vector3.right)
+                && bodyMine.Intersect(Vector3.right * 0.9f, Vector3.right, out _, out _));
+            var summit = new Vector3(-40f,17f,180f);
+            context.Check("nav.reserveFloors", "同一围栏按山坡、西侧楼梯和地面起点接续",
+                NavBridge.ReserveApproach(19, summit, hill)?.Length == 20 && NavBridge.ReserveApproach(19, summit - Vector3.up * 12f, hill) == null
+                && NavBridge.ReserveApproach(19, new(-89f,-6f,80f), new(74.12f,-5.90f,-60.97f))?.Length == 19
+                && NavBridge.ReserveApproach(19, new(-50f,-7f,10f), new(-12.83f,-5.90f,-37.66f))?.Length == 14);
+            context.Check("nav.reserveCustoms", "铁路反向接海关需绑定受阻位置和出发地图",
+                NavBridge.ReserveTransit("RezervBase", "REZ_TRANSIT_18", new(-195.851f,-5.325f,-115.657f)) == 18
+                && NavBridge.ReserveApproach(18, summit, new(-6.23f,-6.02f,-204.94f))?.Length == 5 && NavBridge.ReserveApproach(18, summit, hill) == null);
+            context.Check("nav.reserveTail", "转灯塔和转森林的终段危险不可混用",
+                NavBridge.LandingWire(19, new(209.37f,-6.19f,-221.04f)) && !NavBridge.LandingWire(20, new(209.37f,-6.19f,-221.04f))
+                && NavBridge.LandingWire(20, new(234.86f,-5.93f,-124.53f)) && !NavBridge.LandingWire(19, new(234.86f,-5.93f,-124.53f)));
+            context.Check("nav.reserveSouth", "南路在铁路分流，各自接回目标侧", NavBridge.ReserveApproach(19, new(-110f,-7f,-30f), new(-42f,-5.98f,-52.82f))?[^1].z < -190f
+                && NavBridge.ReserveApproach(20, new(-110f,-7f,-30f), new(-42f,-5.98f,-52.82f))?[^1].z > -140f);
+            context.Check("nav.coastal", "灯塔沿海公路按进度跳过已走路段", NavBridge.CoastalRoad(new(0f,0f,-720f)).Length == 7
+                && NavBridge.CoastalRoad(new(0f,0f,-300f)).Length == 5 && NavBridge.CoastalRoad(new(-90f,0f,420f)) == null
+                && NavBridge.WestRidge(new(-260.7f,28.047f,-575f)) && !NavBridge.WestRidge(new(-260.7f,18f,-575f)));
+            var streetGoal = new Vector3(229.601f,16.056f,65.363f);
+            context.Check("nav.outerStreet", "21+ 零号街区转移外弯限定目标和楼层", NavBridge.StreetOuter("Sandbox_high", "SAN_TRANSIT_1", new(110f,23f,190f), streetGoal)
+                && !NavBridge.StreetOuter("Sandbox", "SAN_TRANSIT_1", new(110f,23f,190f), streetGoal)
+                && !NavBridge.StreetOuter("Sandbox_high", "SAN_TRANSIT_1", new(110f,33f,190f), streetGoal) && NavBridge.OuterTurn(new(110.43f,23.18f,184.79f)));
+            context.Check("nav.bench", "街区长椅与相邻通道分离", NavBridge.StreetBench(new(-28.56f,1.832f,174.22f))
+                && NavBridge.StreetBench(new(-28.56f,1.424f,179.52f)) && !NavBridge.StreetBench(new(-26.50f,1.38f,188.76f)));
+            context.Check("nav.trackHint", "实走片段限制起点楼层、接近距离、长度和收益", NavBridge.ForwardHint(1.2f,9f,45f,2f)
+                && !NavBridge.ForwardHint(1.3f,9f,45f,2f) && !NavBridge.ForwardHint(1f,9.1f,45f,2f)
+                && !NavBridge.ForwardHint(1f,9f,45.1f,2f) && !NavBridge.ForwardHint(1f,9f,45f,1.9f));
+            context.Check("nav.trackMiss", "失败点按时间、起点移动和候选距离过期", NavBridge.RecentMiss(299f,1.99f,1.24f)
+                && !NavBridge.RecentMiss(300f,1f,1f) && !NavBridge.RecentMiss(1f,2f,1f) && !NavBridge.RecentMiss(1f,1f,1.25f));
             var nearProbe = Datas.ExfilData.TrainProbe(33, 10f, 2f);
             var farProbe = Datas.ExfilData.TrainProbe(143, 10f, 2f);
             context.Check("nav.trainSides", "车厢沿长轴交错探测两侧", nearProbe.Across > 0f && nearProbe.Across == -farProbe.Across
                 && nearProbe.Along == farProbe.Along && Datas.ExfilData.TrainProbe(34, 10f, 2f).Along > nearProbe.Along);
-            context.Check("nav.trainBudget", "每侧六条路径，整次最多四十五条",
+            context.Check("nav.trainBudget", "各轮每侧六条路径，整次最多四十五条",
                 Datas.ExfilData.TrainBudget(32, 6, 32) && !Datas.ExfilData.TrainBudget(142, 6, 39)
                 && Datas.ExfilData.TrainBudget(252, 5, 44) && !Datas.ExfilData.TrainBudget(1583, 0, 0)
                 && !Datas.ExfilData.TrainBudget(143, 0, 45));
@@ -282,6 +335,72 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && !NavGapExecutor.SamePassage(Vector3.left, Vector3.right, Vector3.left + Vector3.up * 3f, Vector3.right + Vector3.up * 3f));
             context.Check("nav.descent", "尚在桶上时不能结束下降", NavGapExecutor.DescentStep(4, -8f, 0f) == 4
                 && NavGapExecutor.DescentStep(4, -9.29f, 0f) == 5);
+            var toxic = Datas.ObstacleData.Area.WorldBody(Vector3.up, new(2f, 0.2f, 4f), true, true);
+            var rim = toxic.Outer(0f, 0.75f);
+            context.Check("nav.toxicRim", "毒网外围保留转向余量，横穿网心仍拦截",
+                rim.Count == 4 && Mathf.Abs(rim[1].x - toxic.Extent.x - 0.75f) < 0.001f
+                && !toxic.Intersect(rim[0], rim[1], out _, out _) && toxic.Intersect(rim[0], rim[2], out _, out _));
+            context.Check("nav.toxicBrake", "毒网同层距外沿四米内制动，普通铁丝网与异层分开",
+                toxic.NearToxic(Vector3.right * 5.29f) && !toxic.NearToxic(Vector3.right * 5.31f)
+                && !toxic.NearToxic(Vector3.up * 4f) && !bodyWire.NearToxic(Vector3.zero));
+            context.Check("nav.shortBend", "探地跨短拐角，零长段不除零",
+                NavGapDetector.ProbeFraction(0.45f, 0.2f) < 0f && NavGapDetector.ProbeFraction(0.25f, 0.5f) == 0.5f
+                && NavGapDetector.ProbeFraction(0f, 0f) < 0f);
+            context.Check("nav.sprint", "直路长度与朝向都满足才恢复冲刺", McsBotBaseLogic.ResumeSprint(3.5f, 0.9f)
+                && !McsBotBaseLogic.ResumeSprint(3.49f, 1f) && !McsBotBaseLogic.ResumeSprint(8f, 0.89f));
+            context.Check("nav.doorArc", "向内外旋转分别退让，排除滑门与异常门宽",
+                Datas.DoorData.SwingSample(-110f) == -90f && Datas.DoorData.SwingSample(30f) == 0f
+                && Datas.DoorData.Retreat(1.2f, 0.35f, 1f) > 1.2f && Datas.DoorData.Retreat(1.2f, 0.35f, -1f) == 0.85f
+                && Datas.DoorData.Retreat(2f, 0.5f, 1f) == 0f);
+            context.Check("nav.doorSlide", "后退受阻只在门扇远离且已有退让时侧移",
+                Datas.DoorData.CanSlide(false, 0.418f, 0f, 0.2f) && !Datas.DoorData.CanSlide(true, 0.418f, 0f, 0.2f)
+                && !Datas.DoorData.CanSlide(false, 0.2f, 0f, 0.2f) && !Datas.DoorData.CanSlide(false, 1f, 0.58f, 1f));
+            context.Check("nav.handleLeg", "远门把接近需持续缩短距离，限制段数和长度",
+                Datas.DoorData.HandleLeg(0, 210f, 120f, float.PositiveInfinity, 160f)
+                && !Datas.DoorData.HandleLeg(1, 140f, 119f, 120f, 80f) && !Datas.DoorData.HandleLeg(12, 60f, 20f, 60f, 45f)
+                && !Datas.DoorData.HandleLeg(1, 90f, 45f, 90f, 181f));
+            context.Check("nav.gradeRun", "坡肩只在持续上坡方向探测，排除下坡、短坡与回折",
+                NavGapDetector.RisingBends(Vector3.zero, [Vector3.zero, new(2f, 1f, 0f), new(5f, 2.5f, 0f)])
+                && !NavGapDetector.RisingBends(Vector3.zero, [Vector3.zero, new(8f, -4f, 0f)])
+                && !NavGapDetector.RisingRun(3f, 2f, 1.5f) && !NavGapDetector.RisingRun(10f, 4f, 3f));
+            context.Check("nav.gradeGuard", "坡道绕行限定额外路程、前进收益及原路目标",
+                NavBridge.GradeBudget(30f, 70f, 0.1f, 2f, 4f) && !NavBridge.GradeBudget(30f, 71f, 0f, 2f, 4f)
+                && !NavBridge.GradeBudget(40f, 45f, 0f, 1f, 4f) && !NavBridge.GradeBudget(float.PositiveInfinity, 45f, 0f, 3f, 6f)
+                && NavBridge.OnRoute(prefix, new(9f, 0f, 4f)) && !NavBridge.OnRoute(prefix, new(9f, 2f, 4f)));
+            context.Check("nav.labGates", "机库与储备站同名开关分图，停车场与排水各自绑定出口",
+                Datas.SwitchData.LabExit("laboratory", NavBridge.PowerSwitchId) == "lab_Hangar_Gate"
+                && Datas.SwitchData.LabExit("RezervBase", NavBridge.PowerSwitchId) == null
+                && Datas.SwitchData.LabExit("laboratory", "autoId_00014_EXFIL") == "lab_Parking_Gate"
+                && Datas.SwitchData.LabExit("laboratory", "00415") == "lab_Under_Storage_Collector");
+            context.Check("nav.labRelays", "继电器不可直接委托，轿厢按钮独立于供电呼梯",
+                Datas.SwitchData.LabRelay("laboratory", "00414") && Datas.SwitchData.LabRelay("laboratory", "00411")
+                && !Datas.SwitchData.LabRelay("laboratory", "00415") && Datas.SwitchData.LabExit("laboratory", "00414") == null
+                && Datas.SwitchData.FloorButton("00412") && !Datas.SwitchData.FloorButton("00410")
+                && Datas.SwitchData.LabExit("laboratory", "00412") == null);
+            context.Check("nav.labChain", "三座电梯逐级核对供电、呼梯、继电器与楼层按钮",
+                Datas.SwitchData.LiftChain("lab_Elevator_Med", "00409", "00410", "00411", "00412")
+                && Datas.SwitchData.LiftChain("lab_Elevator_Main", "00404", "00405", "00406", "00408")
+                && Datas.SwitchData.LiftChain("lab_Elevator_Cargo", "autoId_00007_EXFIL", "00402", "00401", "00403")
+                && !Datas.SwitchData.LiftChain("lab_Elevator_Main", "00404", "00410", "00406", "00408"));
+            bool Sill(string id, Vector3 box, float length) => Datas.ExfilData.CabinSill(id, box, out var a, out var b)
+                && NavGapDetector.BridgeSpan(a, b) && NavGapDetector.BridgeSpan(b, a) && Mathf.Abs(Vector3.Distance(a, b) - length) < 0.003f
+                && !Datas.ExfilData.CabinSill(id, box + Vector3.up, out _, out _);
+            context.Check("nav.labSill", "三座电梯门槛实测跨度与主盒楼层匹配",
+                Sill("lab_Elevator_Cargo", new(-111.787f, 5.376f, -408.548f), 1.11587656f)
+                && Sill("lab_Elevator_Med", new(-112.300f, -3.11f, -344.036f), 1.91958153f)
+                && Sill("lab_Elevator_Main", new(-282.692f, -2.809f, -334.730f), 2.243961f));
+            var sewer = new Vector3(-26.91341f, -4.70817757f, -40.63294f);
+            context.Check("nav.sewerReturn", "工厂水道仅从下层向外接回坡口",
+                NavBridge.SewerReturn("factory4_day", sewer, gateStart) && !NavBridge.SewerReturn("factory4_day", sewer, sewer)
+                && !NavBridge.SewerReturn("factory4_day", sewer + Vector3.up * 3f, gateStart) && !NavBridge.SewerReturn("laboratory", sewer, gateStart));
+            context.Check("nav.surveySite", "实验室和迷宫转移核对出发地图、名称、编号和方向",
+                Datas.TransitData.SurveyPoint("factory4_day", "FAC_TRANSIT_14", 14, "laboratory")
+                && Datas.TransitData.SurveyPoint("TarkovStreets", "STR_TRANSIT_5", 5, "laboratory")
+                && Datas.TransitData.SurveyPoint("laboratory", "LAB_TRANSIT_8", 8, "TarkovStreets")
+                && Datas.TransitData.SurveyPoint("Shoreline", "SHO_TRANSIT_43", 43, "Labyrinth")
+                && !Datas.TransitData.SurveyPoint("Shoreline", "SHO_TRANSIT_43", 14, "Labyrinth")
+                && !Datas.TransitData.SurveyPoint("laboratory", "LAB_TRANSIT_8", 8, "laboratory")
+                && !Datas.TransitData.SurveyPoint("Labyrinth", "WOO_TRANSIT_1", 1, "Woods"));
             context.Check("nav.track", "排除突跳及断续移动", !PlayerVaultHintRecorder.Continuous(0.1f, 5f)
                 && !PlayerVaultHintRecorder.Continuous(0.8f, 0.3f) && PlayerVaultHintRecorder.Continuous(0.1f, 0.4f));
             yield break;

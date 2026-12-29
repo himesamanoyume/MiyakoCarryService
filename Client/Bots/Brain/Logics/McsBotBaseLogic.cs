@@ -27,6 +27,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             length is >= 0f and <= 2f && outgoing >= 0.5f && dot < 0.7f
             || length >= 1f && Mathf.Abs(rise) >= 0.35f && Mathf.Abs(rise) >= 0.18f * length;
 
+        internal static bool ResumeSprint(float straight, float alignment) => straight >= 3.5f && alignment >= 0.9f;
+
         protected bool WalkTerrain(McsBotPlayerData state, GoToSomePoint logic)
         {
             if (state == null || BotOwner.Memory.HaveEnemy || state.IsTaskRunning || BotOwner.DoorOpener.Interacting) return false;
@@ -38,8 +40,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 if (path == null || path.CurIndex < 0 || path.CurIndex >= path.Length) return false;
                 var leg = path.CurrentCorner() - BotOwner.Position;
                 var next = path.CurIndex + 1 < path.Length ? path.GetPoint(path.CurIndex + 1) - path.CurrentCorner() : Vector3.zero;
-                if (SlowLeg(leg.magnitude, leg.y, next.magnitude, Vector3.Dot(leg.normalized, next.normalized))
-                    || leg.sqrMagnitude >= 1.82f && NavGapDetector.UnevenAhead(BotOwner.Position, leg)) state.WalkUntil = Mathf.Max(state.WalkUntil, now + 0.65f);
+                var dot = Vector3.Dot(leg.normalized, next.normalized);
+                if (SlowLeg(leg.magnitude, leg.y, next.magnitude, dot) || NavGapDetector.UnevenAhead(BotOwner.Position, path))
+                    state.WalkUntil = Mathf.Max(state.WalkUntil, now + 0.65f);
+                else if (state.WalkUntil > 0f && now - state.WalkUntil < 0.2f && !ResumeSprint(leg.magnitude,
+                    Vector3.Dot(leg.normalized, BotOwner.GetPlayer.MovementContext.PlayerRealForward)))
+                    state.WalkUntil = Mathf.Max(state.WalkUntil, now + 0.18f);
             }
             if (state.WalkUntil <= now && state.BrakeUntil <= now) return false;
             if (BotOwner.GetPlayer.MovementContext.IsSprintEnabled) BotOwner.Mover.Sprint(false);

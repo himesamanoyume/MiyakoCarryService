@@ -267,12 +267,82 @@ namespace MiyakoCarryService.Client.Utils
         internal static bool UnevenFloor(float first, float second, float third) => Mathf.Abs(first) >= 0.14f
             || Mathf.Abs(second - first) >= 0.14f || Mathf.Abs(third - second) >= 0.14f || Mathf.Abs(third) >= 0.28f;
 
-        internal static bool UnevenAhead(Vector3 at, Vector3 direction)
+        internal static float ProbeFraction(float distance, float length) =>
+            length > 0.0001f && distance >= 0f && distance <= length ? distance / length : -1f;
+
+        // 只推进采样游标，不推进 BotMover。每个落脚点从上一个实际地面高度继续向前找。
+        internal static bool UnevenAhead(Vector3 at, AbstractBotPath path)
         {
-            var step = Vector3.ProjectOnPlane(direction, Vector3.up).normalized * 0.45f;
-            return !Supported(at, out var start) || !Supported(start + step, out var first)
-                || !Supported(first + step, out var second) || !Supported(second + step, out var third)
-                || UnevenFloor(first.y - start.y, second.y - start.y, third.y - start.y);
+            if (!Supported(at, out var start)) return true;
+            var index = path.CurIndex;
+            var position = start;
+            var previous = 0f;
+            for (var sample = 0; sample < 3; sample++)
+            {
+                var remaining = 0.45f;
+                var limit = index + 5;
+                while (true)
+                {
+                    if (index >= path.Length) return false;
+                    if (index >= limit) return true;
+                    var leg = path.GetPoint(index) - position;
+                    leg.y = 0f;
+                    var length = leg.magnitude;
+                    var fraction = ProbeFraction(remaining, length);
+                    if (fraction >= 0f) { position += leg * fraction; break; }
+                    position += leg;
+                    remaining -= length;
+                    index++;
+                }
+                if (!Supported(position, out var foot)) return true;
+                var rise = foot.y - start.y;
+                if (Mathf.Abs(rise - previous) >= 0.14f || Mathf.Abs(rise) >= 0.28f) return true;
+                previous = rise;
+                position = foot;
+            }
+            return false;
+        }
+
+        internal static bool RisingRun(float travelled, float across, float rise) => travelled is >= 4f and <= 12f
+            && across >= 3f && across <= travelled + 0.01f && across >= travelled * 0.62f
+            && rise >= 1.4f && rise >= across * 0.42f && rise <= travelled;
+
+        internal static bool RisingBends(Vector3 start, Vector3[] road)
+        {
+            var last = start;
+            var length = 0f;
+            for (var i = 1; i < road.Length && i <= 8 && length < 11.99f; i++)
+            {
+                var leg = road[i] - last;
+                if (leg.y < -0.8f) break;
+                var end = last + Vector3.ClampMagnitude(leg, 12f - length);
+                length += Vector3.Distance(last, end);
+                if (RisingRun(length, Vector3.ProjectOnPlane(end - start, Vector3.up).magnitude, end.y - start.y)) return true;
+                last = end;
+            }
+            return false;
+        }
+
+        internal static bool GroundEntry(BotOwner owner, Vector3[] road, float distance)
+        {
+            if (road.Length < 2 || !Supported(road[0], out var last) || Mathf.Abs(last.y - road[0].y) > 0.32f) return false;
+            for (var i = 1; i < road.Length && distance > 0.01f; i++)
+            {
+                var leg = Vector3.ProjectOnPlane(road[i] - last, Vector3.up);
+                var length = Mathf.Min(distance, leg.magnitude);
+                var count = Mathf.CeilToInt(length / 0.25f);
+                if (count == 0) continue;
+                var step = leg.normalized * (length / count);
+                for (var j = 0; j < count; j++)
+                {
+                    if (!Supported(last + step, out var floor) || Mathf.Abs(floor.y - last.y) > 0.2f || !CanStand(floor)
+                        || !TrainSweep(last, floor, false) || TrapAvoidanceMgr.Blocked(last, floor, owner)) return false;
+                    last = floor;
+                }
+                if (length >= leg.magnitude && Mathf.Abs(last.y - road[i].y) > 0.4f) return false;
+                distance -= length;
+            }
+            return distance <= 0.01f;
         }
 
         internal static bool OpenLeaf(Vector3 at, Vector3 next, out RaycastHit hit)

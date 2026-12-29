@@ -93,6 +93,19 @@ namespace MiyakoCarryService.Client.Datas
         public bool MoveResetRequested = false;
         public string ProxyTargetId = null;
         internal DoorData ProxyDoor;
+        internal SwitchData LabDevice;
+        internal Switch LabCall;
+        internal ExfiltrationPoint LabPoint;
+        internal float LabDeadline, LabFaceUntil;
+
+        private void ClearLab()
+        {
+            LabDevice = null;
+            LabCall = null;
+            LabPoint = null;
+            LabDeadline = LabFaceUntil = 0f;
+        }
+
         internal SwitchData D2Switch;
         internal Switch D2Next;
         internal ExfiltrationPoint D2Submitted;
@@ -323,6 +336,98 @@ namespace MiyakoCarryService.Client.Datas
         public byte BtrTargetSide = 0;
         public byte BtrTargetSlot = 0;
         public bool IsExcluded = false;
+        private Door _yieldDoor;
+        private Vector3 _doorOrigin, _doorBack, _doorSide;
+        private float _doorStart, _doorAngle, _doorArc, _retreat, _doorProbe;
+        private bool _toward, _sliding, _movedAside;
+
+        internal void BeginDoorYield(Door door)
+        {
+            _yieldDoor = null;
+            if (door == null || door is KeycardDoor || door.transform.parent == null || door.CollisionColliders == null
+                || Player.ExfiltrationPoint != null || BotOwner.Memory.HaveEnemy || ClearingGate || TrainExit != null) return;
+            var hinge = door.transform.position;
+            var leaf = Vector3.zero;
+            foreach (var solid in door.CollisionColliders)
+            {
+                if (solid == null || !solid.enabled || solid.isTrigger || !solid.gameObject.activeInHierarchy
+                    || solid.bounds.size.y < 1.2f || solid.GetComponentInParent<Door>() != door) continue;
+                var ray = Vector3.ProjectOnPlane(solid.bounds.center - hinge, Vector3.up);
+                if (ray.sqrMagnitude > leaf.sqrMagnitude) leaf = ray;
+            }
+            _doorAngle = door.CurrentAngle;
+            _doorArc = Mathf.DeltaAngle(_doorAngle, door.GetAngle(EDoorState.Open));
+            var sample = DoorData.SwingSample(_doorArc);
+            if (sample == 0f) return;
+            _doorOrigin = BotOwner.Position;
+            _doorSide = leaf.normalized;
+            var rotated = door.GetDoorRotation(sample) * _doorSide;
+            if (Mathf.Abs(rotated.y) > 0.1f) return;
+            var offset = Vector3.ProjectOnPlane(_doorOrigin - hinge, Vector3.up);
+            var normal = Vector3.Cross(Vector3.up, _doorSide);
+            var sign = Vector3.Dot(offset, normal);
+            var sweep = sign * Vector3.Dot(normal, rotated);
+            _retreat = DoorData.Retreat(leaf.magnitude * 2f, offset.magnitude, sweep);
+            if (_retreat <= 0f) return;
+            _toward = sweep > 0f;
+            _doorBack = sign > 0f ? normal : -normal;
+            _sliding = _movedAside = false;
+            _doorStart = _doorProbe = Time.time;
+            _yieldDoor = door;
+        }
+
+        // 只在原生开门动画中让开门扇。实际开门后重新计算原任务，侧移本身不代表过门成功。
+        internal bool YieldToDoor()
+        {
+            var door = _yieldDoor;
+            if (door == null) return false;
+            var now = Time.time;
+            var elapsed = now - _doorStart;
+            var at = BotOwner.Position;
+            var delta = at - _doorOrigin;
+            if (!door.isActiveAndEnabled || elapsed > 4.5f || BotOwner.Memory.HaveEnemy || IsTaskRunning || MoveResetRequested
+                || FastOpenDoor != door && ProxyDoor?.Door != door || Player.ExfiltrationPoint != null || Player.MovementContext.IsInPronePose
+                || !Player.MovementContext.IsGrounded || BotOwner.BewareGrenade.McsShallRunAway() || Mathf.Abs(delta.y) > 0.3f || delta.sqrMagnitude >= 4f
+                || door.DoorState != EDoorState.Interacting && !(door.DoorState == EDoorState.Shut && elapsed < 0.45f))
+            {
+                _yieldDoor = null;
+                if (_movedAside)
+                {
+                    BotOwner.Mover.Stop();
+                    if (ProxyDoor == null) MoveResetRequested = true;
+                }
+                return false;
+            }
+            if (door.DoorState != EDoorState.Interacting || now < _doorProbe) return true;
+            _doorProbe = now + 0.1f;
+            if (Player.MovementContext.IsSprintEnabled) BotOwner.Mover.Sprint(false);
+            var back = Vector3.Dot(delta, _doorBack);
+            var across = Vector3.Dot(delta, _doorSide);
+            var progress = Mathf.Clamp01(Mathf.DeltaAngle(_doorAngle, door.CurrentAngle) / _doorArc);
+            if (back >= _retreat - 0.12f) _sliding = true;
+            if (across >= 0.58f || _sliding && progress >= 0.85f) { BotOwner.Mover.Stop(); return true; }
+            bool Step(Vector3 direction)
+            {
+                var end = at + direction * 0.42f;
+                if (TrapAvoidanceMgr.Current is not { } traps || !NavMesh.SamplePosition(end, out var mesh, 0.16f, -1)
+                    || NavMesh.Raycast(at, mesh.position, out _, -1) || !NavGapDetector.Corridor(at, mesh.position, 1.75f, BotOwner)
+                    || !traps.ClearDetour(BotOwner, [at, mesh.position], string.Empty) || EscortZone?.Crosses([at, mesh.position]) == true) return false;
+                BotOwner.SetTargetMoveSpeed(_sliding ? 0.35f : 0.52f);
+                BotOwner.Mover.GoToPointNoWay(mesh.position);
+                _movedAside = true;
+                return true;
+            }
+            if (Step(_sliding ? _doorSide : _doorBack)) return true;
+            if (!_sliding && DoorData.CanSlide(_toward, back, across, elapsed))
+            {
+                _sliding = true;
+                if (Step(_doorSide)) return true;
+            }
+            BotOwner.Mover.Stop();
+            _movedAside = true;
+            return true;
+        }
+
         public Door FastOpenDoor = null;
         public float FastOpenDoorEndTime = 0f;
         public Dictionary<string, float> FastOpenDoorCooldowns = new();
@@ -414,6 +519,7 @@ namespace MiyakoCarryService.Client.Datas
 
         public void SetIntent(string[] exclude = null, params string[] intents)
         {
+            ClearLab();
             ProxyDoor?.Release(BotOwner);
             ProxyDoor = null;
             D2Switch = null;
@@ -430,6 +536,7 @@ namespace MiyakoCarryService.Client.Datas
             RetryEscortStop = false;
             ClearanceStop = null;
             NextClearanceCheck = 0f;
+            _yieldDoor = null;
             IntentVersion++;
             ClearTrain();
             List<string> preserved = null;
@@ -508,6 +615,8 @@ namespace MiyakoCarryService.Client.Datas
                 if (intent == Intents.ShouldQuestProxyAction) QuestZone = null;
                 if (intent == Intents.ShouldInteractionProxyAction)
                 {
+                    _yieldDoor = null;
+                    ClearLab();
                     D2Switch = null;
                     D2Next = null;
                     D2Submitted = null;
@@ -1162,6 +1271,9 @@ namespace MiyakoCarryService.Client.Datas
 
         public override void Dispose()
         {
+            _yieldDoor = null;
+            ClearLab();
+            ClearTrain();
             ProxyDoor?.Release(BotOwner);
             ProxyDoor = null;
             D2Switch = null;

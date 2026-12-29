@@ -16,6 +16,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         public override void Update(CustomLayer.ActionData data)
         {
             if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
+            if (BotOwner.GetMcsBotPlayerData()?.YieldToDoor() == true) return;
             var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
             if (mcsBotPlayerData == null)
             {
@@ -48,6 +49,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             var leaderRelativeSpeed = leaderMovementContext.MaxSpeed > 0f ? leaderMovementContext.CharacterMovementSpeed / leaderMovementContext.MaxSpeed : 0f;
 
             if (mcsBotPlayerData.EscortStop.HasValue || mcsBotPlayerData.ClearanceStop.HasValue
+                || mcsBotPlayerData.EscortZone is Datas.TransitData { SurveyName: not null } survey && survey.Touching(leadPlayer)
                 || mcsBotPlayerData.EscortZone != null && mcsBotPlayerData.EscortZone.Inside(leadPlayer.Position))
             {
                 _baseLogic.DoorOpen();

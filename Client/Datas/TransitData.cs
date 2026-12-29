@@ -22,7 +22,39 @@ namespace MiyakoCarryService.Client.Datas
         {
             _transitRef = new WeakReference<TransitPoint>(transitPoint);
             _colliders = transitPoint.transform.GetComponentsInChildren<Collider>().ToList();
+            var name = transitPoint.parameters.name;
+            if (name is "FAC_TRANSIT_14" or "STR_TRANSIT_5" or "LAB_TRANSIT_8" or "SHO_TRANSIT_43")
+            {
+                SurveyName = name;
+                _surveyBox = transitPoint.GetComponent<BoxCollider>();
+                _colliders = [_surveyBox];
+            }
         }
+
+        internal static bool SurveyPoint(string map, string name, int id, string destination) => (map, name, id, destination) is
+            ("factory4_day", "FAC_TRANSIT_14", 14, "laboratory") or ("TarkovStreets", "STR_TRANSIT_5", 5, "laboratory")
+            or ("laboratory", "LAB_TRANSIT_8", 8, "TarkovStreets") or ("Shoreline", "SHO_TRANSIT_43", 43, "Labyrinth");
+
+        internal readonly string SurveyName;
+        private readonly BoxCollider _surveyBox;
+
+        internal BoxCollider SurveyBox(string map, bool leaving = false)
+        {
+            var point = TransitPoint;
+            if (SurveyName == null || point == null || !point.isActiveAndEnabled || !leaving && !point.IsActive
+                || point.parameters.name != SurveyName || !SurveyPoint(map, SurveyName, point.parameters.id, point.parameters.location)
+                || _surveyBox == null || !_surveyBox.enabled || !_surveyBox.isTrigger || !_surveyBox.gameObject.activeInHierarchy
+                || point.GetComponent<BoxCollider>() != _surveyBox) return null;
+            return _surveyBox;
+        }
+
+        // 转移区只确认到达。触碰边缘时脚底、身体中心和交互提示都可能仍在盒外。
+        internal bool Touching(Player player) => player != null && player.MovementContext.IsGrounded
+            && SurveyBox(player.Location) is { } box && box.bounds.SqrDistance(player.CharacterController.bounds.center) <= player.CharacterController.bounds.extents.sqrMagnitude
+            && LiveContact(player, box);
+
+        internal bool SurveyArrived(McsBotPlayerData state) => state.EscortZone == this && state.EscortStop == null
+            && state.Player != state.LeadPlayer && Touching(state.Player) && Touching(state.LeadPlayer);
 
         internal bool MatchesRail(int rail) => TransitPoint is { IsActive: true } point && point.parameters.id == rail
             && (rail, point.parameters.location, point.parameters.name) is (18, "bigmap", "REZ_TRANSIT_18")
@@ -292,7 +324,7 @@ namespace MiyakoCarryService.Client.Datas
 
         public override string GetActionTargetName(Vector3 myPlayerPos) => string.Format(Locales.GETACTIONTARGETNAME_TARGETNAME.McsLocalized(), Mathf.RoundToInt(Vector3.Distance(myPlayerPos, TransitPoint.gameObject.transform.position)));
         
-        public override bool IsDisabled() => !TransitPoint.IsActive;
+        public override bool IsDisabled() => TransitPoint == null || !TransitPoint.IsActive;
 
         public override void Dispose()
         {

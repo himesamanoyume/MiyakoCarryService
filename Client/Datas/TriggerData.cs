@@ -195,11 +195,14 @@ namespace MiyakoCarryService.Client.Datas
             if (lead == null) return false;
             if (this is TransitData bus && bus.IsCustomsBus(lead.Location))
                 return bus.BusTrigger(lead.Location) is { } box && LiveContact(lead, box);
+            if (this is TransitData { SurveyName: not null } special) return special.Touching(lead);
             if (!Inside(lead.Position)) return false;
             if (this is ExfilData exit)
             {
                 var point = exit.ExfiltrationPoint;
                 if (point == null || !point.isActiveAndEnabled || exit.IsDisabled()) return false;
+                if (lead.Location == "laboratory" && ExfilData.LiftName(point.Settings?.Name))
+                    return SwitchData.Called(point) && point.InfiltrationMatch(lead) && ExfilData.InCabin(lead, point, point.GetComponent<BoxCollider>());
                 if (ExfilData.CooperationExit(lead.Location, point.Settings.Name)) return exit.CooperationEntered(lead);
                 foreach (var unmet in point.UnmetRequirements(lead)) return false;
             }

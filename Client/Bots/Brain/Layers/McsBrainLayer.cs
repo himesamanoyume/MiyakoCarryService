@@ -56,6 +56,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
 
                 #region McsAvoidDangerLayer
 
+                var grenade = BotOwner.BewareGrenade.McsShallRunAway();
+                if (grenade && BotOwner.BewareGrenade.GrenadeDangerPoint?.Grenade is { } danger && danger is not StunGrenade
+                    && (BotOwner.FlashGrenade.IsFlashed || BotOwner.BotTurnAwayLight.IsActive))
+                    return new Action(typeof(RunAwayGrenadeLogic), "Mcs:RunAwayGrenade");
+
                 if (BotOwner.FlashGrenade.IsFlashed)
                 {
                     return new Action(typeof(FlashedLogic), "Mcs:Flashed");
@@ -71,7 +76,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     return new Action(typeof(RunAwayArtilleryLogic), "Mcs:RunAwayArtillery");
                 }
 
-                if (BotOwner.BewareGrenade.McsShallRunAway())
+                if (grenade)
                 {
                     return new Action(typeof(RunAwayGrenadeLogic), "Mcs:RunAwayGrenade");
                 }

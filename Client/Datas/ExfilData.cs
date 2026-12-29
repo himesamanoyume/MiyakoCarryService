@@ -25,7 +25,7 @@ namespace MiyakoCarryService.Client.Datas
         public ExfilData(ExfiltrationPoint exfiltrationPoint) : base()
         {
             _exfilRef = new WeakReference<ExfiltrationPoint>(exfiltrationPoint);
-            if (exfiltrationPoint.Settings?.Name == SwitchData.D2Exit)
+            if (exfiltrationPoint.Settings?.Name == SwitchData.D2Exit || LiftName(exfiltrationPoint.Settings?.Name))
                 _colliders = [exfiltrationPoint.GetComponent<BoxCollider>()];
             else _colliders = exfiltrationPoint.transform.GetComponentsInChildren<Collider>().ToList();
         }
@@ -39,6 +39,43 @@ namespace MiyakoCarryService.Client.Datas
             EExfiltrationStatus.NotPresent => true,
             _ => false
         };
+
+        internal static bool LiftName(string name) => name is "lab_Elevator_Main" or "lab_Elevator_Med" or "lab_Elevator_Cargo";
+
+        internal static bool CabinSill(string name, Vector3 center, out Vector3 outside, out Vector3 inside)
+        {
+            (outside, inside) = (default, default);
+            switch (name)
+            {
+                case "lab_Elevator_Cargo" when NavBridge.Arrived(center, new(-111.787f,5.376f,-408.548f), 0.5f):
+                    outside = new(-114.2f,4.133f,-407.895f); inside = new(-113.487f,4.133f,-408.753f); return true;
+                case "lab_Elevator_Med" when NavBridge.Arrived(center, new(-112.300f,-3.11f,-344.036f), 0.5f):
+                    outside = new(-114.3f,-4.017f,-343.832f); inside = new(-112.381f,-4.042f,-343.832f); return true;
+                case "lab_Elevator_Main" when NavBridge.Arrived(center, new(-282.692f,-2.809f,-334.730f), 0.5f):
+                    outside = new(-279.454f,-4.017f,-334.2f); inside = new(-281.6f,-4.017f,-334.857f); return true;
+                default: return false;
+            }
+        }
+
+        internal static bool FollowCabin(McsBotPlayerData state, ExfiltrationPoint exit) => state != null && exit != null
+            && state.EscortZone == null && !state.IsTaskRunning && !state.HasAnyIntent(Classification.TravelTaskIntents)
+            && !state.HasAnyIntent(Intents.ShouldHoldPosition, Intents.ShouldClearArea, Intents.ShouldExfil)
+            && state.LeadPlayer != null && state.LeadPlayer.Location == "laboratory" && state.LeadPlayer.ExfiltrationPoint == exit
+            && SwitchData.Called(exit) && exit.InfiltrationMatch(state.LeadPlayer) && InCabin(state.LeadPlayer, exit, exit.GetComponent<BoxCollider>());
+
+        internal static bool MayBoard(McsBotPlayerData state, ExfiltrationPoint exit)
+        {
+            if (state.EscortZone != null) return state.EscortZone is ExfilData escort && escort.ExfiltrationPoint == exit
+                && state.HasIntent(Intents.ShouldEscort) && escort.ReadyToFollow(state);
+            if (state.HasIntent(Intents.ShouldInteractionProxyAction)) return state.ProxyTargetId == exit.Switch.Id
+                && SwitchData.FloorButton(state.ProxyTargetId) && exit.Switch.HasAuthority && exit.Switch.Operatable;
+            return FollowCabin(state, exit);
+        }
+
+        internal static bool InCabin(Player player, ExfiltrationPoint exit, BoxCollider box) => player != null && exit != null
+            && box != null && box.enabled && box.isTrigger && box.gameObject.activeInHierarchy && player.ExfiltrationPoint == exit
+            && exit.Entered?.Contains(player) == true && player.MovementContext.IsGrounded && LiveContact(player, box)
+            && TrapAvoidanceMgr.Contains(box, player.Position) && BodyContact(player, box, player.Position);
 
         internal static bool CooperationExit(string map, string name) => (map, name) is
             ("bigmap", "Custom_scav_pmc") or ("Interchange", "Interchange Cooperation") or ("Lighthouse", "tunnel_shared")

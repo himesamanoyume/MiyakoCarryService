@@ -2,6 +2,7 @@ using System;
 using EFT;
 using EFT.Interactive;
 using MiyakoCarryService.Client.Extensions;
+using MiyakoCarryService.Client.Mgrs;
 using MiyakoCarryService.Client.Utils;
 using UnityEngine;
 using UnityEngine.AI;
@@ -19,7 +20,8 @@ namespace MiyakoCarryService.Client.Datas
             _switchRef = new WeakReference<Switch>(@switch);
         }
 
-        public override string GetActionName() => Classification.ImportantSwitchIdsInfo.TryGetValue(Switch.Id, out var info) ? info.McsLocalized() : Locales.SWITCH.McsLocalized();
+        public override string GetActionName() => Switch.ContextMenuTip is "EXFIL_button_call" or "EXFIL_button_floor"
+            ? $"{Switch.ContextMenuTip.McsLocalized()} ({Switch.Id})" : Classification.ImportantSwitchIdsInfo.TryGetValue(Switch.Id, out var info) ? info.McsLocalized() : Locales.SWITCH.McsLocalized();
 
         public override string GetActionTargetName(Vector3 myPlayerPos) => string.Format(Locales.GETACTIONTARGETNAME_TARGETNAME.McsLocalized(), Mathf.RoundToInt(Vector3.Distance(myPlayerPos, Switch.transform.position)));
 
@@ -29,6 +31,121 @@ namespace MiyakoCarryService.Client.Datas
         {
             base.Dispose();
             _switchRef = null;
+        }
+
+        internal const string LiftCommand = "LabsPowerCall";
+        internal const string Drain = "00415";
+        internal const string DrainExit = "lab_Under_Storage_Collector";
+
+        internal static bool LabRelay(string map, string id) => map == "laboratory" && id is "00414" or "00401" or "00406" or "00411";
+        internal static bool FloorButton(string id) => id is "00403" or "00408" or "00412";
+
+        internal static string LabExit(string map, string id) => map != "laboratory" ? null : id switch
+        {
+            "autoId_00632_EXFIL" => "lab_Hangar_Gate",
+            "autoId_00014_EXFIL" => "lab_Parking_Gate",
+            Drain => DrainExit,
+            "00409" or "00410" => "lab_Elevator_Med",
+            "00404" or "00405" => "lab_Elevator_Main",
+            "autoId_00007_EXFIL" or "00402" => "lab_Elevator_Cargo",
+            _ => null
+        };
+
+        internal static bool LiftChain(string name, string power, string call, string relay, string floor) =>
+            (name, power, call, relay, floor) is ("lab_Elevator_Med", "00409", "00410", "00411", "00412")
+                or ("lab_Elevator_Main", "00404", "00405", "00406", "00408")
+                or ("lab_Elevator_Cargo", "autoId_00007_EXFIL", "00402", "00401", "00403");
+
+        private static Switch Next(Switch device, EInteractionType operation)
+        {
+            if (device == null || device.NextSwitches is not { Length: 1 } links || links[0]?.Operation != operation) return null;
+            var next = links[0].Switch;
+            return next != null && next.PreviousSwitch == device ? next : null;
+        }
+
+        internal static bool Lift(ExfiltrationPoint exit, out Switch call)
+        {
+            call = null;
+            if (exit == null || !exit.isActiveAndEnabled || exit.Settings?.ExfiltrationType != EExfiltrationType.Manual
+                || exit.Switch is not { ContextMenuTip: "EXFIL_button_floor", TargetStatus: EExfiltrationStatus.Countdown } floor
+                || floor.ExfiltrationPoint != exit || floor.PreviousSwitch is not { TargetStatus: EExfiltrationStatus.AwaitsManualActivation } relay
+                || relay.ExfiltrationPoint != exit || relay.PreviousSwitch is not { ContextMenuTip: "EXFIL_button_call" } outside
+                || outside.PreviousSwitch is not { ContextMenuTip: "EXFIL_button_elevator" } power
+                || !LiftChain(exit.Settings.Name, power.Id, outside.Id, relay.Id, floor.Id)
+                || Next(power, EInteractionType.Unlock) != outside || Next(outside, EInteractionType.Open) != relay
+                || Next(relay, EInteractionType.Unlock) != floor) return false;
+            call = outside;
+            return true;
+        }
+
+        internal static bool Called(ExfiltrationPoint exit) => Lift(exit, out var call) && call.DoorState == EDoorState.Open
+            && exit.Status == EExfiltrationStatus.AwaitsManualActivation && exit.ExtendedCollider?.enabled != true
+            && exit.Switch.PreviousSwitch.DoorState == EDoorState.Open && exit.Switch.DoorState == EDoorState.Shut
+            && (exit.Switch.Door == null || exit.Switch.Door.DoorState == EDoorState.Open);
+
+        internal bool LabLink(string map, out ExfiltrationPoint exit, out Switch call)
+        {
+            exit = null;
+            call = null;
+            var device = Switch;
+            if (device == null || !device.isActiveAndEnabled || LabExit(map, device.Id) is not { } name) return false;
+            if (device.ContextMenuTip is "EXFIL_button_call" or "EXFIL_button_elevator")
+            {
+                var outside = device.ContextMenuTip == "EXFIL_button_call" ? device : Next(device, EInteractionType.Unlock);
+                exit = Next(outside, EInteractionType.Open)?.ExfiltrationPoint;
+                return Lift(exit, out call) && exit.Settings.Name == name && outside == call && (device == call || device == call.PreviousSwitch);
+            }
+            var trigger = device;
+            if (device.Id == Drain)
+            {
+                trigger = Next(device, EInteractionType.Open);
+                if (device.ContextMenuTip != "EXFIL_button_pump" || trigger == null || trigger.Id != "00414") return false;
+            }
+            else if (device.ContextMenuTip != "EXFIL_button_gates") return false;
+            exit = trigger.ExfiltrationPoint;
+            return exit != null && exit.isActiveAndEnabled && exit.Settings?.Name == name && exit.Switch == trigger
+                && trigger.TargetStatus == EExfiltrationStatus.RegularMode;
+        }
+
+        internal bool LabReady(Player lead, bool linked, out Switch call)
+        {
+            call = null;
+            if (lead == null || !LabLink(lead.Location, out var exit, out call) || !Switch.HasAuthority || !Switch.Operatable
+                || Switch.DoorState != EDoorState.Shut || exit.Status != EExfiltrationStatus.UncompleteRequirements
+                || !exit.InfiltrationMatch(lead)) return false;
+            if (call == null) return !linked && (Switch.Id != Drain || exit.Switch.DoorState == EDoorState.Shut);
+            if (exit.Switch.DoorState != EDoorState.Locked || exit.Switch.PreviousSwitch.DoorState != EDoorState.Shut) return false;
+            return Switch == call ? !linked && call.PreviousSwitch.DoorState == EDoorState.Open : call.DoorState == EDoorState.Locked;
+        }
+
+        internal bool LabStance(BotOwner owner, out Vector3 stance)
+        {
+            stance = default;
+            var device = Switch;
+            if (device == null) return false;
+            var handle = device.GetViewDirection(owner.Position);
+            var anchor = device.GetInteractionPosition(owner.Position);
+            for (var i = 0; i < 10; i++)
+            {
+                var candidate = i == 0 && device.Id == Drain ? NavBridge.DrainFoot : i <= 1 ? anchor
+                    : handle + Quaternion.Euler(0f, (i - 2) * 45f, 0f) * Vector3.forward * 0.9f;
+                if (!Physics.Raycast(candidate + Vector3.up * 0.5f, Vector3.down, out var hit, 2.7f,
+                    LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore) || hit.normal.y < 0.75f
+                    || !NavMesh.SamplePosition(hit.point, out var mesh, 0.3f, -1) || !NavGapDetector.CanStand(mesh.position)
+                    || !NavGapDetector.Supported(mesh.position, out var foot) || !NavBridge.Arrived(foot, mesh.position, 0.25f)
+                    || TrapAvoidanceMgr.Blocked(mesh.position, mesh.position, owner) || !AtLabHandle(mesh.position)) continue;
+                stance = mesh.position;
+                return true;
+            }
+            return false;
+        }
+
+        internal bool AtLabHandle(Vector3 at)
+        {
+            var handle = Switch.GetViewDirection(at);
+            return (handle - at).sqrMagnitude <= 6.25f && Mathf.Abs(handle.y - at.y) <= 2.1f
+                && (!Physics.Linecast(at + Vector3.up, handle, out var wall, LayersMaskController.PlayerStaticCollisionsMask,
+                    QueryTriggerInteraction.Ignore) || wall.collider.GetComponentInParent<Switch>() == Switch);
         }
 
         internal const string D2Lever = "autoId_00000_D2_LEVER";
@@ -149,13 +266,16 @@ namespace MiyakoCarryService.Client.Datas
         {
             floor = default;
             var button = Switch;
-            if (!CabinButton || button.ExfiltrationPoint is not { Status: EExfiltrationStatus.AwaitsManualActivation } exit
+            if (!CabinButton || !FloorButton(button.Id) || !button.HasAuthority || !button.Operatable || !Called(button.ExfiltrationPoint) || button.ExfiltrationPoint is not { Status: EExfiltrationStatus.AwaitsManualActivation } exit
                 || button.PreviousSwitch is not { DoorState: EDoorState.Open } relay || relay.ExfiltrationPoint != exit
                 || button.Door != null && button.Door.DoorState != EDoorState.Open || exit.ExtendedCollider != null && exit.ExtendedCollider.enabled
                 || exit.GetComponent<BoxCollider>() is not { enabled: true } box) return false;
             var panel = button.transform.position;
             if (requireInside) return (box.ClosestPoint(at + Vector3.up * 0.75f) - at - Vector3.up * 0.75f).sqrMagnitude < 0.0001f
                 && Vector3.ProjectOnPlane(panel - at, Vector3.up).sqrMagnitude <= 1.96f && ExfilData.FloorInBox(box, at, out floor);
+            if (ExfilData.CabinSill(exit.Settings.Name, box.bounds.center, out var outside, out var inside)
+                && !exit.GetData().Inside(at) && ExfilData.FloorInBox(box, inside, out floor)
+                && NavBridge.Arrived(inside, floor, 0.3f) && NavGapDetector.Corridor(outside, floor, 1.25f)) return true;
             var dir = Vector3.ProjectOnPlane(box.bounds.center - panel, Vector3.up).normalized;
             foreach (var distance in new[] { 0.75f, 0.95f, 0.6f, 1.15f })
             {
@@ -196,7 +316,7 @@ namespace MiyakoCarryService.Client.Datas
 
         public override string Id() => Switch.Id;
 
-        public override bool IsProxyActionDisabled() => Switch == null || Switch.DoorState != EDoorState.Shut
+        public override bool IsProxyActionDisabled() => Switch == null || !Switch.Operatable || Switch.DoorState != EDoorState.Shut
             || Switch.Id == D2Button && Switch.ContextMenuTip == "TIP_PRESS_D2" && !D2Ready("RezervBase", false, out _);
 
         public override InteractableObject GetInteractiveObject() => Switch;
