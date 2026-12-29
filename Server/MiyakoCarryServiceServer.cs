@@ -139,7 +139,7 @@ namespace MiyakoCarryService.Server
                     foreach (var url in proxyUrl)
                     {
                         var data = await httpClient.GetStringAsync(url + checkUpdateUrl);
-                        var versionPattern = new Regex(@"<p[^>]*id=""Mcs4.1.XLatestVersion""[^>]*>([\s\S]*?)<\/p>", RegexOptions.IgnoreCase);
+                        var versionPattern = new Regex(@"<p[^>]*id=""Mcs5.0.XLatestVersion""[^>]*>([\s\S]*?)<\/p>", RegexOptions.IgnoreCase);
                         var match = versionPattern.Match(data);
                         if (match.Success)
                         {
