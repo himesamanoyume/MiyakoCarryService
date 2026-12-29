@@ -37,7 +37,6 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 BotOwner.GoToSomePointData.UpdateToGo(false, 0.45f);
                 return;
             }
-            if (WalkTerrain(mcsBotPlayerData, _baseLogic)) return;
             var leadPlayer = mcsBotPlayerData.LeadPlayer;
             var botToLeaderSqrDistance = BotOwner.Position.McsSqrDistance(leadPlayer.Position);
             var botToTargetSqrDistance = BotOwner.Position.McsSqrDistance(mcsBotPlayerData.TargetPos.Value);
@@ -66,6 +65,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 BotOwner.BotLight?.TurnOff(false, true);
                 BotOwner.GoToSomePointData.UpdateToGo(false, leaderMovementContext.CharacterMovementSpeed, leaderMovementContext.PoseLevel);
             }
+            else if (WalkTerrain(mcsBotPlayerData, _baseLogic)) return;
             else
             {
                 if (leaderToTargetSqrDistance < botToTargetSqrDistance || botToLeaderSqrDistance <= 11f * 11f || botToLeaderSqrDistance >= 18f * 18f)

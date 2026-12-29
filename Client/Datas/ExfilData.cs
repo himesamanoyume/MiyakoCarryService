@@ -183,6 +183,13 @@ namespace MiyakoCarryService.Client.Datas
 
         internal static (float Along, float Across) TrainProbe(int sample, float half, float width)
         {
+            if (sample >= 693) return (((sample - 693) % 445 - 222) * half / 223f, (sample < 1138 ? 1 : -1) * (width - 0.45f));
+            if (sample >= 253)
+            {
+                var index2 = 33 + (sample - 253) % 220;
+                return (TrainProbe(index2, half, width).Along + (sample < 473 ? 0.2f : -0.2f),
+                    (index2 < 143 ? 1 : -1) * (width - 0.32f));
+            }
             var direct = sample < 33;
             var row = direct ? sample : (sample - 33) % 110;
             var index = direct ? row / 3 : row / 2;
@@ -194,16 +201,16 @@ namespace MiyakoCarryService.Client.Datas
 
         internal static bool RetryTrain(int queries, bool boarding) => boarding && queries == 0;
 
-        internal static bool TrainBudget(int sample, int sidePaths, int queries) => sample is >= 0 and < 253 && queries < 45
+        internal static bool TrainBudget(int sample, int sidePaths, int queries) => sample is >= 0 and < 1583 && queries < 45
             && (sample < 33 || sidePaths < 6);
 
         // 站台两侧共用一次查询预算。优先走网格和实体踏步，最后才复查攀爬面。
-        internal static NavGapInfo TrainFloor(BotOwner owner, ExfiltrationPoint point, BoxCollider box, out bool retry, out string detail)
+        internal static IEnumerator<NavGapInfo> TrainFloor(BotOwner owner, McsBotPlayerData state, ExfiltrationPoint point, BoxCollider box)
         {
-            retry = false;
-            detail = "trainChanged";
+            state.TrainRetry = false;
+            state.TrainDetail = "trainChanged";
             if (!Boarding(point) || box == null || !box.isTrigger || point.GetComponent<BoxCollider>() != box
-                || !WaitingOutside(owner.GetPlayer, point, box) || TrapAvoidanceMgr.Current is not { } traps) return null;
+                || !WaitingOutside(owner.GetPlayer, point, box) || TrapAvoidanceMgr.Current is not { } traps) yield break;
             var at = owner.Position;
             var bounds = box.bounds;
             var x = box.transform.TransformVector(Vector3.right * (box.size.x * 0.5f));
@@ -237,12 +244,31 @@ namespace MiyakoCarryService.Client.Datas
                 return true;
             }
 
-            for (var i = 0; i < 253 && queries < 45; i++)
+            bool StillHere() => Boarding(point) && box != null && point.GetComponent<BoxCollider>() == box
+                && traps == TrapAvoidanceMgr.Current && WaitingOutside(owner.GetPlayer, point, box)
+                && NavBridge.Arrived(at, owner.Position, 0.3f) && NavBridge.Arrived(bounds.center, box.bounds.center, 0.05f);
+
+            var batch = 0;
+            var attempts = 0;
+            var spans = 0;
+            for (var i = 0; i < 1583 && queries < 45; i++)
             {
-                if (i == 143) sidePaths = 0;
+                if (batch >= 32 || queries - attempts >= 3)
+                {
+                    yield return null;
+                    if (!StillHere()) yield break;
+                    batch = spans = 0;
+                    attempts = queries;
+                }
+                if (i is 33 or 143 or 253 or 363 or 473 or 583 or 693 or 1138) sidePaths = 0;
                 if (!TrainBudget(i, sidePaths, queries)) continue;
                 var probe = TrainProbe(i, half, width);
                 var origin = bounds.center + along * probe.Along + across * probe.Across;
+                var outward = probe.Across >= 0f ? across : -across;
+                var doorway = i >= 693;
+                batch++;
+                if (doorway && (Physics.Raycast(origin, outward, 1.65f, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)
+                    || Physics.Raycast(origin + outward * 1.65f, -outward, 1.65f, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore))) continue;
                 rays++;
                 if (!Physics.Raycast(origin, Vector3.down, out var hit, bounds.extents.y + 0.75f, LayersMaskController.PlayerStaticCollisionsMask,
                     QueryTriggerInteraction.Ignore) || hit.normal.y < 0.75f || hit.collider.GetComponentInParent<Door>() != null) continue;
@@ -251,11 +277,18 @@ namespace MiyakoCarryService.Client.Datas
                     || Physics.CheckCapsule(floor + Vector3.up * 0.49f, floor + Vector3.up * 1.36f, 0.24f,
                         LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)) continue;
                 floors++;
-                var outward = i < 143 ? across : -across;
-                for (var pass = 0; pass < (i < 33 ? 1 : 2); pass++)
+                for (var pass = doorway ? -2 : 0; pass < (i < 33 ? 1 : 4); pass++)
                 {
-                    var hint = pass == 0 ? floor : floor + outward * 1.65f;
-                    if (!NavMesh.SamplePosition(hint, out var mesh, i < 33 ? 0.35f : pass == 0 ? 2.4f : 1.4f, -1)) continue;
+                    var hint = pass switch
+                    {
+                        -2 => floor + outward * 2.05f,
+                        -1 => floor + outward * 2.3f,
+                        0 => floor,
+                        1 => floor + outward * 1.65f,
+                        _ => floor + outward * 1.65f + along * (pass == 2 ? 0.55f : -0.55f)
+                    };
+                    var radius = i < 33 ? 0.35f : pass switch { -2 => 0.36f, -1 => 0.3f, 0 => 2.4f, 1 => 1.4f, _ => 0.85f };
+                    if (!NavMesh.SamplePosition(hint, out var mesh, radius, -1)) continue;
                     var anchor = mesh.position;
                     var plan = new NavGapInfo { Train = point, Trigger = box, TrainSurface = hit.collider, TrainOutward = outward,
                         NearPoint = anchor, FarPoint = floor };
@@ -267,8 +300,20 @@ namespace MiyakoCarryService.Client.Datas
                     {
                         if (!NavGapDetector.Supported(anchor, out var edge) || !NavBridge.Arrived(edge, anchor, 0.3f)
                             || !TrainSpan(edge, floor, outward) || !NavGapDetector.CanStand(edge)) continue;
+                        if (++spans > 3)
+                        {
+                            yield return null;
+                            if (!StillHere()) yield break;
+                            spans = 1;
+                            batch = 1;
+                            attempts = queries;
+                        }
                         edges++;
-                        if (!NavGapDetector.BusSteps(owner, edge, floor, out var wall))
+                        plan.Type = ENavGapType.Bridge;
+                        if (NavGapDetector.BusSteps(owner, edge, floor, out var wall) || NavGapDetector.TrainSeam(owner, edge, floor, false)) steps++;
+                        else if (doorway && NavGapDetector.TrainSeam(owner, edge, floor, true)) plan.Type = ENavGapType.Crouch;
+                        else if (NavGapDetector.TrainJump(owner, edge, floor)) plan.TrainHop = true;
+                        else
                         {
                             if (wall) walls++; else uneven++;
                             if (lips.Count < 6 && !lips.Exists(p => (p.FarPoint - floor).sqrMagnitude < 0.36f)
@@ -281,29 +326,35 @@ namespace MiyakoCarryService.Client.Datas
                             }
                             continue;
                         }
-                        plan.Type = ENavGapType.Bridge;
-                        steps++;
                         sidePaths++;
                     }
-                    if (Route(plan)) return plan;
+                    if (Route(plan)) { yield return plan; yield break; }
                     break;
                 }
             }
             foreach (var lip in lips)
             {
                 if (queries >= 45) break;
-                if (Route(lip)) return lip;
+                if (queries - attempts >= 3)
+                {
+                    yield return null;
+                    if (!StillHere()) yield break;
+                    attempts = queries;
+                }
+                if (Route(lip)) { yield return lip; yield break; }
             }
-            retry = RetryTrain(queries, Boarding(point));
-            detail = $"trainRays={rays} floors={floors} edges={edges} walls={walls} uneven={uneven} steps={steps} lips={lips.Count} paths={queries}";
-            return null;
+            state.TrainRetry = RetryTrain(queries, Boarding(point));
+            state.TrainDetail = $"trainRays={rays} floors={floors} edges={edges} walls={walls} uneven={uneven} steps={steps} lips={lips.Count} paths={queries}";
         }
 
         internal static bool TrainSpan(Vector3 edge, Vector3 floor, Vector3 outward) => Vector3.Dot(edge - floor, outward) > 0f
             && NavGapDetector.TrainStep(Vector3.ProjectOnPlane(edge - floor, Vector3.up).magnitude, floor.y - edge.y);
 
         internal static bool TrainEntry(BotOwner owner, NavGapInfo plan, Vector3 edge) => TrainSpan(edge, plan.FarPoint, plan.TrainOutward)
-            && (plan.Type == ENavGapType.Bridge ? NavGapDetector.BusSteps(owner, edge, plan.FarPoint)
+            && (plan.TrainHop ? NavGapDetector.TrainJump(owner, edge, plan.FarPoint)
+                : plan.Type == ENavGapType.Crouch ? NavGapDetector.TrainSeam(owner, edge, plan.FarPoint, true)
+                : plan.Type == ENavGapType.Bridge ? NavGapDetector.BusSteps(owner, edge, plan.FarPoint)
+                    || NavGapDetector.TrainSeam(owner, edge, plan.FarPoint, false)
                 : plan.Type == ENavGapType.StepUp && plan.Obstacle != null
                     && NavGapDetector.TrainLip(owner, edge, plan.FarPoint, plan.TrainOutward, out var face)
                     && face.collider == plan.Obstacle && plan.ObstacleFace.HasValue && NavBridge.Arrived(face.point, plan.ObstacleFace.Value, 0.15f));

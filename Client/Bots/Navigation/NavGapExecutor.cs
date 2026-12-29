@@ -400,7 +400,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private bool TickTrain(BotOwner owner, Vector3 pos)
         {
             var direct = _type == ENavGapType.None;
-            if ((direct || _hopping) && NavBridge.Arrived(pos, _destination, 0.5f) && owner.GetPlayer.MovementContext.IsGrounded
+            if (_train.TrainHop && _stage == 2)
+            {
+                if (!owner.GetPlayer.MovementContext.IsGrounded) _stage = 3;
+                else if (Time.time - _hopStartTime > 0.6f) { Cancel(); return true; }
+            }
+            if ((direct || _hopping && (!_train.TrainHop || _stage == 3)) && NavBridge.Arrived(pos, _destination, 0.5f) && owner.GetPlayer.MovementContext.IsGrounded
                 && Datas.ExfilData.OnTrain(owner.GetPlayer, _train))
             {
                 owner.Mover.Stop();
@@ -430,6 +435,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 }
                 if (!Approach(owner, pos)) return true;
                 if (direct) { owner.Mover.Stop(); return true; }
+                if (!owner.GetPlayer.MovementContext.IsGrounded && Time.time - _startTime < 30f) return true;
                 if (!TrainReady(owner, pos)) { Cancel(); return true; }
                 _stage = 1;
                 _startTime = Time.time;
@@ -443,12 +449,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
         private bool Approach(BotOwner owner, Vector3 pos)
         {
-            if (NavBridge.Arrived(pos, _edge, 0.32f)) return true;
+            if (NavBridge.Arrived(pos, _edge, _train != null && _type != ENavGapType.None ? 0.16f : 0.32f)) return true;
             if (Time.time >= _nextPressTime && (_approach != null || owner.Mover.ActualPathController?.CurPath == null))
             {
                 _nextPressTime = Time.time + 0.6f;
                 owner.GoToSomePointData.SetPoint(_edge);
-                if (_approach != null) NavBridge.ApplyRoute(owner, _approach, _edge);
+                if (_approach != null) NavBridge.ApplyRoute(owner, _approach, _edge, _train == null ? 0.22f : 0.1f);
                 _approach = null;
                 owner.GoToSomePointData.UpdateToGo(false, 0.8f);
             }
@@ -714,11 +720,30 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 if (Time.time - _hopStartTime > 3f) FailPassage();
                 return;
             }
-            if (Time.time >= _nextProbe)
+            if (_train != null && !_train.TrainHop && _type == ENavGapType.Bridge && _stage == 1
+                && Time.time - _hopStartTime > 0.65f && IsPressed(pos) && NavBridge.Arrived(pos, _edge, 0.16f)
+                && owner.GetPlayer.MovementContext.IsGrounded && NavGapDetector.Supported(pos, out var foot)
+                && NavBridge.Arrived(foot, pos, 0.3f) && NavGapDetector.TrainJump(owner, foot, _destination))
+                _train.TrainHop = true;
+            if (_train?.TrainHop == true)
+            {
+                if (_stage == 1)
+                {
+                    var player = owner.GetPlayer;
+                    if (!player.MovementContext.CanJump || player.Physical?.CanJump != true || !NavBridge.Arrived(pos, _edge, 0.16f) || !TrainReady(owner, pos)) { Cancel(); return; }
+                    _stage = 2;
+                    _hopStartTime = Time.time;
+                    Direct(owner, _destination);
+                    player.MovementContext.TryJump();
+                    return;
+                }
+                if (Time.time - _hopStartTime > 2.5f) { Cancel(); return; }
+            }
+            else if (Time.time >= _nextProbe)
             {
                 _nextProbe = Time.time + 0.25f;
-                if (_train != null ? !NavGapDetector.Supported(pos, out var step)
-                        || !NavBridge.Arrived(step, _destination, 0.08f) && !NavGapDetector.BusSteps(owner, step, _destination)
+                if (_train != null ? !NavGapDetector.Supported(_edge, out var step) || !Datas.ExfilData.TrainEntry(owner, _train, step)
+                    || (pos - _edge).sqrMagnitude > 9f
                     : !NavGapDetector.Corridor(pos, _destination, _type == ENavGapType.Bridge ? 1.75f : _type == ENavGapType.Crouch ? 1.25f : 0.7f, owner)
                     && (_bus == null || _bus.Shoulder || !NavGapDetector.BusSteps(owner, pos, _destination)))
                 {

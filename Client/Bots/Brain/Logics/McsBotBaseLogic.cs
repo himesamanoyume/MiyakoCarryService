@@ -39,7 +39,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 var leg = path.CurrentCorner() - BotOwner.Position;
                 var next = path.CurIndex + 1 < path.Length ? path.GetPoint(path.CurIndex + 1) - path.CurrentCorner() : Vector3.zero;
                 if (SlowLeg(leg.magnitude, leg.y, next.magnitude, Vector3.Dot(leg.normalized, next.normalized))
-                    || leg.sqrMagnitude >= 1.82f && NavGapDetector.UnevenAhead(BotOwner.Position, leg)) state.WalkUntil = now + 0.65f;
+                    || leg.sqrMagnitude >= 1.82f && NavGapDetector.UnevenAhead(BotOwner.Position, leg)) state.WalkUntil = Mathf.Max(state.WalkUntil, now + 0.65f);
             }
             if (state.WalkUntil <= now && state.BrakeUntil <= now) return false;
             if (BotOwner.GetPlayer.MovementContext.IsSprintEnabled) BotOwner.Mover.Sprint(false);

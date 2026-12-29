@@ -19,6 +19,7 @@ namespace MiyakoCarryService.Client.Models
         internal Collider TrainSurface;
         internal Vector3 TrainOutward;
         internal bool TrainSettled;
+        internal bool TrainHop;
         internal bool Shoulder;
         internal Vector3[] Steps;
         public ENavGapType Type;

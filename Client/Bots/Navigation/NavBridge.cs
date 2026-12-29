@@ -964,7 +964,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return corners.Length > 1 && NavGapDetector.PathLength(corners) >= Vector3.Distance(start, end) * 0.5f;
         }
 
-        internal static void ApplyRoute(BotOwner owner, Vector3[] corners, Vector3 point)
+        internal static void ApplyRoute(BotOwner owner, Vector3[] corners, Vector3 point, float reach = 0.22f)
         {
             if (corners == null || corners.Length == 0 || (owner.Position - corners[0]).sqrMagnitude > 0.25f) return;
             if (corners.Length == 1)
@@ -984,7 +984,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     if ((leg[^1] - point).sqrMagnitude > 0.000001f) leg.Add(point);
                     if (leg.Count > 1)
                     {
-                        owner.GoToByWay(leg.ToArray(), 0.22f);
+                        owner.GoToByWay(leg.ToArray(), reach);
                         owner.GoToSomePointData._pointhRefreshed = false;
                         owner.GoToSomePointData._lastRecalc = point;
                     }

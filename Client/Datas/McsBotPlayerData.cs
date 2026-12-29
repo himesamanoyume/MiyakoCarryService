@@ -67,11 +67,20 @@ namespace MiyakoCarryService.Client.Datas
         internal int TrainArrivalFrame = -1;
         internal float TrainArrivalTime;
         internal int TrainAttempts;
+        internal IEnumerator<Models.NavGapInfo> TrainSearch;
+        internal bool TrainRetry;
+        internal int TrainSearchFrame = -1;
+        internal string TrainDetail;
         internal float TrainWaitUntil;
         internal float NextTrainProbe;
 
         private void ClearTrain()
         {
+            TrainSearch?.Dispose();
+            TrainSearch = null;
+            TrainDetail = null;
+            TrainRetry = false;
+            TrainSearchFrame = -1;
             TrainExit = null;
             TrainPlan = null;
             TrainArrivalFrame = -1;

@@ -322,6 +322,72 @@ namespace MiyakoCarryService.Client.Utils
         internal static bool TrainClimb(float run, float rise, float limit, float alignment) => TrainStep(run, rise)
             && run >= 0.5f && rise >= 0.6f && rise <= limit && alignment >= 0.8f;
 
+        internal static bool TrainBanks(float before, float after) => before >= 0f && after >= 0f
+            && Mathf.Min(before, after) <= 0.21f && before + after <= 0.401f;
+
+        internal static bool TrainJumpSpan(float run, float rise) => run is >= 0.55f and <= 2.25f && Mathf.Abs(rise) <= 0.28f;
+
+        private static bool TrainSweep(Vector3 from, Vector3 to, bool crouch)
+        {
+            var delta = to - from;
+            return delta.sqrMagnitude < 0.000001f || !Physics.CapsuleCast(from + Vector3.up * 0.32f,
+                from + Vector3.up * (crouch ? 1.02f : 1.45f), 0.23f, delta, delta.magnitude,
+                LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore);
+        }
+
+        // T398、T400 的门槛存在窄缝。逐点找两边真实踏板，并扫过整个身体高度。
+        internal static bool TrainSeam(BotOwner owner, Vector3 start, Vector3 end, bool crouch)
+        {
+            var high = Mathf.Max(start.y, end.y);
+            var a = new Vector3(start.x, high, start.z);
+            var b = new Vector3(end.x, high, end.z);
+            var length = Vector3.Distance(a, b);
+            if (length is < 0.01f or > 2.4f || Mathf.Abs(start.y - end.y) > 0.24f || TrapAvoidanceMgr.Blocked(start, end, owner)
+                || !Fits(start) || !Fits(end) || !Fits(a) || !Fits(b) || !TrainSweep(start, a, crouch)
+                || !TrainSweep(a, b, crouch) || !TrainSweep(b, end, crouch)) return false;
+            var count = Mathf.CeilToInt(length / 0.05f);
+            var axis = (b - a).normalized;
+            for (var i = 0; i <= count; i++)
+            {
+                var p = Vector3.Lerp(a, b, (float)i / count);
+                if (!Fits(p)) return false;
+                if (Tread(p)) continue;
+                if (!TrainBanks(Bank(p, -axis, Vector3.Distance(p, a)), Bank(p, axis, Vector3.Distance(p, b)))) return false;
+            }
+            return true;
+
+            bool Fits(Vector3 p) => !Physics.CheckCapsule(p + Vector3.up * 0.32f, p + Vector3.up * (crouch ? 1.02f : 1.45f),
+                0.23f, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore);
+            bool Tread(Vector3 p) => Supported(p, out var foot) && Mathf.Abs(foot.y - high) <= 0.25f && Fits(foot);
+            float Bank(Vector3 p, Vector3 dir, float available)
+            {
+                for (var j = 1; j <= 10; j++)
+                {
+                    var offset = Mathf.Min(available, j * 0.04f);
+                    if (Tread(p + dir * offset)) return offset;
+                    if (offset >= available) break;
+                }
+                return float.PositiveInfinity;
+            }
+        }
+
+        internal static bool TrainJump(BotOwner owner, Vector3 start, Vector3 end)
+        {
+            var flat = Vector3.ProjectOnPlane(end - start, Vector3.up);
+            if (!TrainJumpSpan(flat.magnitude, end.y - start.y) || !CanStand(start) || !CanStand(end)
+                || !Supported(end + flat.normalized * 0.28f, out var beyond) || Mathf.Abs(beyond.y - end.y) > 0.12f
+                || !CanStand(beyond) || TrapAvoidanceMgr.Blocked(start, beyond, owner)) return false;
+            var previous = start;
+            for (var i = 1; i <= 10; i++)
+            {
+                var t = i / 10f;
+                var point = Vector3.Lerp(start, end, t) + Vector3.up * (2f * t * (1f - t));
+                if (!CanStand(point) || !TrainSweep(previous, point, false) || TrapAvoidanceMgr.Blocked(previous, point, owner)) return false;
+                previous = point;
+            }
+            return true;
+        }
+
         internal static bool TrainLip(BotOwner owner, Vector3 edge, Vector3 floor, Vector3 outward, out RaycastHit face)
         {
             face = default;

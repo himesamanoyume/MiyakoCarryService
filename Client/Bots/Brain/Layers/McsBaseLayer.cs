@@ -717,7 +717,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             BotOwner.StopMove();
             RefreshStuckTimer();
             if (CanShootNow()) return true;
-            if (Time.time < state.NextTrainProbe) return false;
+            if (state.TrainSearch == null && Time.time < state.NextTrainProbe) return false;
             state.NextTrainProbe = Time.time + 0.5f;
             var box = train.GetComponent<BoxCollider>();
             if (!ExfilData.WaitingOutside(BotOwner.GetPlayer, train, box) || !box.isTrigger || state.LeadPlayer == null
@@ -734,19 +734,27 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             {
                 state.TrainArrivalFrame = Time.frameCount;
                 state.TrainArrivalTime = Time.realtimeSinceStartup;
-                state.TrainWaitUntil = Time.time + 15f;
+                state.TrainWaitUntil = Time.time + 30f;
             }
             if (!ExfilData.TrainProbeDue(state.TrainAttempts, Time.frameCount - state.TrainArrivalFrame,
                 Time.realtimeSinceStartup - state.TrainArrivalTime)) return false;
+            if (state.TrainSearchFrame == Time.frameCount) return false;
+            state.TrainSearchFrame = Time.frameCount;
+            state.TrainSearch ??= ExfilData.TrainFloor(BotOwner, state, train, box);
+            var more = state.TrainSearch.MoveNext();
+            if (more && state.TrainSearch.Current == null) return false;
+            var plan = more ? state.TrainSearch.Current : null;
+            state.TrainSearch.Dispose();
+            state.TrainSearch = null;
             state.TrainAttempts++;
-            var plan = ExfilData.TrainFloor(BotOwner, train, box, out var retry, out var detail);
+            var detail = state.TrainDetail;
             if (plan != null)
             {
                 if (!NavBridge.BeginTrain(BotOwner, state, plan)) return StopTrainEscort("trainChanged");
-                NavBridge.Trace(BotOwner, $"trainAccepted type={plan.Type} attempt={state.TrainAttempts}", plan.NearPoint, plan.FarPoint, true);
+                NavBridge.Trace(BotOwner, $"trainAccepted type={plan.Type} jump={plan.TrainHop} attempt={state.TrainAttempts}", plan.NearPoint, plan.FarPoint, true);
                 return false;
             }
-            if (!retry || state.TrainAttempts >= 3) return StopTrainEscort(detail);
+            if (!state.TrainRetry || state.TrainAttempts >= 3) return StopTrainEscort(detail);
             NavBridge.Trace(BotOwner, $"trainRetry={state.TrainAttempts} {detail}", BotOwner.Position, state.TargetPos.Value, true);
             return false;
         }

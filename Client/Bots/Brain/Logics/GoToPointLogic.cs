@@ -25,7 +25,6 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
 
-            if (WalkTerrain(mcsBotPlayerData, _baseLogic)) return;
             var leadPlayer = mcsBotPlayerData.LeadPlayer;
             var botToLeaderSqrDistance = BotOwner.Position.McsSqrDistance(leadPlayer.Position);
             BotOwner.Steering.LookToMovingDirection();
@@ -36,6 +35,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             if (mcsBotPlayerData.UrgentWound || mcsBotPlayerData.HasAnyIntent(Utils.Classification.TravelTaskIntents) || mcsBotPlayerData.HasIntent(Utils.Intents.ShouldClearArea))
             {
                 _baseLogic.DoorOpen();
+                if (!mcsBotPlayerData.UrgentWound && WalkTerrain(mcsBotPlayerData, _baseLogic)) return;
                 BotOwner.GoToSomePointData.UpdateToGo(botToLeaderSqrDistance > 100f, 1f, 1f);
             }
             else if (!BotOwner.Memory.HaveEnemy && botWithin50 && leaderMovementContext.IsInPronePose)
@@ -50,6 +50,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 BotOwner.BotLight?.TurnOff(false, true);
                 BotOwner.GoToSomePointData.UpdateToGo(false, leaderMovementContext.CharacterMovementSpeed, leaderMovementContext.PoseLevel);
             }
+            else if (WalkTerrain(mcsBotPlayerData, _baseLogic)) return;
             else
             {
                 BotOwner.Sprint(true, false);

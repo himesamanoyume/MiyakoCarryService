@@ -250,7 +250,7 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && nearProbe.Along == farProbe.Along && Datas.ExfilData.TrainProbe(34, 10f, 2f).Along > nearProbe.Along);
             context.Check("nav.trainBudget", "每侧六条路径，整次最多四十五条",
                 Datas.ExfilData.TrainBudget(32, 6, 32) && !Datas.ExfilData.TrainBudget(142, 6, 39)
-                && Datas.ExfilData.TrainBudget(252, 5, 44) && !Datas.ExfilData.TrainBudget(253, 0, 0)
+                && Datas.ExfilData.TrainBudget(252, 5, 44) && !Datas.ExfilData.TrainBudget(1583, 0, 0)
                 && !Datas.ExfilData.TrainBudget(143, 0, 45));
             context.Check("nav.trainWindow", "候车受启程时刻、上客时间和战局剩余时间约束",
                 Datas.ExfilData.WaitSeconds(425f, 1900f, 1352f, 300) > 1000f && Datas.ExfilData.WaitSeconds(425f, 600f, 1352f, 300) == 0f
