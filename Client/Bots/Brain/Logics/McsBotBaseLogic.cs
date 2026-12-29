@@ -24,6 +24,38 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         protected QuestDataMgr QuestDataMgr => field ??= MgrAccessor.Get<QuestDataMgr>();
         protected CommandMgr CommandMgr => field ??= MgrAccessor.Get<CommandMgr>();
 
+        internal static bool SlowLeg(float length, float rise, float outgoing, float dot) =>
+            length is >= 0f and <= 2f && outgoing >= 0.5f && dot < 0.7f
+            || length >= 1f && Mathf.Abs(rise) >= 0.35f && Mathf.Abs(rise) >= 0.18f * length;
+
+        internal static bool ResumeSprint(float straight, float alignment) => straight >= 3.5f && alignment >= 0.9f;
+
+        protected bool WalkTerrain(McsBotPlayerData state, GoToSomePoint logic)
+        {
+            if (state == null || BotOwner.Memory.HaveEnemy || state.IsTaskRunning || BotOwner.DoorOpener.Interacting) return false;
+            var now = Time.time;
+            if (now >= state.NextFloorCheck)
+            {
+                state.NextFloorCheck = now + 0.15f;
+                var path = BotOwner.Mover.ActualPathController?.CurPath;
+                if (path == null || path.CurIndex < 0 || path.CurIndex >= path.Length) return false;
+                var leg = path.CurrentCorner() - BotOwner.Position;
+                var next = path.CurIndex + 1 < path.Length ? path.GetPoint(path.CurIndex + 1) - path.CurrentCorner() : Vector3.zero;
+                var dot = Vector3.Dot(leg.normalized, next.normalized);
+                if (SlowLeg(leg.magnitude, leg.y, next.magnitude, dot) || NavGapDetector.UnevenAhead(BotOwner.Position, path))
+                    state.WalkUntil = Mathf.Max(state.WalkUntil, now + 0.65f);
+                else if (state.WalkUntil > 0f && now - state.WalkUntil < 0.2f && !ResumeSprint(leg.magnitude,
+                    Vector3.Dot(leg.normalized, BotOwner.GetPlayer.MovementContext.PlayerRealForward)))
+                    state.WalkUntil = Mathf.Max(state.WalkUntil, now + 0.18f);
+            }
+            if (state.WalkUntil <= now && state.BrakeUntil <= now) return false;
+            if (BotOwner.GetPlayer.MovementContext.IsSprintEnabled) BotOwner.Mover.Sprint(false);
+            BotOwner.Steering.LookToMovingDirection();
+            logic.ChecksWhileMoving(out _);
+            BotOwner.GoToSomePointData.UpdateToGo(false, state.BrakeUntil > now ? 0.45f : 0.8f, BotOwner.GetPlayer.MovementContext.PoseLevel);
+            return true;
+        }
+
         private static async Task AwaitInventory(Task transaction, CancellationToken token)
         {
             using var timeout = CancellationTokenSource.CreateLinkedTokenSource(token);

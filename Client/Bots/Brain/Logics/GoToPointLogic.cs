@@ -17,6 +17,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         public override void Update(CustomLayer.ActionData data)
         {
             if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
+            if (BotOwner.GetMcsBotPlayerData()?.YieldToDoor() == true) return;
             var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
             if (mcsBotPlayerData == null)
             {
@@ -34,6 +35,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
             if (mcsBotPlayerData.UrgentWound || mcsBotPlayerData.HasAnyIntent(Utils.Classification.TravelTaskIntents) || mcsBotPlayerData.HasIntent(Utils.Intents.ShouldClearArea))
             {
+                if (!mcsBotPlayerData.UrgentWound && WalkTerrain(mcsBotPlayerData, _baseLogic)) return;
                 _baseLogic.ChecksWhileMoving(out _);
                 BotOwner.GoToSomePointData.UpdateToGo(botToLeaderSqrDistance > 100f, 1f, 1f);
             }
@@ -49,6 +51,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 BotOwner.BotLight?.TurnOff(false, true);
                 BotOwner.GoToSomePointData.UpdateToGo(false, leaderMovementContext.CharacterMovementSpeed, leaderMovementContext.PoseLevel);
             }
+            else if (WalkTerrain(mcsBotPlayerData, _baseLogic)) return;
             else
             {
                 BotOwner.Sprint(true, false);

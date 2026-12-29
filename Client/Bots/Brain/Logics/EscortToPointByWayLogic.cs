@@ -16,6 +16,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         public override void Update(CustomLayer.ActionData data)
         {
             if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
+            if (BotOwner.GetMcsBotPlayerData()?.YieldToDoor() == true) return;
             var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
             if (mcsBotPlayerData == null)
             {
@@ -31,7 +32,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             if (mcsBotPlayerData.EscortStop is { } waiting && Navigation.NavBridge.Arrived(BotOwner.Position, waiting, 0.6f)) return;
             if (mcsBotPlayerData.BrakeUntil > UnityEngine.Time.time)
             {
-                BotOwner.Mover.Sprint(false);
+                if (BotOwner.GetPlayer.MovementContext.IsSprintEnabled) BotOwner.Mover.Sprint(false);
                 BotOwner.Steering.LookToMovingDirection();
                 _baseLogic.ChecksWhileMoving(out _);
                 BotOwner.GoToSomePointData.UpdateToGo(false, 0.45f);
@@ -48,6 +49,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             var leaderRelativeSpeed = leaderMovementContext.MaxSpeed > 0f ? leaderMovementContext.CharacterMovementSpeed / leaderMovementContext.MaxSpeed : 0f;
 
             if (mcsBotPlayerData.EscortStop.HasValue || mcsBotPlayerData.ClearanceStop.HasValue
+                || mcsBotPlayerData.EscortZone is Datas.TransitData { SurveyName: not null } survey && survey.Touching(leadPlayer)
                 || mcsBotPlayerData.EscortZone != null && mcsBotPlayerData.EscortZone.Inside(leadPlayer.Position))
             {
                 _baseLogic.ChecksWhileMoving(out _);
@@ -65,6 +67,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 BotOwner.BotLight?.TurnOff(false, true);
                 BotOwner.GoToSomePointData.UpdateToGo(false, leaderMovementContext.CharacterMovementSpeed, leaderMovementContext.PoseLevel);
             }
+            else if (WalkTerrain(mcsBotPlayerData, _baseLogic)) return;
             else
             {
                 if (leaderToTargetSqrDistance < botToTargetSqrDistance || botToLeaderSqrDistance <= 11f * 11f || botToLeaderSqrDistance >= 18f * 18f)

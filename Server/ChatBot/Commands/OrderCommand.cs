@@ -1,6 +1,5 @@
 
 using System.Linq;
-using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using MiyakoCarryService.Server.Controllers;
@@ -44,11 +43,11 @@ namespace MiyakoCarryService.Server.ChatBot.Commands
                 var completionConfig = configService.GetOrderConfig().OrderQuests.First().QuestConfig.CompletionConfig.First();
                 var punishmentMulti = traderService.GetGlobalPunishmentMulti();
 
-                var sb = new StringBuilder();
-                foreach (var kvp in configService.GetSpawnTypes())
-                {
-                    sb.Append(kvp.Key).Append(": ").Append(kvp.Value.IsBoss ? "[Boss] " : "").Append(serverLocalisationService.GetText(kvp.Value.DisplayName)).Append('\n');
-                }
+                var typeRows = configService.GetSpawnTypes()
+                    .OrderBy(kvp => kvp.Key)
+                    .Select(kvp => $"{kvp.Key}: {(kvp.Value.IsBoss ? "[Boss] " : "")}{serverLocalisationService.GetText(kvp.Value.DisplayName)}")
+                    .Chunk(3)
+                    .Select(row => string.Join(" | ", row));
 
                 var carryServicePriceDict = configService.GetMcsPluginConfig().ServerConfig.CarryServiceLevelPrice;
                 carryServicePriceDict.TryGetValue(1, out var carryServiceLevel1Price);
@@ -67,7 +66,7 @@ namespace MiyakoCarryService.Server.ChatBot.Commands
                         Level4Price = (int)(carryServiceLevel4Price.Max * (1 + punishmentMulti)),
                         Level5Price = (int)(carryServiceLevel5Price.Max * (1 + punishmentMulti))
                     }),
-                    serverLocalisationService.GetText(Locales.MIYAKOTRADERORDERCOMMANDHELP3) + sb.ToString(),
+                    serverLocalisationService.GetText(Locales.MIYAKOTRADERORDERCOMMANDHELP3) + string.Join('\n', typeRows),
                     ];
             }
         }
