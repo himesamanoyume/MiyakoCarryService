@@ -17,12 +17,6 @@
 - 个人新增代理整理战利品指令：将护航周围5米的无主战利品以最高价值、尽可能嵌套的方式进行收集（难点在于需要打破当前的单一目标战利品锁定机制，还有对套包算法的开发）
 - 个人新增召唤增援指令：所有类型护航都可长按结束后花费可配置的卢布在战局中召唤好友位中的闲置护航，Boss类型护航还额外增加免费召唤3位小弟的选项，且整个过程复用邪教徒仪式的召唤圈资源和天气事件（难点在于需要适配4人以上的护航，以及需要实现全新的万圣节事件控制器，还要适配Fika）
 
-## 切换回官方 BigBrain（3 步）
-
-1. Client.csproj 取消注释 BigBrain 引用；
-2. 全库替换 MiyakoCarryService.Client.SmallBrain → DrakiaXYZ.BigBrain（41 处 using + LayerUtils 反射字符串）；
-3. Client.cs 删/注释 SmallBrainBootstrap.Initialize();，取消注释 [BepInDependency]（Fika 同理），之后可删除或 <Compile Remove="SmallBrain\**" /> 排除该文件夹。
-
 ## 已知问题
 
 - 似乎AttackMoving总是在战斗结束后被触发
