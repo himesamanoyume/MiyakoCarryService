@@ -21,12 +21,9 @@ namespace MiyakoCarryService.Client.Utils
         private static readonly Dictionary<string, List<Action<McsCommandMenu, Player[]>>> _extensions = new();
         private static readonly Stack<Action<McsCommandMenu>> _menuStack = new();
         private static AvailableInteractionState _currentMenu;
-        private static InteractionAction _cancelAction;
-        private static readonly List<InteractionAction> _injectedObjectActions = new();
-        private static readonly Stack<int> _selectionStack = new();
-        private static int _pendingSelectedIndex = -1;
+        private static readonly Stack<(int Index, string Name, string Target)> _selectionStack = new();
+        private static (int Index, string Name, string Target)? _returnTo;
         public static bool IsCommandMenuOpen => _menuStack.Count > 0;
-        public static AvailableInteractionState CurrentMenu => _currentMenu;
         private static McsMgr McsMgr => field ??= MgrAccessor.Get<McsMgr>();
         private static NavMeshTriangulation? _cachedTriangulation;
 
@@ -90,7 +87,18 @@ namespace MiyakoCarryService.Client.Utils
         {
             _menuStack.Clear();
             _selectionStack.Clear();
-            _pendingSelectedIndex = -1;
+            _returnTo = null;
+            _currentMenu = null;
+            InteractionMenu.Remove();
+        }
+
+        public static void OpenRoot(Action<McsCommandMenu> builder)
+        {
+            if (_menuStack.Count == 1 && _menuStack.Peek() == builder) return;
+            _menuStack.Clear();
+            _selectionStack.Clear();
+            _returnTo = null;
+            OpenMenu(builder);
         }
 
         public static void RegisterCommandMenu(string menuKey, Action<McsCommandMenu, Player[]> menu)
@@ -160,53 +168,26 @@ namespace MiyakoCarryService.Client.Utils
 
         public static void PostBuildCommandMenu(AvailableInteractionState actionsReturnClass)
         {
-            if (GamePlayerOwner == null)
+            if (GamePlayerOwner == null || actionsReturnClass == null) return;
+            var rows = actionsReturnClass.Actions;
+            rows.Add(MakeCommand(Locales.CANCELCOMMAND_NAME, Locales.CANCELCOMMAND_TARGETNAME, false, CloseCommandMenuAction));
+            InteractionAction preferred = null;
+            if (_returnTo is { } saved)
             {
-                return;
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var row = rows[i];
+                    if (row.Disabled || row.Name != saved.Name || row.TargetName != saved.Target) continue;
+                    preferred = row;
+                    if (i == saved.Index) break;
+                }
             }
-
-            if (actionsReturnClass != null)
-            {
-                _cancelAction = MakeCommand(Locales.CANCELCOMMAND_NAME, Locales.CANCELCOMMAND_TARGETNAME, false, CloseCommandMenuAction);
-                actionsReturnClass.Actions.Add(_cancelAction);
-            }
-
-            var existing = GamePlayerOwner.AvailableInteractionState.Value;
-            var previousCommandMenu = _currentMenu;
-
+            _returnTo = null;
             _currentMenu = actionsReturnClass;
-            _injectedObjectActions.Clear();
-
-            if (existing != null && !ReferenceEquals(existing, previousCommandMenu) && existing.Actions != null && existing.Actions.Count > 0)
-            {
-                MergeIncomingIntoCommandMenu(existing);
-            }
-            else
-            {
-                if (_currentMenu != null && _pendingSelectedIndex >= 0 && _pendingSelectedIndex < _currentMenu.Actions.Count && !_currentMenu.Actions[_pendingSelectedIndex].Disabled)
-                {
-                    _currentMenu.SelectedAction = _currentMenu.Actions[_pendingSelectedIndex];
-                }
-                else
-                {
-                    _currentMenu?.InitSelected();
-                }
-            }
-
-            _pendingSelectedIndex = -1;
-            GamePlayerOwner.AvailableInteractionState.Value = _currentMenu;
+            InteractionMenu.Replace(GamePlayerOwner, actionsReturnClass, preferred);
         }
 
-        public static void CloseCommandMenuAction()
-        {
-            _menuStack.Clear();
-            _selectionStack.Clear();
-            _pendingSelectedIndex = -1;
-            _currentMenu = null;
-            _cancelAction = null;
-            _injectedObjectActions.Clear();
-            GamePlayerOwner.AvailableInteractionState.Value = new AvailableInteractionState();
-        }
+        public static void CloseCommandMenuAction() => ClearMenuStack();
 
         public static InteractionAction MakeCommand(string name, string targetName, bool disabled, Action action)
         {
@@ -229,8 +210,9 @@ namespace MiyakoCarryService.Client.Utils
         {
             if (_menuStack.Count > 0 && _currentMenu != null)
             {
-                var index = _currentMenu.SelectedAction != null ? _currentMenu.Actions.IndexOf(_currentMenu.SelectedAction) : -1;
-                _selectionStack.Push(index);
+                var selected = GamePlayerOwner.AvailableInteractionState.Value?.SelectedAction;
+                var index = selected == null ? -1 : _currentMenu.Actions.IndexOf(selected);
+                _selectionStack.Push((index, selected?.Name, selected?.TargetName));
             }
 
             _menuStack.Push(builder);
@@ -242,7 +224,7 @@ namespace MiyakoCarryService.Client.Utils
             if (_menuStack.Count > 1)
             {
                 _menuStack.Pop();
-                _pendingSelectedIndex = _selectionStack.Count > 0 ? _selectionStack.Pop() : -1;
+                _returnTo = _selectionStack.Count > 0 ? _selectionStack.Pop() : null;
             }
             RenderMenu();
         }
@@ -482,41 +464,6 @@ namespace MiyakoCarryService.Client.Utils
             }
 
             return segments;
-        }
-
-        public static void MergeIncomingIntoCommandMenu(AvailableInteractionState incoming)
-        {
-            if (_currentMenu == null)
-            {
-                return;
-            }
-
-            foreach (var action in _injectedObjectActions)
-            {
-                _currentMenu.Actions.Remove(action);
-            }
-            _injectedObjectActions.Clear();
-
-            if (incoming != null && !ReferenceEquals(incoming, _currentMenu) && incoming.Actions != null && incoming.Actions.Count > 0)
-            {
-                var insertIndex = _cancelAction != null ? _currentMenu.Actions.IndexOf(_cancelAction) : -1;
-                if (insertIndex < 0)
-                {
-                    insertIndex = _currentMenu.Actions.Count;
-                }
-
-                foreach (var action in incoming.Actions)
-                {
-                    _currentMenu.Actions.Insert(insertIndex++, action);
-                    _injectedObjectActions.Add(action);
-                }
-            }
-
-            var prev = _currentMenu.SelectedAction;
-            if (prev == null || prev.Disabled || !_currentMenu.Actions.Contains(prev))
-            {
-                _currentMenu.InitSelected();
-            }
         }
     }
 }

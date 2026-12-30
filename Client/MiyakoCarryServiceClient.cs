@@ -289,6 +289,7 @@ namespace MiyakoCarryService.Client
 
         private void OnDestroy()
         {
+            CommandUtils.ClearMenuStack();
             foreach (var patch in _patches)
             {
                 patch.Disable();
