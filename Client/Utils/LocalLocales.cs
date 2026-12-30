@@ -12,6 +12,13 @@ namespace MiyakoCarryService.Client.Utils
             {
                 "ch", new()
                 {
+#if DEBUG
+                    // ??????????????????????????????
+                    { Locales.CANCELCOMMAND_NAME, "取消" },
+                    { Locales.CANCELCOMMAND_TARGETNAME, "取消下达指令" },
+                    { Locales.BACKCOMMAND_NAME, "返回" },
+                    { Locales.BACKCOMMAND_TARGETNAME, "返回上一级指令菜单" },
+#endif
                     {
                         "Mcs/LoadingLocales",
                         "当前正在尝试加载本地化文本，如果您发现长期处于当前状态，请确保您已正确安装服务端 Mod MiyakoCarryServiceServer，否则无法获取到本地化文本"
@@ -30,6 +37,13 @@ namespace MiyakoCarryService.Client.Utils
             {
                 "en", new()
                 {
+#if DEBUG
+                    // ??????????????????????????????
+                    { Locales.CANCELCOMMAND_NAME, "Cancel" },
+                    { Locales.CANCELCOMMAND_TARGETNAME, "Cancel the command menu" },
+                    { Locales.BACKCOMMAND_NAME, "Back" },
+                    { Locales.BACKCOMMAND_TARGETNAME, "Return to previous command menu" },
+#endif
                     {
                         "Mcs/LoadingLocales",
                         "Attempting to load localization texts. If this persists, ensure the server mod MiyakoCarryServiceServer is installed; otherwise localization cannot be retrieved"
@@ -138,6 +152,13 @@ namespace MiyakoCarryService.Client.Utils
             {
                 "ru", new()
                 {
+#if DEBUG
+                    // ??????????????????????????????
+                    { Locales.CANCELCOMMAND_NAME, "Отмена" },
+                    { Locales.CANCELCOMMAND_TARGETNAME, "Закрыть меню приказов" },
+                    { Locales.BACKCOMMAND_NAME, "Назад" },
+                    { Locales.BACKCOMMAND_TARGETNAME, "Возврат к предыдущему командному меню" },
+#endif
                     {
                         "Mcs/LoadingLocales",
                         "Попытка загрузки текстов локализации. Если это состояние сохраняется, убедитесь, что установлен серверный мод MiyakoCarryServiceServer, иначе локализация не может быть получена"
