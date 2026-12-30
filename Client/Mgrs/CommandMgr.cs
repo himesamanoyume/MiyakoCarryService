@@ -71,6 +71,9 @@ namespace MiyakoCarryService.Client.Mgrs
             base.OnRaidEnded();
             CommandUtils.ClearGamePlayerOwner();
             CommandUtils.ClearMenuStack();
+#if DEBUG
+            KeyInput.ClearCommandBinding();
+#endif
             CommandUtils.ClearNavMeshCache();
         }
 
@@ -81,7 +84,7 @@ namespace MiyakoCarryService.Client.Mgrs
                 return;
             }
 
-            if (KeyInput.BetterIsDown(MiyakoCarryServicePlugin.CommandHotKey.Value))
+            if (KeyInput.CommandDown(MiyakoCarryServicePlugin.CommandHotKey.Value))
             {
                 BuildMainCommandMenu();
             }
