@@ -25,24 +25,7 @@ namespace MiyakoCarryService.Client.Patches.Interactive
             => AccessTools.Method(typeof(ActionPanel), "AvailableInteractionStateChangedHandler");
 
         [PatchPrefix]
-        public static bool Prefix(AvailableInteractionState interactionState)
-        {
-            if (!CommandUtils.IsCommandMenuOpen)
-            {
-                return true;
-            }
-
-            // 菜单开着但游戏把状态清成 null：不要让它把面板隐藏掉（否则就是闪烁的那一下）。
-            if (interactionState == null)
-            {
-                return false;
-            }
-
-            // ⚠️ 只放行"我们自己的菜单"，且必须用原生指针比较：
-            // Harmony 传入的对象参数可能是同一原生对象的另一个托管包装，ReferenceEquals 会误判。
-            // 以当前菜单指针为准，`_ourMenuPointers`（本会话创建过的菜单）作为兜底，
-            // 保证自己的菜单永不被过滤，同时仍能挡掉游戏写回的中间态。
-            return CommandUtils.IsCurrentMenu(interactionState) || CommandUtils.IsOurMenu(interactionState);
-        }
+        public static bool Prefix(ActionPanel __instance, AvailableInteractionState interactionState)
+            => InteractionMenu.Visible(__instance._owner, interactionState);
     }
 }

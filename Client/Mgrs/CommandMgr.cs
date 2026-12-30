@@ -110,8 +110,7 @@ namespace MiyakoCarryService.Client.Mgrs
                 return;
             }
 
-            CommandUtils.ClearMenuStack();
-            CommandUtils.OpenMenu(BuildMainMenu);
+            CommandUtils.OpenRoot(BuildMainMenu);
         }
 
         public virtual void BuildMainMenu(McsCommandMenu menu)

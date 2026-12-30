@@ -85,7 +85,7 @@ namespace MiyakoCarryService.Client
             KeyInput.KeyDown(MiyakoCarryServicePlugin.EnableLootingHotKey.Value, MiyakoCarryServicePlugin.EnableLooting);
             KeyInput.KeyDown(MiyakoCarryServicePlugin.EnableKeepFormationHotKey.Value, MiyakoCarryServicePlugin.EnableKeepFormation);
 
-            CommandUtils.KeepCommandMenuOpen();
+            InteractionMenu.Refresh();
 
             if (!IsVaildGameWorld)
             {

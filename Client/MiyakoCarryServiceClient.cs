@@ -122,6 +122,7 @@ namespace MiyakoCarryService.Client
 
         public override bool Unload()
         {
+            CommandUtils.ClearMenuStack();
             SainPlayVoiceLinePatch.Uninstall(_patchManager);
             if (MiyakoCarryServiceSingleton<GameLoop>.Instantiated)
             {

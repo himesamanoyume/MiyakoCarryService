@@ -2,7 +2,6 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Linq;
-using System.Text;
 using Comfort.Common;
 using EFT;
 using EFT.UI;
@@ -20,38 +19,9 @@ namespace MiyakoCarryService.Client.Utils
         private static readonly Dictionary<string, List<Action<McsCommandMenu, Player[]>>> _extensions = new();
         private static readonly Stack<Action<McsCommandMenu>> _menuStack = new();
         private static AvailableInteractionState _currentMenu;
-        private static InteractionAction _cancelAction;
-        private static readonly List<InteractionAction> _injectedObjectActions = new();
-        private static readonly Stack<int> _selectionStack = new();
-        private static int _pendingSelectedIndex = -1;
-
-        private static string _lastInjectedSignature;
-
-        private static readonly HashSet<IntPtr> _ourMenuPointers = new();
-
+        private static readonly Stack<(int Index, string Name, string Target)> _selectionStack = new();
+        private static (int Index, string Name, string Target)? _returnTo;
         public static bool IsCommandMenuOpen => _menuStack.Count > 0;
-        public static AvailableInteractionState CurrentMenu => _currentMenu;
-
-        public static bool IsCurrentMenu(AvailableInteractionState state)
-        {
-            if (state == null || _currentMenu == null)
-            {
-                return false;
-            }
-
-            return state.Pointer == _currentMenu.Pointer;
-        }
-
-        public static bool IsOurMenu(AvailableInteractionState state)
-        {
-            if (state == null)
-            {
-                return false;
-            }
-
-            return _ourMenuPointers.Contains(state.Pointer);
-        }
-
         private static McsMgr McsMgr => field ??= MgrAccessor.Get<McsMgr>();
         private static Vector3[] _cachedVertices;
         private static bool _navMeshUnavailable;
@@ -133,8 +103,18 @@ namespace MiyakoCarryService.Client.Utils
         {
             _menuStack.Clear();
             _selectionStack.Clear();
-            _pendingSelectedIndex = -1;
-            _ourMenuPointers.Clear();
+            _returnTo = null;
+            _currentMenu = null;
+            InteractionMenu.Remove();
+        }
+
+        public static void OpenRoot(Action<McsCommandMenu> builder)
+        {
+            if (_menuStack.Count == 1 && _menuStack.Peek() == builder) return;
+            _menuStack.Clear();
+            _selectionStack.Clear();
+            _returnTo = null;
+            OpenMenu(builder);
         }
 
         public static void RegisterCommandMenu(string menuKey, Action<McsCommandMenu, Player[]> menu)
@@ -170,8 +150,6 @@ namespace MiyakoCarryService.Client.Utils
                 Actions = new()
             };
 
-            _ourMenuPointers.Add(actionsReturnClass.Pointer);
-
             actionsReturnClass.CurrentActionChanged.Bind(new Action(OnCurrentActionChanged));
         }
 
@@ -206,162 +184,26 @@ namespace MiyakoCarryService.Client.Utils
 
         public static void PostBuildCommandMenu(AvailableInteractionState actionsReturnClass)
         {
-            if (GamePlayerOwner == null)
+            if (GamePlayerOwner == null || actionsReturnClass == null) return;
+            var rows = actionsReturnClass.Actions;
+            rows.Add(MakeCommand(Locales.CANCELCOMMAND_NAME, Locales.CANCELCOMMAND_TARGETNAME, false, CloseCommandMenuAction));
+            InteractionAction preferred = null;
+            if (_returnTo is { } saved)
             {
-                return;
+                for (var i = 0; i < rows.Count; i++)
+                {
+                    var row = rows[i];
+                    if (row.Disabled || row.Name != saved.Name || row.TargetName != saved.Target) continue;
+                    preferred = row;
+                    if (i == saved.Index) break;
+                }
             }
-
-            if (actionsReturnClass != null)
-            {
-                _cancelAction = MakeCommand(Locales.CANCELCOMMAND_NAME, Locales.CANCELCOMMAND_TARGETNAME, false, CloseCommandMenuAction);
-                actionsReturnClass.Actions.Add(_cancelAction);
-            }
-
-            var existing = GamePlayerOwner.AvailableInteractionState.Value;
-            var previousCommandMenu = _currentMenu;
-
+            _returnTo = null;
             _currentMenu = actionsReturnClass;
-            _injectedObjectActions.Clear();
-            _lastInjectedSignature = null;
-
-            if (existing != null && !ReferenceEquals(existing, previousCommandMenu) && existing.Actions != null && existing.Actions.Count > 0)
-            {
-                MergeIncomingIntoCommandMenu(existing);
-            }
-
-            if (_currentMenu != null)
-            {
-                if (_pendingSelectedIndex >= 0 && _pendingSelectedIndex < _currentMenu.Actions.Count && !_currentMenu.Actions[_pendingSelectedIndex].Disabled)
-                {
-                    _currentMenu.SelectAction(_currentMenu.Actions[_pendingSelectedIndex]);
-                }
-                else
-                {
-                    SelectFirstAvailableAction();
-                }
-            }
-
-            _pendingSelectedIndex = -1;
-            GamePlayerOwner.AvailableInteractionState.Value = _currentMenu;
+            InteractionMenu.Replace(GamePlayerOwner, actionsReturnClass, preferred);
         }
 
-        public static void CloseCommandMenuAction()
-        {
-            _menuStack.Clear();
-            _selectionStack.Clear();
-            _pendingSelectedIndex = -1;
-            _lastInjectedSignature = null;
-            _currentMenu = null;
-            _cancelAction = null;
-            _injectedObjectActions.Clear();
-            GamePlayerOwner.AvailableInteractionState.Value = new AvailableInteractionState();
-        }
-
-        public static void KeepCommandMenuOpen()
-        {
-            try
-            {
-                if (!IsCommandMenuOpen)
-                {
-                    return;
-                }
-
-                if (!Singleton<GameWorld>.Instantiated || Singleton<GameWorld>.Instance?.MainPlayer == null)
-                {
-                    return;
-                }
-
-                var owner = GamePlayerOwner;
-                if (owner == null)
-                {
-                    return;
-                }
-
-                var bindable = owner.AvailableInteractionState;
-                if (bindable == null)
-                {
-                    return;
-                }
-
-                var currentState = bindable.Value;
-                if (ReferenceEquals(currentState, _currentMenu))
-                {
-                    return;
-                }
-
-                MergeIncomingIntoCommandMenu(currentState);
-                bindable.Value = _currentMenu;
-            }
-            catch (Exception ex)
-            {
-                McsLogger.LogError($"[CommandUtils.KeepCommandMenuOpen] {ex}");
-            }
-        }
-
-        public static void OnGameProducedInteractionState(GamePlayerOwner owner)
-        {
-            if (!IsCommandMenuOpen || _currentMenu == null || owner == null)
-            {
-                return;
-            }
-
-            var bindable = owner.AvailableInteractionState;
-            if (bindable == null)
-            {
-                return;
-            }
-
-            var currentState = bindable.Value;
-            if (ReferenceEquals(currentState, _currentMenu))
-            {
-                return;
-            }
-
-            MergeIncomingIntoCommandMenu(currentState);
-            bindable.Value = _currentMenu;
-        }
-
-        public static void ReassertCommandMenu(GamePlayerOwner owner)
-        {
-            if (!IsCommandMenuOpen || _currentMenu == null || owner == null)
-            {
-                return;
-            }
-
-            var bindable = owner.AvailableInteractionState;
-            if (bindable == null)
-            {
-                return;
-            }
-
-            if (ReferenceEquals(bindable.Value, _currentMenu))
-            {
-                return;
-            }
-
-            bindable.Value = _currentMenu;
-        }
-
-        private static void SelectFirstAvailableAction()
-        {
-            if (_currentMenu?.Actions == null)
-            {
-                return;
-            }
-
-            foreach (var action in _currentMenu.Actions)
-            {
-                if (action == null || action.Disabled)
-                {
-                    continue;
-                }
-
-                _currentMenu.SelectAction(action);
-                return;
-            }
-
-            _currentMenu.InitSelected();
-        }
+        public static void CloseCommandMenuAction() => ClearMenuStack();
 
         public static InteractionAction MakeCommand(string name, string targetName, bool disabled, Action action)
         {
@@ -384,8 +226,9 @@ namespace MiyakoCarryService.Client.Utils
         {
             if (_menuStack.Count > 0 && _currentMenu != null)
             {
-                var index = _currentMenu.SelectedAction != null ? _currentMenu.Actions.IndexOf(_currentMenu.SelectedAction) : -1;
-                _selectionStack.Push(index);
+                var selected = GamePlayerOwner.AvailableInteractionState.Value?.SelectedAction;
+                var index = selected == null ? -1 : _currentMenu.Actions.IndexOf(selected);
+                _selectionStack.Push((index, selected?.Name, selected?.TargetName));
             }
 
             _menuStack.Push(builder);
@@ -397,7 +240,7 @@ namespace MiyakoCarryService.Client.Utils
             if (_menuStack.Count > 1)
             {
                 _menuStack.Pop();
-                _pendingSelectedIndex = _selectionStack.Count > 0 ? _selectionStack.Pop() : -1;
+                _returnTo = _selectionStack.Count > 0 ? _selectionStack.Pop() : null;
             }
             RenderMenu();
         }
@@ -637,86 +480,6 @@ namespace MiyakoCarryService.Client.Utils
             }
 
             return segments;
-        }
-
-        public static void MergeIncomingIntoCommandMenu(AvailableInteractionState incoming)
-        {
-            if (_currentMenu == null)
-            {
-                return;
-            }
-
-            if (incoming != null && _ourMenuPointers.Contains(incoming.Pointer))
-            {
-                return;
-            }
-
-            var hasIncoming = incoming != null && !ReferenceEquals(incoming, _currentMenu) && incoming.Actions != null && incoming.Actions.Count > 0;
-
-            List<InteractionAction> incomingActions = null;
-            if (hasIncoming)
-            {
-                incomingActions = [.. incoming.Actions];
-
-                if (BuildActionSignature(incomingActions) == _lastInjectedSignature)
-                {
-                    return;
-                }
-            }
-
-            foreach (var action in _injectedObjectActions)
-            {
-                _currentMenu.Actions.Remove(action);
-            }
-            _injectedObjectActions.Clear();
-
-            if (hasIncoming)
-            {
-                var insertIndex = _cancelAction != null ? _currentMenu.Actions.IndexOf(_cancelAction) : -1;
-                if (insertIndex < 0)
-                {
-                    insertIndex = _currentMenu.Actions.Count;
-                }
-
-                foreach (var action in incomingActions)
-                {
-                    _currentMenu.Actions.Insert(insertIndex++, action);
-                    _injectedObjectActions.Add(action);
-                }
-
-                _lastInjectedSignature = BuildActionSignature(incomingActions);
-            }
-            else
-            {
-                _lastInjectedSignature = null;
-            }
-
-            var prev = _currentMenu.SelectedAction;
-            if (prev == null || prev.Disabled || !_currentMenu.Actions.Contains(prev))
-            {
-                SelectFirstAvailableAction();
-            }
-        }
-
-        private static string BuildActionSignature(List<InteractionAction> actions)
-        {
-            if (actions == null || actions.Count == 0)
-            {
-                return string.Empty;
-            }
-
-            var builder = new StringBuilder();
-            foreach (var action in actions)
-            {
-                if (action == null)
-                {
-                    continue;
-                }
-
-                builder.Append(action.Name).Append('|').Append(action.TargetName).Append(';');
-            }
-
-            return builder.ToString();
         }
     }
 }

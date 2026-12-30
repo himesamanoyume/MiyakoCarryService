@@ -34,7 +34,7 @@ namespace MiyakoCarryService.Client.Patches.Interactive
         public static void Postfix(GamePlayerOwner __instance)
         {
             // 不吞异常：出错就让 Il2CppInterop 的 trampoline 把真实调用栈打到日志里
-            CommandUtils.ReassertCommandMenu(__instance);
+            InteractionMenu.Refresh(__instance);
         }
     }
 }
