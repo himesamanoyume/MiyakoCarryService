@@ -34,6 +34,15 @@ namespace MiyakoCarryService.Client.Utils
             }
         }
 
+        internal static void Uninstall()
+        {
+            if (!_installed || Il2CppException.ParseMessageHook != _ourHook) return;
+            Il2CppException.ParseMessageHook = _previousHook;
+            _previousHook = _ourHook = null;
+            _defaultBuildMessage = null;
+            _installed = false;
+        }
+
         private static string FormatMessage(IntPtr exception)
         {
             long address = exception.ToInt64();

@@ -94,13 +94,16 @@ namespace MiyakoCarryService.Client
 
         #endregion
 
+        private Application.LogCallback _logCallback;
+
         public override void Load()
         {
             Instance = this;
 
             MainThread.Install(this);
             Il2CppExceptionSafety.Install();
-            Application.add_logMessageReceived(DelegateSupport.ConvertDelegate<Application.LogCallback>(new Action<string, string, LogType>(OnLog)));
+            _logCallback = DelegateSupport.ConvertDelegate<Application.LogCallback>(new Action<string, string, LogType>(OnLog));
+            Application.add_logMessageReceived(_logCallback);
             FikaInstalled = !CheckPlugin([FikaGUID]);
             RegisterAll();
             SetupConfig();
@@ -122,6 +125,9 @@ namespace MiyakoCarryService.Client
 
         public override bool Unload()
         {
+            if (_logCallback != null) Application.remove_logMessageReceived(_logCallback);
+            _logCallback = null;
+            Il2CppExceptionSafety.Uninstall();
             CommandUtils.ClearMenuStack();
             SainPlayVoiceLinePatch.Uninstall(_patchManager);
             if (MiyakoCarryServiceSingleton<GameLoop>.Instantiated)

@@ -78,8 +78,26 @@ namespace MiyakoCarryService.Client
             return IsVaildGameWorld;
         }
 
+#if DEBUG
+        private bool _resumeLoadedRaid;
+#endif
         void Update()
         {
+#if DEBUG
+            // ?????????????? OnGameStarted???????????????
+            if (_resumeLoadedRaid)
+            {
+                _resumeLoadedRaid = false;
+                if (!IsGameStarted && Singleton<AbstractGame>.Instantiated && Singleton<AbstractGame>.Instance.Status == GameStatus.Started
+                    && Singleton<GameWorld>.Instantiated && Singleton<GameWorld>.Instance.MainPlayer != null
+                    && Singleton<GameWorld>.Instance.TryCast<HideoutGameWorld>() == null)
+                {
+                    IsGameStarted = true;
+                    CheckVaildGameWorld();
+                    EventMgr.Notify(new GameWorldStartedEvent { GameWorld = Singleton<GameWorld>.Instance });
+                }
+            }
+#endif
             CheckVaildGameWorld();
 
             KeyInput.KeyDown(MiyakoCarryServicePlugin.EnableLootingHotKey.Value, MiyakoCarryServicePlugin.EnableLooting);
@@ -197,6 +215,10 @@ namespace MiyakoCarryService.Client
             EnableMgr(typeof(FormationDataMgr));
             EnableMgr(typeof(TrapAvoidanceMgr));
             EnableMgr(typeof(BrainMgr));
+#if DEBUG
+            _resumeLoadedRaid = System.Runtime.Loader.AssemblyLoadContext.GetLoadContext(typeof(GameLoop).Assembly)?.GetType().FullName
+                == "ScriptEngineIl2Cpp.ScriptLoadContext";
+#endif
         }
 
         private static void EnableMgr(Type type)
