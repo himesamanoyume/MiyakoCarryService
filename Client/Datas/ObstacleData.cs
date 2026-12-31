@@ -16,6 +16,7 @@ namespace MiyakoCarryService.Client.Datas
             internal readonly Vector3 Center;
             internal readonly bool Wire;
             internal readonly bool Toxic;
+            internal readonly bool Minefield;
             private readonly bool _borderOnly;
             internal bool AllowBackOut => _borderOnly;
             private readonly Vector3 _physical;
@@ -26,29 +27,43 @@ namespace MiyakoCarryService.Client.Datas
             internal static Area WorldBody(Vector3 center, Vector3 size, bool wire, bool toxic = false) =>
                 new(Matrix4x4.identity, center, size, wire, body: true, toxic: toxic);
 
-            internal static Area MinefieldBox(BoxCollider box)
+            internal static Vector3 MinePadding(Vector3 scale) => new(
+                Mathf.Max(1.25f, Mathf.Abs(scale.x) * 0.3f), Mathf.Max(1f, Mathf.Abs(scale.y)) * 0.05f,
+                Mathf.Max(1.25f, Mathf.Abs(scale.z) * 0.05f));
+
+            internal static Area BorderBox(BoxCollider box, EFT.Interactive.SniperFiringZone sniper = null)
             {
-                var matrix = box.transform.localToWorldMatrix;
-                var shear = Mathf.Abs(Vector3.Dot(matrix.MultiplyVector(Vector3.right).normalized,
-                    matrix.MultiplyVector(Vector3.forward).normalized)) > 0.01f;
-                return new Area(matrix, box.transform.TransformPoint(box.center), box.size, false, sheared: shear ? box : null);
+                var transform = box.transform;
+                var matrix = transform.localToWorldMatrix;
+                var scale = Abs(transform.lossyScale);
+                var mine = sniper == null;
+                var padding = mine ? MinePadding(scale) : new Vector3(1f, 0.05f, 1f);
+                var x = matrix.MultiplyVector(Vector3.right).normalized;
+                var y = matrix.MultiplyVector(Vector3.up).normalized;
+                var z = matrix.MultiplyVector(Vector3.forward).normalized;
+                if (Mathf.Abs(Vector3.Dot(x, z)) > 0.01f || Mathf.Abs(Vector3.Dot(x, y)) > 0.01f || Mathf.Abs(Vector3.Dot(y, z)) > 0.01f)
+                    return new Area(Matrix4x4.identity, box.bounds.center, box.bounds.size, false, sniper, sheared: box, mine: mine, margin: padding);
+                // 旋转与尺寸分离，避免缩小的碰撞盒同时缩掉制动余量。
+                return new Area(Matrix4x4.Rotate(transform.rotation), transform.TransformPoint(box.center), Vector3.Scale(box.size, scale),
+                    false, sniper, mine: mine, margin: padding);
             }
 
             internal readonly EFT.Interactive.SniperFiringZone Sniper;
 
             internal Area(Matrix4x4 matrix, Vector3 center, Vector3 size, bool wire, EFT.Interactive.SniperFiringZone sniper = null, bool borderOnly = false,
-                bool body = false, BoxCollider sheared = null, bool toxic = false)
+                bool body = false, BoxCollider sheared = null, bool toxic = false, bool mine = false, Vector3? margin = null)
             {
                 Center = center;
                 Wire = wire;
                 Toxic = wire && toxic;
-                _borderOnly = wire || borderOnly;
+                Minefield = mine;
+                _borderOnly = wire || borderOnly || mine;
                 _bodyOffset = body ? 0.9f : 0f;
                 _sheared = sheared;
                 _physical = size * 0.5f;
                 Sniper = sniper;
                 var padding = body ? (wire ? 0.3f : 0.5f) : 0f;
-                _half = _physical + (body ? new Vector3(padding, 0.95f, padding) : new Vector3(0.3f, 0.05f, 0.05f));
+                _half = _physical + (margin ?? (body ? new Vector3(padding, 0.95f, padding) : new Vector3(0.3f, 0.05f, 0.05f)));
                 _inverse = matrix.inverse;
                 _x = matrix.MultiplyVector(Vector3.right * _half.x);
                 _y = matrix.MultiplyVector(Vector3.up * _half.y);
@@ -84,14 +99,15 @@ namespace MiyakoCarryService.Client.Datas
                 if (_sheared != null && _sheared.enabled && _sheared.gameObject.activeInHierarchy)
                 {
                     var bounds = _sheared.bounds;
-                    bounds.Expand(1.2f);
+                    var clearance = Mathf.Max(_half.y - _physical.y, Mathf.Max(_half.x - _physical.x, _half.z - _physical.z)) + 0.2f;
+                    bounds.Expand(2f * clearance);
                     var span = to - from;
                     if (!bounds.Contains(from) && (!bounds.IntersectRay(new Ray(from, span), out var near) || near > span.magnitude)) return false;
                     var count = Mathf.Max(1, Mathf.CeilToInt(span.magnitude / 0.4f));
                     for (var i = 0; i <= count; i++)
                     {
                         var foot = Vector3.Lerp(from, to, (float)i / count);
-                        if ((_sheared.ClosestPoint(foot) - foot).sqrMagnitude > 0.36f) continue;
+                        if ((_sheared.ClosestPoint(foot) - foot).sqrMagnitude > clearance * clearance) continue;
                         enter = leave = (float)i / count;
                         return true;
                     }
@@ -111,14 +127,28 @@ namespace MiyakoCarryService.Client.Datas
             // 出生在危险区内时允许沿同侧向外移动，不能把一次穿过整个盒子的路线当作脱困。
             internal bool MovingOut(Vector3 from, Vector3 to)
             {
-                if (_sheared != null || _bodyOffset > 0f && !Wire) return false;
+                if (_sheared != null || Sniper != null || _bodyOffset > 0f && !Wire) return false;
                 var a = _inverse.MultiplyVector(from - Center + Vector3.up * _bodyOffset);
                 var b = _inverse.MultiplyVector(to - Center + Vector3.up * _bodyOffset);
                 if (Mathf.Abs(a.x) >= _half.x || Mathf.Abs(a.y) >= _half.y || Mathf.Abs(a.z) >= _half.z) return false;
                 if (from == to) return false;
+                if (Minefield) return MineGain(from, to) > 0.005f;
                 if (_borderOnly) return (from - to).sqrMagnitude <= 9f && Mathf.Abs(from.y - to.y) <= 0.5f
                     && (Outward(a.x, b.x, _physical.x, _half.x) || Outward(a.z, b.z, _physical.z, _half.z));
                 return Vector3.Dot(a, b - a) >= 0f && (Mathf.Abs(b.x) >= _half.x || Mathf.Abs(b.y) >= _half.y || Mathf.Abs(b.z) >= _half.z);
+            }
+
+            // 只能从实物外侧向同侧退。斜向跨角时还要保证与实体的净距在整段上递增。
+            internal float MineGain(Vector3 from, Vector3 to)
+            {
+                if (!Minefield || _sheared != null || (from - to).sqrMagnitude > 9f || Mathf.Abs(from.y - to.y) > 0.5f) return 0f;
+                var a = _inverse.MultiplyVector(from - Center);
+                var b = _inverse.MultiplyVector(to - Center);
+                if (Mathf.Abs(a.x) >= _half.x || Mathf.Abs(a.y) >= _half.y || Mathf.Abs(a.z) >= _half.z) return 0f;
+                var dx = a.x - Mathf.Clamp(a.x, -_physical.x, _physical.x);
+                var dz = a.z - Mathf.Clamp(a.z, -_physical.z, _physical.z);
+                var distance = Mathf.Sqrt(dx * dx + dz * dz);
+                return distance > 0f ? (dx * (b.x - a.x) + dz * (b.z - a.z)) / distance : 0f;
             }
 
             internal static bool Outward(float start, float end, float physical, float padded) =>

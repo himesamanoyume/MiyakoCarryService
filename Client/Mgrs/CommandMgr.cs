@@ -740,7 +740,7 @@ namespace MiyakoCarryService.Client.Mgrs
                             mcsBotPlayerData.EscortZone = zone;
                         }
                         else if (zone is ExfilData && TrapAvoidanceMgr.FlareExit(mcsBotPlayer.Location, ctx.TargetId)
-                            && TrapAvoidanceMgr.Current?.HasClearance(botOwner) != true)
+                            && TrapAvoidanceMgr.Current?.HasClearance(botOwner, ctx.TargetId) != true)
                         {
                             // 保留出口身份，未拿到可用地面时只允许在安全位置等待。
                             mcsBotPlayerData.EscortZone = zone;

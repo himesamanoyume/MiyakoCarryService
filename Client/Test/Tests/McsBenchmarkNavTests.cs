@@ -267,6 +267,18 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && McsBotBaseLogic.SlowLeg(3f,-0.6f,0f,1f) && !McsBotBaseLogic.SlowLeg(3f,0f,1f,1f));
             var bodyWire = Datas.ObstacleData.Area.WorldBody(Vector3.up, new(1f,0.1f,1f), true);
             var bodyMine = Datas.ObstacleData.Area.WorldBody(Vector3.up, new(1f,0.1f,1f), false);
+            var padding = Datas.ObstacleData.Area.MinePadding(new(-0.2f, -2f, 40f));
+            context.Check("nav.mineMetres", "缩小和负缩放不吞掉雷区余量，大盒保留原余量", padding == new Vector3(1.25f,0.1f,2f)
+                && Datas.ObstacleData.Area.MinePadding(new(-10f,0.1f,0.1f)) == new Vector3(3f,0.05f,1.25f));
+            var field = new Datas.ObstacleData.Area(Matrix4x4.identity, Vector3.zero, Vector3.one * 2f, false, mine: true, margin: padding);
+            var opposite = new Datas.ObstacleData.Area(Matrix4x4.identity, Vector3.right * 3f, Vector3.one * 2f, false, mine: true, margin: padding);
+            var edge = Vector3.right * 1.5f;
+            context.Check("nav.mineBack", "余量内允许分段同侧后退，实体内、切线、反穿和超长拒绝",
+                field.MovingOut(edge, Vector3.right * 2f) && field.MovingOut(Vector3.right * 2f, Vector3.right * 3f)
+                && !field.MovingOut(Vector3.right, edge) && !field.MovingOut(edge, edge + Vector3.forward)
+                && !field.MovingOut(edge, -edge) && !field.MovingOut(edge, edge + Vector3.right * 3.1f));
+            context.Check("nav.mineOverlap", "重叠余量中不能靠近任一雷区", Mgrs.TrapAvoidanceMgr.RetreatGain([field], edge, edge + Vector3.right) > 0f
+                && Mgrs.TrapAvoidanceMgr.RetreatGain([field, opposite], edge, edge + Vector3.right) == 0f);
             context.Check("nav.bodyHazard", "非盒体铁丝网和定向雷按身体宽度拦截，异层不受影响",
                 bodyWire.Intersect(Vector3.left, Vector3.right, out _, out _) && !bodyWire.Intersect(Vector3.up * 3f, Vector3.up * 4f, out _, out _)
                 && bodyWire.MovingOut(Vector3.right * 0.7f, Vector3.right) && !bodyMine.MovingOut(Vector3.right * 0.7f, Vector3.right)

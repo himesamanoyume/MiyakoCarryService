@@ -828,7 +828,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 if (Time.time >= McsBotPlayerData.NextClearanceCheck)
                 {
                     McsBotPlayerData.NextClearanceCheck = Time.time + 1f;
-                    var cleared = TrapAvoidanceMgr.Current?.HasClearance(BotOwner) == true;
+                    var cleared = TrapAvoidanceMgr.Current?.HasClearance(BotOwner, McsBotPlayerData.EscortExit) == true;
                     if (cleared || TrapAvoidanceMgr.Blocked(stop, stop, BotOwner))
                     {
                         if (cleared && McsBotPlayerData.EscortZone is ExfilData exit && !exit.Inside(targetPos.Value))
@@ -2117,7 +2117,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
             McsBotPlayerData.ClearanceStop = null;
             if (TrapAvoidanceMgr.FlareExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
-                && TrapAvoidanceMgr.Current?.HasClearance(BotOwner) != true)
+                && TrapAvoidanceMgr.Current?.HasClearance(BotOwner, McsBotPlayerData.EscortExit) != true)
             {
                 McsBotPlayerData.EscortStop = null;
                 var stop = groundPos;
