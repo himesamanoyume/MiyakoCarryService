@@ -403,7 +403,7 @@ namespace MiyakoCarryService.Client.Mgrs
                 if ((leg[i] - points[^1]).sqrMagnitude > 0.000001f) points.Add(leg[i]);
         }
 
-        internal bool TryRoute(BotOwner owner, Vector3 start, ref Vector3[] corners, int index = 0)
+        internal bool TryRoute(BotOwner owner, Vector3 start, ref Vector3[] corners, int index = 0, bool retreatOnly = false)
         {
             if (_areas.Count == 0 || index >= corners.Length) return true;
             var blocked = FirstHit(owner, start, corners, index, out var area, out var height);
@@ -412,7 +412,7 @@ namespace MiyakoCarryService.Client.Mgrs
             if (Hit(owner, end, end, out _, out _)) return false;
             var length = Vector3.Distance(start, corners[index]);
             for (var i = index + 1; i < corners.Length; i++) length += Vector3.Distance(corners[i - 1], corners[i]);
-            if (area.Intersect(start, start, out _, out _) && TryBackOut(owner, start, end, area, out var back))
+            if (area.Intersect(start, start, out _, out _) && TryBackOut(owner, start, end, area, out var back, retreatOnly))
             {
                 corners = back;
                 return true;
@@ -424,11 +424,11 @@ namespace MiyakoCarryService.Client.Mgrs
             return true;
         }
 
-        private bool TryBackOut(BotOwner owner, Vector3 start, Vector3 target, ObstacleData.Area area, out Vector3[] route)
+        private bool TryBackOut(BotOwner owner, Vector3 start, Vector3 target, ObstacleData.Area area, out Vector3[] route, bool retreatOnly)
         {
             route = null;
             if (!area.AllowBackOut || Bots.Navigation.NavGapExecutor.IsHopping(owner)) return false;
-            if (area.Minefield) return TryLeaveMines(owner, start, target, out route);
+            if (area.Minefield) return TryLeaveMines(owner, start, target, out route, retreatOnly);
             var forward = Vector3.ProjectOnPlane(target - start, Vector3.up).normalized;
             var budget = 12;
             for (var i = 0; i < 12 && budget > 0; i++)
@@ -460,7 +460,7 @@ namespace MiyakoCarryService.Client.Mgrs
             return float.IsPositiveInfinity(gain) ? 0f : gain;
         }
 
-        private bool TryLeaveMines(BotOwner owner, Vector3 start, Vector3 target, out Vector3[] route)
+        private bool TryLeaveMines(BotOwner owner, Vector3 start, Vector3 target, out Vector3[] route, bool retreatOnly)
         {
             route = null;
             var path = new List<Vector3>(6) { start };
@@ -500,7 +500,12 @@ namespace MiyakoCarryService.Client.Mgrs
                 }
                 if (!moved) return false;
                 if (Hit(owner, path[^1], path[^1], out _, out _)) continue;
-                // 保留完整目标，不能把退让点交给调用方当成终点。实际行进时 CheckPath 再验剩余段。
+                // 只有会保留原目标再规划的移动指令可单独执行退让段。门把、列车和通行接近仍要求整段连通。
+                if (retreatOnly)
+                {
+                    route = path.ToArray();
+                    return !FirstBarrier(owner, start, route, out _) && ClearDetour(owner, route, string.Empty);
+                }
                 var probes = 16;
                 if (!Leg(path[^1], target, out var tail, ref probes)) return false;
                 if (FirstHit(owner, path[^1], tail, 1, out var hit, out var y) >= 0)
@@ -571,8 +576,9 @@ namespace MiyakoCarryService.Client.Mgrs
             var index = path.CurIndex;
             if (index + 1 < corners.Length && (corners[index] - owner.Position).sqrMagnitude <= 0.01f) index++;
             Brake(owner, corners, index);
-            foreach (var field in _areas)
-                if (field.Minefield && field.Intersect(owner.Position, owner.Position, out _, out _)) { SlowDown(owner); break; }
+            if (!Bots.Navigation.NavGapExecutor.ControlsMovement(owner))
+                foreach (var field in _areas)
+                    if (field.Minefield && field.Intersect(owner.Position, owner.Position, out _, out _)) { SlowDown(owner); break; }
             if (_failed.TryGetValue(owner, out var failure) && now < failure.Until && (failure.Point - corners[^1]).sqrMagnitude < 0.25f
                 && FirstHit(owner, owner.Position, corners, index, out _, out _) >= 0)
             {

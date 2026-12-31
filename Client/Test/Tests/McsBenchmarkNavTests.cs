@@ -30,6 +30,34 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && Mgrs.TrapAvoidanceMgr.FlareExit("Sandbox_high", "Sniper_exit")
                 && !Mgrs.TrapAvoidanceMgr.FlareExit("Woods", "Sniper_exit"));
             context.Check("nav.map", "实际地图与本轮设置一致", GameLoop.Instance.MyPlayer?.Location == map, map);
+            var normalZero = NavBridge.SignalRoad("Sandbox", "Sniper_exit");
+            var high = NavBridge.SignalRoad("Sandbox_high", "Sniper_exit");
+            context.Check("nav.signalVariant", "两版零号地带独立，海关、森林与街区信号口按图绑定",
+                normalZero != high && normalZero[^1].x < 218f && high[^1].x > 218f && NavBridge.SignalRoad("Sandbox", "E9_sniper") == null
+                && NavBridge.SignalRoad("TarkovStreets", "E9_sniper")[^1].x < -223f && NavBridge.SignalRoad("bigmap", "customs_sniper_exit")[^1].z < -276f
+                && NavBridge.SignalRoad("Woods", "wood_sniper_exit")[^1].x > 535f);
+            Vector3[] lane = [Vector3.zero, Vector3.forward * 8f];
+            context.Check("nav.signalJoin", "可从段中接入，森林单独允许横向接入，排除异层及远端",
+                NavBridge.SignalJoin(lane, new(1.5f,0f,4f), false, out var join) == 1 && join == Vector3.forward * 4f
+                && NavBridge.SignalJoin(lane, new(2f,0f,4f), false, out _) == -1 && NavBridge.SignalJoin(lane, new(8f,0.7f,4f), true, out _) == 1
+                && NavBridge.SignalJoin(lane, new(2f,1f,4f), true, out _) == -1 && NavBridge.SignalJoin(lane, new(9f,0f,4f), true, out _) == -1);
+            context.Check("nav.signalSlope", "碎石坡度受角色上限和四十五度共同限制，局部偏移不放宽普通路线",
+                NavGapDetector.SignalNormal(45f) < 0.74f && NavGapDetector.SignalNormal(40f) > 0.74f
+                && NavGapDetector.SignalNormal(70f) == NavGapDetector.SignalNormal(45f) && NavGapDetector.SignalNormal(float.NaN) == 0.75f
+                && NavBridge.OnSegment(lane[0], lane[1], new(0.4f,0.1f,2f), 0.6f) && !NavBridge.OnRoute(lane, new(0.4f,0.1f,2f))
+                && !NavBridge.OnSegment(lane[0], lane[1], new(0.61f,0f,2f), 0.6f));
+            var hole = new Vector3(-219.92f,22.79f,-37.02f);
+            var safe = new Vector3(-47.73f,22.97f,44.055f);
+            var inner = new Vector3(-557.324f,9.321f,-67.05f);
+            context.Check("nav.exitHints", "围栏缺口与安全屋按主盒和接入楼层选点，森林内坡拒绝偏移主盒",
+                NavBridge.ExitHints("Interchange", "Hole Exfill", hole, new(-155f,26f,18f)).Length == 6
+                && NavBridge.ExitHints("Interchange", "Hole Exfill", hole, new(-155f,21f,18f)) == null
+                && NavBridge.ExitHints("Interchange", "Saferoom Exfil", safe, new(10f,21f,8f)).Length == 7
+                && NavBridge.ExitHints("Interchange", "Saferoom Exfil", hole, new(10f,21f,8f)) == null
+                && NavBridge.ExitHints("Interchange", "Saferoom Exfil", safe, new(10f,26f,8f)) == null
+                && NavBridge.ExitHints("Woods", "un-sec", inner, Vector3.zero).Length == 3
+                && NavBridge.ExitHints("Woods", "un-sec", inner + Vector3.up, Vector3.zero) == null
+                && Datas.ExfilData.ExitFloor("Woods", "un-sec", inner) == new Vector3(-541.8884f,10.3683f,-75.361f));
             var upper = new Vector3(115f, 33f, 270f);
             context.Check("nav.waitRange", "区内剩余 17.23 米时分布五个区外候选，超出路程上限拒绝",
                 Mathf.Abs(Datas.TriggerData.ReviewDistance(17.23f, 0) - 20.23f) < 0.001f

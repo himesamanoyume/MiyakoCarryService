@@ -18,6 +18,11 @@ public partial class NavBridge
 
     private static class Tracks
     {
+        internal static readonly Vector3[] InnerSlope = [new(-508.33f,14.31f,-92.11f), new(-524.37f,11.84f,-84.14f), new(-536.23f,10.53f,-78.25f)];
+        internal static readonly Vector3[] Ramps = [new(-181.4f,21.4f,21f),new(-158.2f,21.4f,33.1f),new(-136.7f,21.5f,47.1f),
+            new(-89.4f,21.5f,68.3f),new(-78.9f,21.5f,137.4f),new(16.7f,21.3f,5.5f)];
+        internal static readonly Vector3[] Parking = [new(-47.59f,21.4f,48.02f),new(-20.06f,21.4f,44.58f),new(12.57f,21.34f,13.5f),
+            new(16.08f,21.35f,-73.18f),new(-2.48f,21.39f,-155.46f),new(-79.04f,21.39f,-249.32f),new(-119.63f,21.4f,-323.24f)];
         internal static readonly Vector3[] Customs = // T390
         [
             new(204.569f,4.2005f,-244.4904f), new(199.8166f,4.2005f,-250.4207f), new(195.4805f,4.2005f,-255.8405f),

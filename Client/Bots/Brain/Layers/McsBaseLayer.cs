@@ -833,7 +833,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     {
                         if (cleared && McsBotPlayerData.EscortZone is ExfilData exit && !exit.Inside(targetPos.Value))
                         {
-                            if (exit.TryFloor(BotOwner, null, out var floor)) McsBotPlayerData.TargetPos = floor;
+                            if (exit.TrySignalFloor(BotOwner, out var floor) || exit.TryFloor(BotOwner, null, out floor)) McsBotPlayerData.TargetPos = floor;
                             else
                             {
                                 McsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
@@ -931,6 +931,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     && lift.ReadyToFollow(McsBotPlayerData) && ExfilData.InCabin(BotOwner.GetPlayer, lift.ExfiltrationPoint, lift.ExfiltrationPoint.GetComponent<BoxCollider>()))
                 && (!ExfilData.CooperationExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
                     || McsBotPlayerData.EscortZone is ExfilData coop && coop.CooperationEntered(McsBotPlayerData.LeadPlayer))
+                && (!TrapAvoidanceMgr.FlareExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
+                    || McsBotPlayerData.EscortZone is ExfilData signal && signal.ExfiltrationPoint?.GetComponent<BoxCollider>() is { } box
+                    && BotOwner.GetPlayer.MovementContext.IsGrounded && TriggerData.LiveContact(BotOwner.GetPlayer, box)
+                    && signal.SignalReady(McsBotPlayerData, box, targetPos.Value)
+                    && TrapAvoidanceMgr.Current?.HasClearance(BotOwner, McsBotPlayerData.EscortExit) == true)
                 && (!McsBotPlayerData.BoardingTrain || McsBotPlayerData.TrainPlan.TrainSettled))
             {
                 McsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
@@ -953,7 +958,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     CheckStuck();
                 }
 
-                if (Time.time - BotOwner.Mover._lastTimePosChanged > 30f && BotOwner.Position.McsSqrDistance(mcsLeadPlayerPos) >= TOO_FAR_FROM_LEAD_DISTANCE * TOO_FAR_FROM_LEAD_DISTANCE)
+                if (!TrapAvoidanceMgr.FlareExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
+                    && Time.time - BotOwner.Mover._lastTimePosChanged > 30f && BotOwner.Position.McsSqrDistance(mcsLeadPlayerPos) >= TOO_FAR_FROM_LEAD_DISTANCE * TOO_FAR_FROM_LEAD_DISTANCE)
                 {
                     BotOwner.StopMove();
                     BotOwner.Mover.AllowTeleport();
@@ -2156,7 +2162,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     && (zone.Inside(corners[^1]) || zone.Crosses(corners));
                 var blocked = entering && !NavBridge.IsCrossing && corners.Length > 1
                     && TrapAvoidanceMgr.Current?.ClearDetour(BotOwner, corners, McsBotPlayerData.EscortExit ?? string.Empty) == false;
-                if (entering && (blocked || !zone.ReadyToFollow(McsBotPlayerData)))
+                var signal = TrapAvoidanceMgr.FlareExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit);
+                if (entering && (blocked || (signal
+                    ? zone is not ExfilData exit || exit.ExfiltrationPoint?.GetComponent<BoxCollider>() is not { } signalBox
+                        || !exit.SignalReady(McsBotPlayerData, signalBox, escortPos.Value)
+                    : !zone.ReadyToFollow(McsBotPlayerData))))
                 {
                     // 长路线已分段连通时只走区外前缀，靠近后再从当前位置复核等候点。
                     if (!blocked && !NavBridge.IsCrossing && zone.CanAdvanceOutside(corners, 15f))
