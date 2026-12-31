@@ -44,6 +44,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private NavGapInfo _train;
         private NavGapInfo _cabin;
         private NavGapInfo _bus;
+        private NavGapInfo _signal;
         private ENavPassage _passage;
         private Collider _sill;
         private Collider _lastProbe;
@@ -230,7 +231,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _transit = gap.Steps == null ? null : gap;
             _train = ReferenceEquals(gap.Train, null) ? null : gap;
             _cabin = gap.Cabin == null ? null : gap;
-            _bus = _cabin == null && _train == null && gap.Steps == null && gap.Trigger != null ? gap : null;
+            _signal = gap.Signal == null ? null : gap;
+            _bus = _signal == null && _cabin == null && _train == null && gap.Steps == null && gap.Trigger != null ? gap : null;
             _passage = gap.Passage;
             _stage = 0;
             _sill = gap.Sill;
@@ -308,6 +310,13 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     || botOwner.GetPlayer.ExfiltrationPoint != null && botOwner.GetPlayer.ExfiltrationPoint != exit)
                 { Cancel(); return; }
             }
+            if (_signal != null && !_hopping && (botOwner.GetMcsBotPlayerData() is not { } pending
+                || pending.IntentVersion != _signal.IntentVersion || pending.MoveResetRequested || pending.TargetPos != _destination
+                || pending.EscortZone != _signal.Signal || _signal.Trigger == null || !_signal.Trigger.enabled))
+            {
+                Cancel();
+                return;
+            }
             if (!_hopping && WaitForTurn())
             {
                 if (!_waiting) botOwner.Mover.Stop();
@@ -323,6 +332,11 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 if (IsVaultBlacklisted(_edge) || IsVaultBlacklisted(_face)) { Cancel(); return; }
             }
             if (_train != null && TickTrain(botOwner, pos)) return;
+            if (_signal != null)
+            {
+                TickSignal(botOwner, pos);
+                return;
+            }
             if (_bus != null)
             {
                 var state = botOwner.GetMcsBotPlayerData();
@@ -526,6 +540,78 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (height <= -9f) return 5;
             if (height < -7.5f || step >= 4) return 4;
             return distance < 0.3f ? step + 1 : step;
+        }
+
+        private void TickSignal(BotOwner owner, Vector3 pos)
+        {
+            var state = owner.GetMcsBotPlayerData();
+            var now = Time.time;
+            var road = _signal.Way;
+            var player = owner.GetPlayer;
+            if (state == null || state.IntentVersion != _signal.IntentVersion || state.MoveResetRequested || state.TargetPos != _destination
+                || state.EscortZone != _signal.Signal || state.LeadPlayer?.HealthController?.IsAlive != true || player.HealthController?.IsAlive != true
+                || state.EscortStop != null || state.ClearanceStop != null || !state.HasIntent(Intents.ShouldEscort)
+                || owner.Memory.GoalEnemy is { IsVisible: true } || TrapAvoidanceMgr.Current is not { } traps || _signal.Trigger == null
+                || !_signal.Trigger.enabled || !_signal.Trigger.isTrigger || !_signal.Trigger.gameObject.activeInHierarchy
+                || now - _startTime > 90f || TrapAvoidanceMgr.Blocked(pos, road[_stage + 1], owner))
+            {
+                Cancel();
+                return;
+            }
+            if (!_hopping)
+            {
+                if (!NavBridge.Arrived(pos, _edge, 0.85f) || !player.MovementContext.IsGrounded) { Cancel(); return; }
+                owner.Mover.Stop();
+                _hopping = true;
+                _pressAnchorTime = now;
+            }
+            var target = road[_stage + 1];
+            if (now >= _nextProbe)
+            {
+                _nextProbe = now + 0.15f;
+                if (!_signal.Signal.SignalReady(state, _signal.Trigger, _destination) || !traps.HasClearance(owner, state.EscortExit)
+                    || !_signal.Signal.TrySignalFloor(owner, out var floor) || !NavBridge.Arrived(floor, _destination, 0.36f)
+                    || !traps.ClearDetour(owner, [pos, target], state.EscortExit)
+                    || !NavGapDetector.Corridor(pos, target, 1.8f, owner, true))
+                {
+                    NextPlanCooldownUntil = now + 2f;
+                    Cancel();
+                    return;
+                }
+            }
+            if (player.MovementContext.IsGrounded && NavBridge.Arrived(pos, target, 0.35f))
+            {
+                if (_stage + 1 == road.Length - 1)
+                {
+                    owner.Mover.Stop();
+                    if (Datas.TriggerData.LiveContact(player, _signal.Trigger) && _signal.Signal.Inside(pos)) Cancel();
+                    else if (now - _pressAnchorTime > 3f) { NextPlanCooldownUntil = now + 2f; Cancel(); }
+                    return;
+                }
+                if (_stage == 0 && _signal.Shoulder)
+                {
+                    owner.Mover.Stop();
+                    if (_settledSince == 0f) _settledSince = now;
+                    if (now - _settledSince < 0.3f) return;
+                }
+                _stage++;
+                _nextProbe = _nextPressTime = 0f;
+                _pressAnchor = pos;
+                _pressAnchorTime = now;
+                return;
+            }
+            if (Vector3.Distance(pos, target) + 0.25f < Vector3.Distance(_pressAnchor, target))
+            {
+                _pressAnchor = pos;
+                _pressAnchorTime = now;
+            }
+            if (now - _pressAnchorTime > 3f || !NavBridge.OnSegment(road[_stage], target, pos, 0.6f))
+            {
+                NextPlanCooldownUntil = now + 2f;
+                Cancel();
+                return;
+            }
+            if (PreparePose(owner, ENavGapType.Bridge)) Direct(owner, target);
         }
 
         private void TickTransit(BotOwner owner, Vector3 pos)
@@ -1029,7 +1115,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             IsCrossing = false;
             _hopping = false;
             _arrived = false;
-            _cabin = _train = _bus = _transit = null;
+            _cabin = _train = _bus = _transit = _signal = null;
             _obstacle = _sill = null;
             _lastProbe = null;
             _approach = null;

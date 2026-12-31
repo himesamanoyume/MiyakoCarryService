@@ -234,31 +234,38 @@ namespace MiyakoCarryService.Client.Utils
         internal static readonly Vector3 Sill = new(272.8385f, 5.3228f, 508.1544f);
         private static bool IsBlocked(BotOwner owner, Vector3 near, Vector3 far) => NavGapExecutor.IsVaultBlacklisted(near) || TrapAvoidanceMgr.Blocked(near, far, owner);
 
-        internal static bool Supported(Vector3 point, out Vector3 floor)
+        internal static float SignalNormal(float degrees) => degrees is > 0f and <= 90f
+            ? Mathf.Cos(Mathf.Min(45f, degrees) * Mathf.Deg2Rad) : 0.75f;
+
+        internal static bool Supported(Vector3 point, out Vector3 floor, float minNormal = 0.75f)
         {
             floor = default;
             if (!Physics.Raycast(point + Vector3.up * 0.38f, Vector3.down, out var hit, 0.78f,
                 LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)
-                || hit.normal.y < 0.75f || hit.collider.GetComponentInParent<EFT.Interactive.Door>() != null) return false;
+                || hit.normal.y < minNormal || hit.collider.GetComponentInParent<EFT.Interactive.Door>() != null) return false;
             floor = hit.point;
             return true;
         }
 
-        internal static bool Corridor(Vector3 from, Vector3 to, float height, BotOwner owner = null)
+        internal static bool Corridor(Vector3 from, Vector3 to, float height, BotOwner owner = null, bool signal = false)
         {
-            const float radius = 0.24f;
+            var radius = signal ? Mathf.Max(0.24f, owner.GetPlayer.MovementContext.CharacterController.radius) : 0.24f;
+            var normal = signal ? SignalNormal(owner.GetPlayer.MovementContext.CharacterController.slopeLimit) : 0.75f;
             var mask = LayersMaskController.PlayerStaticCollisionsMask;
             var steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(from, to) / 0.25f));
-            if (steps > 24 || TrapAvoidanceMgr.Blocked(from, to, owner)) return false;
+            if (steps > (signal ? 40 : 24) || TrapAvoidanceMgr.Blocked(from, to, owner)) return false;
             var last = from;
             for (var i = 0; i <= steps; i++)
             {
-                if (!Supported(Vector3.Lerp(from, to, (float)i / steps), out var floor) || Mathf.Abs(floor.y - last.y) > 0.3f) return false;
+                var expected = Vector3.Lerp(from, to, (float)i / steps);
+                if (!Supported(expected, out var floor, normal) || Mathf.Abs(floor.y - last.y) > 0.3f
+                    || signal && (Mathf.Abs(floor.y - expected.y) > 0.36f || TrapAvoidanceMgr.Blocked(last, floor, owner))) return false;
                 var bottom = floor + Vector3.up * (radius + 0.09f);
                 var top = floor + Vector3.up * (height - radius);
                 var delta = last - floor;
                 if (Physics.CheckCapsule(bottom, top, radius, mask, QueryTriggerInteraction.Ignore)
-                    || (i > 0 && Physics.CapsuleCast(bottom, top, radius, delta.normalized, delta.magnitude, mask, QueryTriggerInteraction.Ignore))) return false;
+                    || (i > 0 && Physics.CapsuleCast(bottom, top, radius, delta.normalized, delta.magnitude, mask, QueryTriggerInteraction.Ignore))
+                    || signal && i > 0 && Physics.CapsuleCast(bottom + delta, top + delta, radius, -delta.normalized, delta.magnitude, mask, QueryTriggerInteraction.Ignore)) return false;
                 last = floor;
             }
             return Mathf.Abs(last.y - to.y) <= 0.3f;

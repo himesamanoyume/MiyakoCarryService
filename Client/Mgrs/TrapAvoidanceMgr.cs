@@ -139,8 +139,8 @@ namespace MiyakoCarryService.Client.Mgrs
                     if (shape == null || !shape.enabled || !shape.gameObject.activeInHierarchy) continue;
                     var barbed = trap is BarbedWireData || trap is DamageTriggerData wireData && wireData.DamageTrigger?.TryCast<BarbedWire>() != null;
                     var box = shape.TryCast<BoxCollider>();
-                    if (box != null && trap is BorderZoneData field && field.BorderZone?.TryCast<Minefield>() != null)
-                        _areas.Add(ObstacleData.Area.MinefieldBox(box));
+                    if (box != null && (sniper != null || trap is BorderZoneData field && field.BorderZone?.TryCast<Minefield>() != null))
+                        _areas.Add(ObstacleData.Area.BorderBox(box, sniper));
                     else if (box != null)
                         _areas.Add(new ObstacleData.Area(box.transform.localToWorldMatrix, box.transform.TransformPoint(box.center), box.size, barbed, sniper,
                             trap is DamageTriggerData fire && fire.DamageTrigger?.TryCast<FlameDamageTrigger>() != null, toxic: trap is BarbedWireData));
@@ -155,7 +155,7 @@ namespace MiyakoCarryService.Client.Mgrs
                 _areas.Add(ObstacleData.Area.WorldBody(shape.bounds.center, shape.bounds.size, false));
             }
             var world = Comfort.Common.Singleton<GameWorld>.Instance;
-            var woods = world?.MainPlayer?.Location == "Woods";
+            var includeMines = _streets || world?.MainPlayer?.Location is "Woods" or "Shoreline";
             var zones = world?.BorderZones;
             if (zones == null) return;
             foreach (var zone in zones)
@@ -163,14 +163,12 @@ namespace MiyakoCarryService.Client.Mgrs
                 if (zone == null || !zone.gameObject.activeInHierarchy || zone.Collider is not { enabled: true } box
                     || !box.gameObject.activeInHierarchy) continue;
                 var sniper = zone.TryCast<SniperFiringZone>();
-                if (sniper == null ? !(_streets || woods) || zone.TryCast<Minefield>() == null
-                    : !_streets && sniper._playersWithImmuneToFire?.TryCast<PlayersWithImmuneToSniperFireFlareCollector>()?.flareTypeForImmune != FlareEventType.ExitActivate) continue;
+                if (sniper == null && (!includeMines || zone.TryCast<Minefield>() == null)) continue;
                 var center = box.transform.TransformPoint(box.center);
                 var recorded = false;
                 foreach (var area in _areas)
-                    if (area.Sniper == sniper && area.Center == center) { recorded = true; break; }
-                if (!recorded) _areas.Add(sniper == null ? ObstacleData.Area.MinefieldBox(box)
-                    : new ObstacleData.Area(box.transform.localToWorldMatrix, center, box.size, false, sniper));
+                    if (area.Minefield == (sniper == null) && area.Sniper == sniper && area.Center == center) { recorded = true; break; }
+                if (!recorded) _areas.Add(ObstacleData.Area.BorderBox(box, sniper));
             }
         }
 
@@ -179,7 +177,7 @@ namespace MiyakoCarryService.Client.Mgrs
         internal static bool Cleared(SniperFiringZone zone, BotOwner owner)
         {
             var player = owner?.GetPlayer;
-            if (zone == null || player == null || owner.IsDead || !owner.IsMcsBotPlayer) return false;
+            if (zone == null || player?.HealthController?.IsAlive != true || owner.IsDead || !owner.IsMcsBotPlayer) return false;
             var collector = zone._playersWithImmuneToFire?.TryCast<PlayersWithImmuneToSniperFireFlareCollector>();
             if (collector?.flareTypeForImmune == FlareEventType.ExitActivate)
                 return zone.Collider != null && zone.Collider.enabled && zone.Collider.gameObject.activeInHierarchy
@@ -187,22 +185,27 @@ namespace MiyakoCarryService.Client.Mgrs
             return zone.IsSniperImmuneBot(player) || zone.IsInBtr(player) || !zone.IsPlayerCanBeDamaged(player);
         }
 
-        internal static bool FlareExit(string map, string name) => (map, name) is
-            ("Woods", "wood_sniper_exit") or ("bigmap", "customs_sniper_exit") or ("Sandbox" or "Sandbox_high", "Sniper_exit")
-            or ("TarkovStreets", "E9_sniper");
+        internal static bool FlareExit(string map, string name) => Bots.Navigation.NavBridge.SignalRoad(map, name) != null;
 
-        internal bool HasClearance(BotOwner owner)
+        internal bool HasClearance(BotOwner owner, string exit)
         {
+            var road = Bots.Navigation.NavBridge.SignalRoad(owner?.GetPlayer?.Location, exit);
             var zones = Comfort.Common.Singleton<GameWorld>.Instance?.BorderZones;
-            if (zones == null) return false;
+            if (zones == null || road == null) return false;
             var found = false;
             foreach (var zone in zones)
             {
                 var sniper = zone?.TryCast<SniperFiringZone>();
                 if (sniper == null || !sniper.gameObject.activeInHierarchy
-                    || sniper._playersWithImmuneToFire?.TryCast<PlayersWithImmuneToSniperFireFlareCollector>()?.flareTypeForImmune != FlareEventType.ExitActivate) continue;
-                if (!Cleared(sniper, owner)) return false;
-                found = true;
+                    || sniper.Collider is not { enabled: true } box || !box.gameObject.activeInHierarchy) continue;
+                var area = ObstacleData.Area.BorderBox(box, sniper);
+                for (var i = 1; i < road.Length; i++)
+                {
+                    if (!area.Intersect(road[i - 1], road[i], out _, out _)) continue;
+                    if (!Cleared(sniper, owner)) return false;
+                    found |= sniper._playersWithImmuneToFire?.TryCast<PlayersWithImmuneToSniperFireFlareCollector>()?.flareTypeForImmune == FlareEventType.ExitActivate;
+                    break;
+                }
             }
             return found;
         }
@@ -432,7 +435,7 @@ namespace MiyakoCarryService.Client.Mgrs
         }
 
         [HideFromIl2Cpp]
-        internal bool TryRoute(BotOwner owner, Vector3 start, ref Vector3[] corners, int index = 0)
+        internal bool TryRoute(BotOwner owner, Vector3 start, ref Vector3[] corners, int index = 0, bool retreatOnly = false)
         {
             if (_areas.Count == 0 || index >= corners.Length) return true;
             var blocked = FirstHit(owner, start, corners, index, out var area, out var height);
@@ -441,7 +444,7 @@ namespace MiyakoCarryService.Client.Mgrs
             if (Hit(owner, end, end, out _, out _)) return false;
             var length = Vector3.Distance(start, corners[index]);
             for (var i = index + 1; i < corners.Length; i++) length += Vector3.Distance(corners[i - 1], corners[i]);
-            if (blocked == index && area.Intersect(start, start, out _, out _) && TryBackOut(owner, start, end, area, out var back))
+            if (area.Intersect(start, start, out _, out _) && TryBackOut(owner, start, end, area, out var back, retreatOnly))
             {
                 corners = back;
                 return true;
@@ -454,10 +457,11 @@ namespace MiyakoCarryService.Client.Mgrs
         }
 
         [HideFromIl2Cpp]
-        private bool TryBackOut(BotOwner owner, Vector3 start, Vector3 target, ObstacleData.Area area, out Vector3[] route)
+        private bool TryBackOut(BotOwner owner, Vector3 start, Vector3 target, ObstacleData.Area area, out Vector3[] route, bool retreatOnly)
         {
             route = null;
             if (!area.AllowBackOut || Bots.Navigation.NavGapExecutor.IsHopping(owner)) return false;
+            if (area.Minefield) return TryLeaveMines(owner, start, target, out route, retreatOnly);
             var forward = Vector3.ProjectOnPlane(target - start, Vector3.up).normalized;
             var budget = 12;
             for (var i = 0; i < 12 && budget > 0; i++)
@@ -471,6 +475,80 @@ namespace MiyakoCarryService.Client.Mgrs
                 if (FirstBarrier(owner, start, candidate, out _) || !ClearDetour(owner, candidate)) continue;
                 route = candidate;
                 return true;
+            }
+            return false;
+        }
+
+        private static readonly float[] RetreatLengths = [2.4f, 1.9f, 1.6f, 1.2f, 0.85f, 0.6f];
+
+        [HideFromIl2Cpp]
+        internal static float RetreatGain(List<ObstacleData.Area> fields, Vector3 from, Vector3 to)
+        {
+            var gain = float.PositiveInfinity;
+            foreach (var field in fields)
+            {
+                if (!field.Minefield || !field.Intersect(from, from, out _, out _)) continue;
+                gain = Mathf.Min(gain, field.MineGain(from, to));
+                if (gain <= 0.005f) return 0f;
+            }
+            return float.IsPositiveInfinity(gain) ? 0f : gain;
+        }
+
+        [HideFromIl2Cpp]
+        private bool TryLeaveMines(BotOwner owner, Vector3 start, Vector3 target, out Vector3[] route, bool retreatOnly)
+        {
+            route = null;
+            var path = new List<Vector3>(6) { start };
+            var budget = 24;
+            var fields = new List<ObstacleData.Area>();
+            for (var step = 0; step < 4; step++)
+            {
+                var at = path[^1];
+                fields.Clear();
+                foreach (var field in _areas)
+                    if (field.Minefield && field.Intersect(at, at, out _, out _)) fields.Add(field);
+                var directions = new List<(float Score, Vector3 Dir)>(32);
+                for (var i = 0; i < 32; i++)
+                {
+                    var dir = Quaternion.Euler(0f, i * 11.25f, 0f) * Vector3.forward;
+                    var gain = RetreatGain(fields, at, at + dir * 2.8f);
+                    if (gain > 0f) directions.Add((gain, dir));
+                }
+                directions.Sort((a, b) => b.Score.CompareTo(a.Score));
+                var moved = false;
+                foreach (var (_, dir) in directions)
+                {
+                    foreach (var length in RetreatLengths)
+                    {
+                        if (--budget < 0) return false;
+                        if (!NavMesh.SamplePosition(at + dir * length, out var mesh, 0.2f, -1)) continue;
+                        var next = mesh.position;
+                        var slide = next + Vector3.ProjectOnPlane(next - at, Vector3.up).normalized * 0.8f;
+                        if (RetreatGain(fields, at, next) <= 0f || NavMesh.Raycast(at, next, out _, -1)
+                            || !NavGapDetector.CanStand(next) || !NavGapDetector.Corridor(at, next, 1.75f, owner)
+                            || !NavGapDetector.Corridor(next, slide, 1.75f, owner) || !ClearDetour(owner, [at, next, slide], string.Empty)) continue;
+                        path.Add(next);
+                        moved = true;
+                        break;
+                    }
+                    if (moved) break;
+                }
+                if (!moved) return false;
+                if (Hit(owner, path[^1], path[^1], out _, out _)) continue;
+                // 只有会保留原目标再规划的移动指令可单独执行退让段。门把、列车和通行接近仍要求整段连通。
+                if (retreatOnly)
+                {
+                    route = path.ToArray();
+                    return !FirstBarrier(owner, start, route, out _) && ClearDetour(owner, route, string.Empty);
+                }
+                var probes = 16;
+                if (!Leg(path[^1], target, out var tail, ref probes)) return false;
+                if (FirstHit(owner, path[^1], tail, 1, out var hit, out var y) >= 0)
+                    tail = Around(owner, path[^1], target, hit, y, NavGapDetector.PathLength(tail) + 30f, false, ref probes);
+                if (tail == null) return false;
+                Append(path, tail);
+                route = path.ToArray();
+                return !FirstBarrier(owner, start, route, out _) && ClearDetour(owner, route);
             }
             return false;
         }
@@ -504,7 +582,7 @@ namespace MiyakoCarryService.Client.Mgrs
         private static void SlowDown(BotOwner owner)
         {
             var state = owner.GetMcsBotPlayerData();
-            if (state != null) state.BrakeUntil = Time.time + 0.6f;
+            if (state != null) state.BrakeUntil = Mathf.Max(state.BrakeUntil, Time.time + 0.6f);
             if (owner.GetPlayer.MovementContext.IsSprintEnabled) owner.Mover.Sprint(false);
             owner.Mover.SprintPause(0.6f);
             owner.SetTargetMoveSpeed(0.45f);
@@ -538,6 +616,12 @@ namespace MiyakoCarryService.Client.Mgrs
             var original = corners;
             if (index + 1 < corners.Length && (corners[index] - owner.Position).sqrMagnitude <= 0.01f) index++;
             Brake(owner, corners, index);
+            if (!Bots.Navigation.NavGapExecutor.ControlsMovement(owner))
+            {
+                var at = owner.Position;
+                foreach (var field in _areas)
+                    if (field.Minefield && field.Intersect(at, at, out _, out _)) { SlowDown(owner); break; }
+            }
             if (_failed.TryGetValue(owner.Pointer, out var failure) && now < failure.Until && (failure.Point - corners[^1]).sqrMagnitude < 0.25f
                 && FirstHit(owner, owner.Position, corners, index, out _, out _) >= 0)
             {

@@ -806,13 +806,18 @@ namespace MiyakoCarryService.Client.Mgrs
                         }
                         else if (zone is TransitData { SurveyName: not null } special && special.SurveyBox(mcsBotPlayer.Location) == null)
                             ctx.Position = null;
+                        else if (zone is ExfilData signal && signal.TrySignalFloor(botOwner, out var end))
+                        {
+                            ctx.Position = end;
+                            mcsBotPlayerData.EscortZone = signal;
+                        }
                         else if (zone.TryFloor(botOwner, ctx.Position, out var actual))
                         {
                             ctx.Position = actual;
                             mcsBotPlayerData.EscortZone = zone;
                         }
                         else if (zone is ExfilData && TrapAvoidanceMgr.FlareExit(mcsBotPlayer.Location, ctx.TargetId)
-                            && TrapAvoidanceMgr.Current?.HasClearance(botOwner) != true)
+                            && TrapAvoidanceMgr.Current?.HasClearance(botOwner, ctx.TargetId) != true)
                         {
                             // 保留出口身份，未拿到可用地面时只允许在安全位置等待。
                             mcsBotPlayerData.EscortZone = zone;

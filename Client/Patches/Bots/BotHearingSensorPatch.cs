@@ -49,19 +49,16 @@ namespace MiyakoCarryService.Client.Patches.Bots
                         return;
                     }
 
-                    var shouldReact = __instance.IsSoundHeard(position, power, type, out var distance);
-
-                    var enemy = Singleton<GameWorld>.Instance.GetEverExistedPlayerByProfileId(player.ProfileId);
-                    if (enemy != null && shouldReact)
-                    {
-                        if (Tools.TryMakeRoomForEnemy(thisBotOwner.BotsGroup))
-                        {
-                            thisBotOwner.BotsGroup.AddEnemy(enemy);
-                            var mcsLeadPlayer = McsMgr.GetMcsLeadPlayerByMcsBotPlayerId(thisBotOwner.ProfileId);
-                            var mcsAILeadPlayer = McsMgr.GetMcsAILeadPlayerByMcsLeadPlayerId(mcsLeadPlayer.ProfileId);
-                            mcsAILeadPlayer.CalcGoalEnemy(enemy);
-                        }
-                    }
+                    // 声音只请求复核已有目标；原生听觉照常工作，不借听声扩充全队敌人表。
+                    if (thisBotOwner.IsDead || thisBotOwner.BotsGroup?.IsEnemy(player) != true || Tools.IsForbiddenEnemy(player)
+                        || !__instance.IsSoundHeard(position, power, type, out _)) return;
+                    var lead = McsMgr.GetMcsLeadPlayerByMcsBotPlayerId(thisBotOwner.ProfileId);
+                    if (lead == null) return;
+                    var squad = McsMgr.GetMcsAILeadPlayerByMcsLeadPlayerId(lead.ProfileId);
+                    var enemy = Singleton<GameWorld>.Instance?.GetEverExistedPlayerByProfileId(player.ProfileId);
+                    if (enemy?.HealthController?.IsAlive == true && squad?.Heard.Accept(enemy.ProfileId, Time.time,
+                        Vector3.Distance(thisBotOwner.Position, position), type == AISoundType.step) == true)
+                        squad.CalcGoalEnemy(enemy, true);
                 }
             }
             catch (Exception e)

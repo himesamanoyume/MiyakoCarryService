@@ -30,6 +30,34 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && Mgrs.TrapAvoidanceMgr.FlareExit("Sandbox_high", "Sniper_exit")
                 && !Mgrs.TrapAvoidanceMgr.FlareExit("Woods", "Sniper_exit"));
             context.Check("nav.map", "实际地图与本轮设置一致", GameLoop.Instance.MyPlayer?.Location == map, map);
+            var normalZero = NavBridge.SignalRoad("Sandbox", "Sniper_exit");
+            var high = NavBridge.SignalRoad("Sandbox_high", "Sniper_exit");
+            context.Check("nav.signalVariant", "两版零号地带独立，海关、森林与街区信号口按图绑定",
+                normalZero != high && normalZero[^1].x < 218f && high[^1].x > 218f && NavBridge.SignalRoad("Sandbox", "E9_sniper") == null
+                && NavBridge.SignalRoad("TarkovStreets", "E9_sniper")[^1].x < -223f && NavBridge.SignalRoad("bigmap", "customs_sniper_exit")[^1].z < -276f
+                && NavBridge.SignalRoad("Woods", "wood_sniper_exit")[^1].x > 535f);
+            Vector3[] lane = [Vector3.zero, Vector3.forward * 8f];
+            context.Check("nav.signalJoin", "可从段中接入，森林单独允许横向接入，排除异层及远端",
+                NavBridge.SignalJoin(lane, new(1.5f,0f,4f), false, out var join) == 1 && join == Vector3.forward * 4f
+                && NavBridge.SignalJoin(lane, new(2f,0f,4f), false, out _) == -1 && NavBridge.SignalJoin(lane, new(8f,0.7f,4f), true, out _) == 1
+                && NavBridge.SignalJoin(lane, new(2f,1f,4f), true, out _) == -1 && NavBridge.SignalJoin(lane, new(9f,0f,4f), true, out _) == -1);
+            context.Check("nav.signalSlope", "碎石坡度受角色上限和四十五度共同限制，局部偏移不放宽普通路线",
+                NavGapDetector.SignalNormal(45f) < 0.74f && NavGapDetector.SignalNormal(40f) > 0.74f
+                && NavGapDetector.SignalNormal(70f) == NavGapDetector.SignalNormal(45f) && NavGapDetector.SignalNormal(float.NaN) == 0.75f
+                && NavBridge.OnSegment(lane[0], lane[1], new(0.4f,0.1f,2f), 0.6f) && !NavBridge.OnRoute(lane, new(0.4f,0.1f,2f))
+                && !NavBridge.OnSegment(lane[0], lane[1], new(0.61f,0f,2f), 0.6f));
+            var hole = new Vector3(-219.92f,22.79f,-37.02f);
+            var safe = new Vector3(-47.73f,22.97f,44.055f);
+            var inner = new Vector3(-557.324f,9.321f,-67.05f);
+            context.Check("nav.exitHints", "围栏缺口与安全屋按主盒和接入楼层选点，森林内坡拒绝偏移主盒",
+                NavBridge.ExitHints("Interchange", "Hole Exfill", hole, new(-155f,26f,18f)).Length == 6
+                && NavBridge.ExitHints("Interchange", "Hole Exfill", hole, new(-155f,21f,18f)) == null
+                && NavBridge.ExitHints("Interchange", "Saferoom Exfil", safe, new(10f,21f,8f)).Length == 7
+                && NavBridge.ExitHints("Interchange", "Saferoom Exfil", hole, new(10f,21f,8f)) == null
+                && NavBridge.ExitHints("Interchange", "Saferoom Exfil", safe, new(10f,26f,8f)) == null
+                && NavBridge.ExitHints("Woods", "un-sec", inner, Vector3.zero).Length == 3
+                && NavBridge.ExitHints("Woods", "un-sec", inner + Vector3.up, Vector3.zero) == null
+                && Datas.ExfilData.ExitFloor("Woods", "un-sec", inner) == new Vector3(-541.8884f,10.3683f,-75.361f));
             var upper = new Vector3(115f, 33f, 270f);
             context.Check("nav.waitRange", "区内剩余 17.23 米时分布五个区外候选，超出路程上限拒绝",
                 Mathf.Abs(Datas.TriggerData.ReviewDistance(17.23f, 0) - 20.23f) < 0.001f
@@ -267,6 +295,18 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && McsBotBaseLogic.SlowLeg(3f,-0.6f,0f,1f) && !McsBotBaseLogic.SlowLeg(3f,0f,1f,1f));
             var bodyWire = Datas.ObstacleData.Area.WorldBody(Vector3.up, new(1f,0.1f,1f), true);
             var bodyMine = Datas.ObstacleData.Area.WorldBody(Vector3.up, new(1f,0.1f,1f), false);
+            var padding = Datas.ObstacleData.Area.MinePadding(new(-0.2f, -2f, 40f));
+            context.Check("nav.mineMetres", "缩小和负缩放不吞掉雷区余量，大盒保留原余量", padding == new Vector3(1.25f,0.1f,2f)
+                && Datas.ObstacleData.Area.MinePadding(new(-10f,0.1f,0.1f)) == new Vector3(3f,0.05f,1.25f));
+            var field = new Datas.ObstacleData.Area(Matrix4x4.identity, Vector3.zero, Vector3.one * 2f, false, mine: true, margin: padding);
+            var opposite = new Datas.ObstacleData.Area(Matrix4x4.identity, Vector3.right * 3f, Vector3.one * 2f, false, mine: true, margin: padding);
+            var edge = Vector3.right * 1.5f;
+            context.Check("nav.mineBack", "余量内允许分段同侧后退，实体内、切线、反穿和超长拒绝",
+                field.MovingOut(edge, Vector3.right * 2f) && field.MovingOut(Vector3.right * 2f, Vector3.right * 3f)
+                && !field.MovingOut(Vector3.right, edge) && !field.MovingOut(edge, edge + Vector3.forward)
+                && !field.MovingOut(edge, -edge) && !field.MovingOut(edge, edge + Vector3.right * 3.1f));
+            context.Check("nav.mineOverlap", "重叠余量中不能靠近任一雷区", Mgrs.TrapAvoidanceMgr.RetreatGain([field], edge, edge + Vector3.right) > 0f
+                && Mgrs.TrapAvoidanceMgr.RetreatGain([field, opposite], edge, edge + Vector3.right) == 0f);
             context.Check("nav.bodyHazard", "非盒体铁丝网和定向雷按身体宽度拦截，异层不受影响",
                 bodyWire.Intersect(Vector3.left, Vector3.right, out _, out _) && !bodyWire.Intersect(Vector3.up * 3f, Vector3.up * 4f, out _, out _)
                 && bodyWire.MovingOut(Vector3.right * 0.7f, Vector3.right) && !bodyMine.MovingOut(Vector3.right * 0.7f, Vector3.right)
@@ -349,6 +389,19 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && NavGapDetector.ProbeFraction(0f, 0f) < 0f);
             context.Check("nav.sprint", "直路长度与朝向都满足才恢复冲刺", McsBotBaseLogic.ResumeSprint(3.5f, 0.9f)
                 && !McsBotBaseLogic.ResumeSprint(3.49f, 1f) && !McsBotBaseLogic.ResumeSprint(8f, 0.89f));
+            context.Check("nav.bump", "颠簸延迟恢复，连续加长且不缩短已有步行", McsBotBaseLogic.BumpUntil(2f, float.NegativeInfinity, 0f) == 3.5f
+                && McsBotBaseLogic.BumpUntil(4f, 2f, 3.5f) == 6.1f && McsBotBaseLogic.BumpUntil(7f, 4f, 10f) == 10f);
+            var ahead = Vector3.forward;
+            context.Check("nav.shortLegs", "同向短段可累计，急弯、陡坡和反向朝向拒绝",
+                McsBotBaseLogic.StraightAhead(Vector3.zero, [ahead, ahead * 2f, ahead * 4f], 0, ahead)
+                && !McsBotBaseLogic.StraightAhead(Vector3.zero, [ahead, ahead + Vector3.right * 4f], 0, ahead)
+                && !McsBotBaseLogic.StraightAhead(Vector3.zero, [ahead, ahead * 4f + Vector3.up], 0, ahead)
+                && !McsBotBaseLogic.StraightAhead(Vector3.zero, [ahead, ahead * 4f], 0, -ahead));
+            var heard = new Misc.McsAILeadPlayer.HeardSources();
+            context.Check("nav.sound", "同源三秒合并，近处高危声源抢占，低优先级不能挤掉近处威胁",
+                heard.Accept("a", 0f, 20f, true) && !heard.Accept("a", 0.1f, 18f, true) && heard.Accept("b", 0.2f, 4f, false)
+                && !heard.Accept("c", 0.7f, 8f, false) && !heard.Accept("a", 2f, 20f, true) && heard.Accept("a", 3f, 20f, true)
+                && heard.Accept("a", 3.1f, 4f, true) && heard.Accept("a", 3.2f, 4f, false));
             context.Check("nav.doorArc", "向内外旋转分别退让，排除滑门与异常门宽",
                 Datas.DoorData.SwingSample(-110f) == -90f && Datas.DoorData.SwingSample(30f) == 0f
                 && Datas.DoorData.Retreat(1.2f, 0.35f, 1f) > 1.2f && Datas.DoorData.Retreat(1.2f, 0.35f, -1f) == 0.85f
