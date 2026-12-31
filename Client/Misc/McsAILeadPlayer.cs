@@ -235,9 +235,43 @@ namespace MiyakoCarryService.Client.Misc
             LastLeadAimingTime = Time.time;
         }
 
-        public void CalcGoalEnemy(Player seenEnemy)
+        internal sealed class HeardSources
         {
-            CleanupDeadEnemies();
+            private readonly (string Id, float Until, int Priority)[] _slots = new (string, float, int)[8];
+            private int _priority;
+            private float _hold;
+
+            internal bool Accept(string id, float now, float distance, bool step)
+            {
+                if (string.IsNullOrEmpty(id) || !(distance >= 0f) || float.IsInfinity(distance)) return false;
+                var priority = step ? distance <= 4f ? 3 : 1 : distance <= 4f ? 5 : distance <= 15f ? 4 : 2;
+                if (now < _hold && priority <= _priority) return false;
+                var slot = 0;
+                for (var i = 0; i < _slots.Length; i++)
+                {
+                    var old = _slots[i];
+                    if (old.Id == id)
+                    {
+                        if (now < old.Until && priority <= old.Priority) return false;
+                        slot = i;
+                        break;
+                    }
+                    if (old.Until < _slots[slot].Until) slot = i;
+                }
+                _slots[slot] = (id, now + 3f, priority);
+                _hold = now + 0.8f;
+                _priority = priority;
+                return true;
+            }
+        }
+
+        internal readonly HeardSources Heard = new();
+
+        public void CalcGoalEnemy(Player seenEnemy) => CalcGoalEnemy(seenEnemy, false);
+
+        internal void CalcGoalEnemy(Player seenEnemy, bool heardOnly)
+        {
+            if (!heardOnly) CleanupDeadEnemies();
 
             if (seenEnemy == null || !seenEnemy.HealthController.IsAlive)
             {
@@ -263,6 +297,7 @@ namespace MiyakoCarryService.Client.Misc
 
                 if (!botOwner.EnemiesController.EnemyInfos.TryGetValue(seenEnemy, out var enemyInfo))
                 {
+                    if (heardOnly) continue;
                     if (!McsLeadPlayer.BotsGroup.Enemies.ContainsKey(seenEnemy) && Tools.TryMakeRoomForEnemy(McsLeadPlayer.BotsGroup))
                     {
                         McsLeadPlayer.BotsGroup.AddEnemy(seenEnemy, EBotEnemyCause.callForHelp2);
@@ -275,7 +310,7 @@ namespace MiyakoCarryService.Client.Misc
                 }
 
                 // 共享情报只负责登记敌人，个人视野交给护航自己的感知器更新。
-                if (!enemyInfo.IsVisible || enemyInfo.IgnoreUntilAggression)
+                if (!enemyInfo.IsVisible || enemyInfo.IgnoreUntilAggression || heardOnly && !botOwner.BotsGroup.IsEnemy(seenEnemy))
                 {
                     continue;
                 }

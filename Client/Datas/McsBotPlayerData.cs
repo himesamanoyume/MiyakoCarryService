@@ -56,6 +56,7 @@ namespace MiyakoCarryService.Client.Datas
         internal float NextEscortReview;
         internal float BrakeUntil;
         internal float WalkUntil;
+        internal float LastBump = float.NegativeInfinity;
         internal float NextFloorCheck;
         internal bool RetryEscortStop;
         internal TriggerData QuestZone;

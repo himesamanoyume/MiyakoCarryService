@@ -29,6 +29,29 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
         internal static bool ResumeSprint(float straight, float alignment) => straight >= 3.5f && alignment >= 0.9f;
 
+        internal static float BumpUntil(float now, float last, float until) =>
+            Mathf.Max(until, now + (now - last is >= 0f and <= 2.1f ? 2.1f : 1.5f));
+
+        internal static bool StraightAhead(Vector3 at, Vector3[] points, int index, Vector3 forward)
+        {
+            var heading = Vector3.zero;
+            var length = 0f;
+            for (var i = index; i < points.Length && i < index + 8; i++)
+            {
+                var delta = points[i] - at;
+                at = points[i];
+                var flat = new Vector3(delta.x, 0f, delta.z);
+                if (Mathf.Abs(delta.y) > flat.magnitude * 0.18f) break;
+                if (flat.sqrMagnitude < 0.0001f) continue;
+                if (length == 0f) heading = flat.normalized;
+                var advance = Vector3.Dot(heading, flat);
+                if (advance < 0.95f * flat.magnitude) break;
+                length += advance;
+                if (length >= 3.5f) break;
+            }
+            return ResumeSprint(length, Vector3.Dot(heading, forward));
+        }
+
         protected bool WalkTerrain(McsBotPlayerData state, GoToSomePoint logic)
         {
             if (state == null || BotOwner.Memory.HaveEnemy || state.IsTaskRunning || BotOwner.DoorOpener.Interacting) return false;
@@ -37,15 +60,22 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             {
                 state.NextFloorCheck = now + 0.15f;
                 var path = BotOwner.Mover.ActualPathController?.CurPath;
-                if (path == null || path.CurIndex < 0 || path.CurIndex >= path.Length) return false;
-                var leg = path.CurrentCorner() - BotOwner.Position;
-                var next = path.CurIndex + 1 < path.Length ? path.GetPoint(path.CurIndex + 1) - path.CurrentCorner() : Vector3.zero;
-                var dot = Vector3.Dot(leg.normalized, next.normalized);
-                if (SlowLeg(leg.magnitude, leg.y, next.magnitude, dot) || NavGapDetector.UnevenAhead(BotOwner.Position, path))
-                    state.WalkUntil = Mathf.Max(state.WalkUntil, now + 0.65f);
-                else if (state.WalkUntil > 0f && now - state.WalkUntil < 0.2f && !ResumeSprint(leg.magnitude,
-                    Vector3.Dot(leg.normalized, BotOwner.GetPlayer.MovementContext.PlayerRealForward)))
-                    state.WalkUntil = Mathf.Max(state.WalkUntil, now + 0.18f);
+                if (path != null && path.CurIndex >= 0 && path.CurIndex < path.Length)
+                {
+                    var leg = path.CurrentCorner() - BotOwner.Position;
+                    var next = path.CurIndex + 1 < path.Length ? path.GetPoint(path.CurIndex + 1) - path.CurrentCorner() : Vector3.zero;
+                    var dot = Vector3.Dot(leg.normalized, next.normalized);
+                    if (NavGapDetector.UnevenAhead(BotOwner.Position, path))
+                    {
+                        state.WalkUntil = BumpUntil(now, state.LastBump, state.WalkUntil);
+                        state.LastBump = now;
+                    }
+                    else if (SlowLeg(leg.magnitude, leg.y, next.magnitude, dot))
+                        state.WalkUntil = Mathf.Max(state.WalkUntil, now + 0.65f);
+                    else if (state.WalkUntil > 0f && now >= state.WalkUntil - 0.18f)
+                        state.WalkUntil = StraightAhead(BotOwner.Position, path._path, path.CurIndex, BotOwner.GetPlayer.MovementContext.PlayerRealForward)
+                            ? (now >= state.WalkUntil ? 0f : state.WalkUntil) : Mathf.Max(state.WalkUntil, now + 0.25f);
+                }
             }
             if (state.WalkUntil <= now && state.BrakeUntil <= now) return false;
             if (BotOwner.GetPlayer.MovementContext.IsSprintEnabled) BotOwner.Mover.Sprint(false);

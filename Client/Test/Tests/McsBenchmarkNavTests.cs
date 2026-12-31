@@ -361,6 +361,19 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && NavGapDetector.ProbeFraction(0f, 0f) < 0f);
             context.Check("nav.sprint", "直路长度与朝向都满足才恢复冲刺", McsBotBaseLogic.ResumeSprint(3.5f, 0.9f)
                 && !McsBotBaseLogic.ResumeSprint(3.49f, 1f) && !McsBotBaseLogic.ResumeSprint(8f, 0.89f));
+            context.Check("nav.bump", "颠簸延迟恢复，连续加长且不缩短已有步行", McsBotBaseLogic.BumpUntil(2f, float.NegativeInfinity, 0f) == 3.5f
+                && McsBotBaseLogic.BumpUntil(4f, 2f, 3.5f) == 6.1f && McsBotBaseLogic.BumpUntil(7f, 4f, 10f) == 10f);
+            var ahead = Vector3.forward;
+            context.Check("nav.shortLegs", "同向短段可累计，急弯、陡坡和反向朝向拒绝",
+                McsBotBaseLogic.StraightAhead(Vector3.zero, [ahead, ahead * 2f, ahead * 4f], 0, ahead)
+                && !McsBotBaseLogic.StraightAhead(Vector3.zero, [ahead, ahead + Vector3.right * 4f], 0, ahead)
+                && !McsBotBaseLogic.StraightAhead(Vector3.zero, [ahead, ahead * 4f + Vector3.up], 0, ahead)
+                && !McsBotBaseLogic.StraightAhead(Vector3.zero, [ahead, ahead * 4f], 0, -ahead));
+            var heard = new Misc.McsAILeadPlayer.HeardSources();
+            context.Check("nav.sound", "同源三秒合并，近处高危声源抢占，低优先级不能挤掉近处威胁",
+                heard.Accept("a", 0f, 20f, true) && !heard.Accept("a", 0.1f, 18f, true) && heard.Accept("b", 0.2f, 4f, false)
+                && !heard.Accept("c", 0.7f, 8f, false) && !heard.Accept("a", 2f, 20f, true) && heard.Accept("a", 3f, 20f, true)
+                && heard.Accept("a", 3.1f, 4f, true) && heard.Accept("a", 3.2f, 4f, false));
             context.Check("nav.doorArc", "向内外旋转分别退让，排除滑门与异常门宽",
                 Datas.DoorData.SwingSample(-110f) == -90f && Datas.DoorData.SwingSample(30f) == 0f
                 && Datas.DoorData.Retreat(1.2f, 0.35f, 1f) > 1.2f && Datas.DoorData.Retreat(1.2f, 0.35f, -1f) == 0.85f
