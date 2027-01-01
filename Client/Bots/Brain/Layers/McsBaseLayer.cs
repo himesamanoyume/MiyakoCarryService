@@ -2131,6 +2131,16 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 var stop = groundPos;
                 if (TrapAvoidanceMgr.Current is { } traps && NavBridge.TryLeg(groundPos, escortPos.Value, out var original)
                     && traps.TryBoundary(BotOwner, original, out var boundary)) stop = boundary;
+                else if (McsBotPlayerData.EscortZone is ExfilData waiting && McsBotPlayerData.HasIntent(Intents.ShouldEscort)
+                    && !CanShootNow() && !IsApproachingThreat() && NavBridge.SignalEntry(BotOwner, waiting, groundPos, out var approach)
+                    && waiting.Outside(approach[^1], 2f) && NavGapDetector.CanStand(approach[^1]))
+                {
+                    McsBotPlayerData.ClearanceStop = approach[^1];
+                    _lastCalcCorners = approach;
+                    _currentMoveTarget = GetPointAlongPathAtDistance(approach, 15f);
+                    nextUpdateTime = 0.8f;
+                    return;
+                }
                 McsBotPlayerData.ClearanceStop = stop;
                 escortPos = stop;
             }

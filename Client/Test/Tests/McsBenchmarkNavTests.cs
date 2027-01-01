@@ -31,6 +31,20 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && !Mgrs.TrapAvoidanceMgr.FlareExit("Woods", "Sniper_exit"));
             context.Check("nav.map", "实际地图与本轮设置一致", GameLoop.Instance.MyPlayer?.Location == map, map);
             var normalZero = NavBridge.SignalRoad("Sandbox", "Sniper_exit");
+            var eastStart = new Vector3(127.158f,23.21f,187.909f);
+            var bendStart = new Vector3(160f,3.4f,430f);
+            var t406 = NavBridge.SignalRoad("TarkovStreets", "E9_sniper");
+            context.Check("nav.signalApproach", "零号地带双版本东楼下行，街区北弯与南入口按图和楼层隔离",
+                NavBridge.SignalApproach("Sandbox", "Sniper_exit", eastStart)[^1].y < 17f
+                && NavBridge.SignalApproach("Sandbox_high", "Sniper_exit", eastStart)[^1].y < 17f
+                && NavBridge.SignalApproach("Sandbox", "Sniper_exit", eastStart - Vector3.up * 7f) == null
+                && NavBridge.SignalApproach("TarkovStreets", "E9_sniper", bendStart).Length == 7
+                && NavBridge.SignalApproach("TarkovStreets", "E9_sniper", new(-190f,0.6f,28f)).Length == 3
+                && NavBridge.SignalApproach("TarkovStreets", "E6", bendStart) == null);
+            context.Check("nav.streetCurb", "仅街区指定信号口的实走下降段复核路缘", NavGapDetector.StreetCurb("TarkovStreets", "E9_sniper", t406[4],t406[5])
+                && !NavGapDetector.StreetCurb("TarkovStreets", "E9_sniper", t406[5],t406[4])
+                && !NavGapDetector.StreetCurb("TarkovStreets", "E6", t406[4],t406[5])
+                && !NavGapDetector.StreetCurb("TarkovStreets", "E9_sniper", t406[4]+Vector3.up,t406[5]));
             var high = NavBridge.SignalRoad("Sandbox_high", "Sniper_exit");
             context.Check("nav.signalVariant", "两版零号地带独立，海关、森林与街区信号口按图绑定",
                 normalZero != high && normalZero[^1].x < 218f && high[^1].x > 218f && NavBridge.SignalRoad("Sandbox", "E9_sniper") == null
@@ -184,6 +198,23 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && !NavBridge.ForwardLeg(40f, 101f, 0f, 0f, 20f, 90f, 30f)
                 && !NavBridge.ForwardLeg(40f, 60f, 0f, 0f, 160f, 90f, 30f));
             var panel = NavBridge.D2ButtonFloor;
+            var adminFoot = new Vector3(-264.88f,-8.23f,-149.35f);
+            context.Check("nav.adminReturn", "行政楼门槛仅向楼外接路，不跨层、不折返到地下室",
+                NavBridge.BasementReturn("Shoreline", adminFoot, new(-280f,-5f,-160f))
+                && !NavBridge.BasementReturn("Shoreline", adminFoot + Vector3.up * 3f, Vector3.zero)
+                && !NavBridge.BasementReturn("Shoreline", adminFoot, new(-256.87f,-8.26f,-149.78f))
+                && !NavBridge.BasementReturn("Woods", adminFoot, Vector3.zero));
+            var railStart = new Vector3(61.52f,-6.96f,-177.18f);
+            var supply = NavBridge.D2Rail(railStart);
+            var ordered = supply.Length > 1;
+            for (var r = 0; r < supply.Length; r++)
+                ordered &= Vector3.Distance(railStart, supply[r][0]) < 130f && supply[r][^1].y < -9f
+                    && (r == 0 || Vector3.Distance(railStart, supply[r-1][0]) <= Vector3.Distance(railStart, supply[r][0]));
+            context.Check("nav.d2RailEntry", "铁路两侧按距离接入下行楼梯，排除错层和超远接入", ordered
+                && NavBridge.D2Rail(new(118.96f,-5.22f,-143.74f)).Length > 0 && NavBridge.D2Rail(new(118.96f,-15f,-143.74f)).Length == 0
+                && NavBridge.D2Rail(new(45.53f,-4.53f,-214.25f)).Length == 2 && NavBridge.D2Rail(new(45.53f,-14f,-214.25f)).Length == 0);
+            context.Check("nav.d2Aisle", "出生楼与卡车拐角分别接东廊和楼梯", NavBridge.D2Local(new(-52f,-6.68f,8f)).Length == 7
+                && NavBridge.D2Local(new(-52f,-12f,8f)) == null && NavBridge.D2Local(new(-28.53f,-6.94f,-20.43f))[0].z < -22f);
             context.Check("nav.panelFloor", "D2 邻近站位必须在同层与实际把手范围内",
                 Datas.SwitchData.PanelFloor(panel + new Vector3(0.4f, 0f, 0f), panel + Vector3.up, panel)
                 && !Datas.SwitchData.PanelFloor(panel, panel + Vector3.up, panel)

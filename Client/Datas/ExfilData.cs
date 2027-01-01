@@ -99,8 +99,14 @@ namespace MiyakoCarryService.Client.Datas
                 || point.GetComponent<BoxCollider>() is not { enabled: true, isTrigger: true } box || !box.gameObject.activeInHierarchy
                 || Vector3.Distance(box.ClosestPoint(road[^1]), road[^1]) > 1.1f) return false;
             var normal = NavGapDetector.SignalNormal(owner.GetPlayer.MovementContext.CharacterController.slopeLimit);
-            // 允许在未放行时确定目标，但绝不拿这个落点代替通行许可。
-            return NavGapDetector.Supported(road[^1], out floor, normal) && NavBridge.Arrived(floor, road[^1], 0.36f)
+            var end = road[^1];
+            // T406 末点只是胶囊接触。朝本局主盒内部再取落点，保留路缘作为最后一个折点。
+            if (point.Settings.Name == "E9_sniper")
+            {
+                if (!NavBridge.Arrived(box.bounds.center, new(-263.41f,2.9f,43.19f), 0.5f)) return false;
+                end += Vector3.ProjectOnPlane(box.bounds.center - end, Vector3.up).normalized * 1.5f;
+            }
+            return NavGapDetector.Supported(end, out floor, normal) && NavBridge.Arrived(floor, end, 0.36f)
                 && NavGapDetector.CanStand(floor) && BodyContact(owner.GetPlayer, box, floor) && Inside(floor);
         }
 

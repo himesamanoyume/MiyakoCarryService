@@ -242,6 +242,16 @@ namespace MiyakoCarryService.Client.Mgrs
             && box.bounds.Contains(point) && (box.ClosestPoint(point) - point).sqrMagnitude < 0.0001f;
 
         [HideFromIl2Cpp]
+        internal BoxCollider BasementBox()
+        {
+            foreach (var data in _exits)
+                if (data.ExfiltrationPoint?.TryCast<ScavExfiltrationPoint>() is { } point && point != null && point.isActiveAndEnabled && !data.IsDisabled()
+                    && point.Settings?.Name == "Adm Basement" && point.GetComponent<BoxCollider>() is { enabled: true, isTrigger: true } box
+                    && box.gameObject.activeInHierarchy && Bots.Navigation.NavBridge.Arrived(box.bounds.center, new(-256.87f,-7.708f,-149.782f), 0.5f)) return box;
+            return null;
+        }
+
+        [HideFromIl2Cpp]
         internal bool ClearDetour(BotOwner owner, Vector3[] path, string allowedExit = null) => ClearDetour(owner, path, allowedExit, out _);
 
         [HideFromIl2Cpp]
@@ -270,6 +280,14 @@ namespace MiyakoCarryService.Client.Mgrs
                 var length = delta.magnitude;
                 if (length < 0.01f) continue;
                 var ray = new Ray(from, delta / length);
+                if (allowedExit == SwitchData.D2Exit && owner?.GetPlayer?.Location == "RezervBase")
+                {
+                    var countShutter = Physics.CapsuleCastNonAlloc(from - Vector3.up * 0.4f, from + Vector3.up * 0.6f,
+                        0.36f, ray.direction, _hits, length, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore);
+                    if (countShutter == _hits.Length) { issue = "shutterBudget"; return false; }
+                    for (var j = 0; j < countShutter; j++)
+                        if (_hits[j].collider?.name == "reserve_Bunker_Shutter_Door_COLLIDER") { issue = "d2ShutterOpening"; return false; }
+                }
                 foreach (var data in _exits)
                 {
                     var exit = data.ExfiltrationPoint;
