@@ -37,6 +37,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private float _nextReconnectTime;
         private Vector3 _reconnectTarget;
         private Vector3[] _escortRoad;
+        private Vector3[] _signalEntry;
+        private int _signalIntent = -1;
         private int _roadIntent;
         private float _nextBypass;
         private int _powerAttempt;
@@ -1131,13 +1133,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return index;
         }
 
-        private bool TryRejoin(BotOwner owner, Vector3 start, Vector3 target, McsBotPlayerData state, out Vector3[] corners, bool sidestep = false)
+        private bool TryRejoin(BotOwner owner, Vector3 start, Vector3 target, McsBotPlayerData state, out Vector3[] corners, bool sidestep = false, bool entry = false)
         {
             corners = null;
-            var road = _escortRoad;
-            if (road == null || state?.EscortZone is not (ExfilData or TransitData) || state.IntentVersion != _roadIntent
-                || (!sidestep && state.EscortStop != null) || state.ClearanceStop != null || state.TargetPos != target || !Arrived(road[^1], target, 0.1f)
-                || !state.EscortZone.Inside(road[^1]) || state.EscortZone.IsDisabled() || TrapAvoidanceMgr.Current is not { } traps) return false;
+            var road = entry ? _signalEntry : _escortRoad;
+            if (road == null || state?.EscortZone is not (ExfilData or TransitData) || state.IntentVersion != (entry ? _signalIntent : _roadIntent)
+                || (!sidestep && state.EscortStop != null) || !Arrived(road[^1], target, entry ? 0.35f : 0.1f)
+                || !entry && (state.ClearanceStop != null || state.TargetPos != target || !state.EscortZone.Inside(road[^1]))
+                || state.EscortZone.IsDisabled() || TrapAvoidanceMgr.Current is not { } traps) return false;
             var next = NextRoadCorner(road, start);
             if (next < 1 || next >= road.Length - 1) return false;
             var remaining = Vector3.Distance(start, road[next]);
@@ -1155,8 +1158,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 var candidate = new Vector3[leg.Length + road.Length - i - 1];
                 System.Array.Copy(leg, candidate, leg.Length);
                 System.Array.Copy(road, i + 1, candidate, leg.Length, road.Length - i - 1);
-                if (!RejoinBudget(remaining, NavGapDetector.PathLength(candidate), Vector3.Distance(candidate[^1], target))
-                    || traps.FirstBarrier(owner, start, candidate, out _) || !traps.ClearDetour(owner, candidate, state.EscortExit ?? string.Empty)) continue;
+                if (!RejoinBudget(remaining, NavGapDetector.PathLength(candidate), Vector3.Distance(candidate[^1], entry ? road[^1] : target))
+                    || entry && state.EscortZone.Crosses(candidate) || traps.FirstBarrier(owner, start, candidate, out _)
+                    || !traps.ClearDetour(owner, candidate, entry ? string.Empty : state.EscortExit ?? string.Empty)) continue;
                 var valid = true;
                 for (var j = leg.Length; j < candidate.Length; j++)
                     if (NavMesh.Raycast(candidate[j - 1], candidate[j], out _, -1)) { valid = false; break; }
@@ -2129,6 +2133,54 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return index;
         }
 
+        internal static Vector3[] SignalApproach(string map, string name, Vector3 at)
+        {
+            if (map == "TarkovStreets" && name == "E9_sniper")
+            {
+                var entry = Tracks.Streets[0];
+                if (Vector3.Distance(at, entry) < 24f && Mathf.Abs(at.y - entry.y) < 0.85f && at.x > -194.554f)
+                    return [new(-194.554f,0.513f,28.671f),new(-197.542f,0.636f,25.797f),new(-198.99f,0.601f,23.275f)];
+                Vector3 bend = new(92.48f,3.39f,384.92f), south = new(-97.86f,0.28f,23.88f);
+                if (at.x is > 130f and < 201f && at.z is > 399f and < 475f && at.y is > 2f and < 5f)
+                    return [new(148.75f,3.4f,405.99f),new(127.45f,3.3f,397.21f),new(110.19f,3.3f,390.46f),new(101.38f,3.3f,387.71f),bend,new(-65.11f,0.03f,21.54f),south];
+                if (Vector3.Distance(at,bend) < 1f || Vector3.Distance(at,new(-135.51f,0.925f,102.7f)) < 5f)
+                    return [new(-65.11f,0.03f,21.54f),south];
+                return null;
+            }
+            if (map is not ("Sandbox" or "Sandbox_high") || name != "Sniper_exit") return null;
+            Vector3 turn = new(111.5f,24.42f,147.38f);
+            Vector3[] stairs = [new(120.22f,24.41f,120.77f),new(128.23f,24.42f,97.31f),new(147.67f,24.46f,83.74f),
+                new(181.57f,24.47f,103.53f),new(184.22f,16.22f,115.78f),new(202.27f,16.23f,125.12f),new(208.1f,16.23f,115.02f)];
+            if (Vector3.Distance(at, turn) < 1f) return stairs;
+            if (Vector3.Distance(at,new(124.24f,24.39f,163.44f)) < 1.2f)
+                return [new(122.99f,24.4f,160.91f),new(114.1f,24.42f,160.02f),new(112f,24.42f,156.26f),turn,.. stairs];
+            var hall = Vector3.Distance(at,new(112.74f,23.16f,179.15f)) < 2f;
+            if (Mathf.Abs(at.y - 23.21f) >= 0.8f || !hall && Vector3.Distance(at,new(127.158f,23.21f,187.909f)) >= 9f) return null;
+            return [hall ? new(111.65f,23.16f,180.52f) : new(115.89f,23.22f,180.27f),new(110.43f,23.22f,181.38f),
+                new(111f,23.22f,176.94f),new(111.76f,23.22f,172.61f),new(114.1f,24.42f,160.02f),new(112f,24.42f,156.26f),turn,.. stairs];
+        }
+
+        internal bool SignalEntry(BotOwner owner, ExfilData exit, Vector3 start, out Vector3[] route)
+        {
+            route = null;
+            var map = owner.GetPlayer.Location;
+            var name = exit.ExfiltrationPoint?.Settings?.Name;
+            var state = owner.GetMcsBotPlayerData();
+            if (SignalRoad(map,name) is not { } road || TrapAvoidanceMgr.Current is not { } guard
+                || state?.EscortZone != exit || state.EscortExit != name || !state.HasIntent(Intents.ShouldEscort)
+                || !exit.TrySignalFloor(owner, out _) || SignalJoin(road, start, map == "Woods", out _) >= 0) return false;
+            if (!TryRejoin(owner, start, road[0], state, out route, entry: true))
+            {
+                var via = SignalApproach(map,name,start);
+                if (via != null ? !TryVia(start,road[0],via,out route) : !TryLeg(start,road[0],out route)) return false;
+                if (!Arrived(route[^1], road[0], 0.35f) || exit.Crosses(route) || guard.FirstBarrier(owner, start, route, out _)
+                    || !guard.ClearDetour(owner, route, string.Empty)) return false;
+            }
+            _signalEntry = route;
+            _signalIntent = state.IntentVersion;
+            return true;
+        }
+
         private bool TrySignal(BotOwner owner, Vector3 start, Vector3 target, out Vector3[] route)
         {
             route = null;
@@ -2140,13 +2192,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 || !owner.GetPlayer.MovementContext.IsGrounded || TrapAvoidanceMgr.Current is not { } traps || !traps.HasClearance(owner, state.EscortExit)) return false;
             var at = owner.Position;
             var next = SignalJoin(road, at, map == "Woods", out var join);
-            if (next < 0)
-            {
-                if (!TryLeg(start, road[0], out var lead) || !Arrived(lead[^1], road[0], 0.35f) || exit.Crosses(lead)
-                    || traps.FirstBarrier(owner, start, lead, out _) || !traps.ClearDetour(owner, lead, string.Empty)) return false;
-                route = lead;
-                return true;
-            }
+            if (next < 0) return SignalEntry(owner, exit, start, out route);
             var box = exit.ExfiltrationPoint.GetComponent<BoxCollider>();
             if (!exit.SignalReady(state, box, target))
             {
@@ -2164,13 +2210,14 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
             var points = new List<Vector3> { at };
             if (!Arrived(at, join, 0.35f)) points.Add(join);
-            for (var i = next; i < road.Length - 1; i++)
+            var throughLip = map == "TarkovStreets" && Vector3.Dot(at - road[^1], target - road[^1]) < 0f;
+            for (var i = next; i < road.Length - (throughLip ? 0 : 1); i++)
                 if (!Arrived(points[^1], road[i], 0.35f)) points.Add(road[i]);
             if (points.Count > 1 && Arrived(points[^1], target, 0.35f)) points.RemoveAt(points.Count - 1);
             points.Add(target);
             route = points.ToArray();
             if (traps.FirstBarrier(owner, at, route, out _) || !traps.ClearDetour(owner, route, state.EscortExit)
-                || !NavGapDetector.Corridor(at, route[1], 1.8f, owner, true)) return false;
+                || !NavGapDetector.SignalCorridor(owner, state.EscortExit, at, route[1])) return false;
             _gapTarget = target;
             _gap = new NavGapInfo { Signal = exit, Trigger = box, IntentVersion = state.IntentVersion, NearPoint = at,
                 FarPoint = target, Way = route, Type = ENavGapType.Bridge, Shoulder = Vector3.Distance(at, join) >= 1.6f };
@@ -2253,6 +2300,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             ClearHints();
             _nextReconnectTime = 0f;
             _executor.Cancel();
+            _signalEntry = null;
             _gap = null;
             _detourEndTime = 0f;
             _reuseDetourUntil = 0f;

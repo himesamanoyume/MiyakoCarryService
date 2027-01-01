@@ -564,7 +564,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 if (!_signal.Signal.SignalReady(state, _signal.Trigger, _destination) || !traps.HasClearance(owner, state.EscortExit)
                     || !_signal.Signal.TrySignalFloor(owner, out var floor) || !NavBridge.Arrived(floor, _destination, 0.36f)
                     || !traps.ClearDetour(owner, [pos, target], state.EscortExit)
-                    || !NavGapDetector.Corridor(pos, target, 1.8f, owner, true))
+                    || !NavGapDetector.SignalCorridor(owner, state.EscortExit, pos, target))
                 {
                     NextPlanCooldownUntil = now + 2f;
                     Cancel();
