@@ -184,6 +184,17 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && !NavBridge.ForwardLeg(40f, 101f, 0f, 0f, 20f, 90f, 30f)
                 && !NavBridge.ForwardLeg(40f, 60f, 0f, 0f, 160f, 90f, 30f));
             var panel = NavBridge.D2ButtonFloor;
+            var railStart = new Vector3(61.52f,-6.96f,-177.18f);
+            var supply = NavBridge.D2Rail(railStart);
+            var ordered = supply.Length > 1;
+            for (var r = 0; r < supply.Length; r++)
+                ordered &= Vector3.Distance(railStart, supply[r][0]) < 130f && supply[r][^1].y < -9f
+                    && (r == 0 || Vector3.Distance(railStart, supply[r-1][0]) <= Vector3.Distance(railStart, supply[r][0]));
+            context.Check("nav.d2Rail", "铁路两侧按距离接入下行楼梯，排除错层和超远接入", ordered
+                && NavBridge.D2Rail(new(118.96f,-5.22f,-143.74f)).Length > 0 && NavBridge.D2Rail(new(118.96f,-15f,-143.74f)).Length == 0
+                && NavBridge.D2Rail(new(45.53f,-4.53f,-214.25f)).Length == 2 && NavBridge.D2Rail(new(45.53f,-14f,-214.25f)).Length == 0);
+            context.Check("nav.d2Aisle", "出生楼与卡车拐角分别接东廊和楼梯", NavBridge.D2Local(new(-52f,-6.68f,8f)).Length == 7
+                && NavBridge.D2Local(new(-52f,-12f,8f)) == null && NavBridge.D2Local(new(-28.53f,-6.94f,-20.43f))[0].z < -22f);
             context.Check("nav.panelFloor", "D2 邻近站位必须在同层与实际把手范围内",
                 Datas.SwitchData.PanelFloor(panel + new Vector3(0.4f, 0f, 0f), panel + Vector3.up, panel)
                 && !Datas.SwitchData.PanelFloor(panel, panel + Vector3.up, panel)

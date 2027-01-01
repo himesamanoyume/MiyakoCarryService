@@ -281,18 +281,19 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 }
                 if (device.Id == SwitchData.D2Button)
                 {
-                    state.D2Review = now + 1.5f;
                     if (state.D2Submitted == null || state.D2Submitted != device.ExfiltrationPoint
                         || player.ExfiltrationPoint != null && player.ExfiltrationPoint != state.D2Submitted)
                     {
                         FinishDoor(state, false);
                         return true;
                     }
-                    if (!state.D2Submitted.isActiveAndEnabled || state.D2Submitted.ExtendedCollider != null && state.D2Submitted.ExtendedCollider.enabled
+                    // 按钮旁的扩展区可以提前登记；委托只确认门后实际可通行，不接管撤离。
+                    if (!state.D2Submitted.isActiveAndEnabled || TrapAvoidanceMgr.Current == null
                         || !Navigation.NavBridge.Arrived(at, state.TargetPos.Value, 0.8f)
                         || !SwitchData.LinkedD2(map, device.PreviousSwitch, out var current) || current != device
                         || device.ExfiltrationPoint.Status != EExfiltrationStatus.RegularMode
-                        || !device.ExfiltrationPoint.GetData().TryFloor(BotOwner, null, out var floor)
+                        || device.ExfiltrationPoint.GetData() is not { } exit || !exit.TryFloor(BotOwner, null, out var floor)
+                        || !exit.MatchesGoal(SwitchData.D2Exit, new(-121.479f,-17.001f,172.249f), floor)
                         || !TriggerData.ClearLeg(BotOwner, at, floor, SwitchData.D2Exit, 25f)) return true;
                 }
                 FinishDoor(state, true);

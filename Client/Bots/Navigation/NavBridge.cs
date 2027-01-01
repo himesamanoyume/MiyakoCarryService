@@ -39,6 +39,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private Vector3[] _escortRoad;
         private int _roadIntent;
         private float _nextBypass;
+        private int _powerAttempt;
         private bool _usedRoad;
 
         public bool IsCrossing => _executor.IsCrossing;
@@ -271,6 +272,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (_roadIntent != intent)
             {
                 _roadIntent = intent;
+                _powerAttempt = 0;
                 ClearHints();
                 _escortRoad = null;
                 _nextBypass = 0f;
@@ -392,6 +394,32 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var map = owner.GetPlayer.Location;
             var d2 = map == "RezervBase" && site?.D2Switch != null && site.TargetPos.HasValue && Arrived(target, site.TargetPos.Value, 0.4f);
             var complete = path.status == NavMeshPathStatus.PathComplete && Connected(corners, start, target);
+            if (d2 && travel && site.ProxyTargetId == SwitchData.D2Lever && site.D2Deadline == 0f
+                && site.HasIntent(Intents.ShouldInteractionProxyAction) && Arrived(target, D2LeverFloor, 0.5f)
+                && TrapAvoidanceMgr.Current is { } powerGuard)
+            {
+                var local = D2Local(start);
+                if ((local != null || !complete || powerGuard.FirstBarrier(owner, start, corners, out _))
+                    && site.D2Switch.D2Ready(map, site.D2Next != null, out var linked) && linked == site.D2Next
+                    && site.D2Switch.D2Stance(out var stance) && Arrived(target, stance, 0.3f))
+                {
+                    var options = local != null ? new[] { local } : D2Rail(start);
+                    // 每次只查两条完整候选，后续重试轮换入口，避免同帧遍历全部铁路接法。
+                    for (var i = 0; i < Mathf.Min(2, options.Length); i++)
+                    {
+                        var via = options[_powerAttempt++ % options.Length];
+                        if (!TryVia(start, target, via, out var supply) || !Arrived(supply[^1], target, 0.3f)
+                            || NavGapDetector.PathLength(supply) > (local != null ? 300f : 620f)
+                            || D2Corner(start, supply) || powerGuard.FirstBarrier(owner, start, supply, out _)
+                            || !powerGuard.ClearDetour(owner, supply, string.Empty)) continue;
+                        corners = supply;
+                        _powerAttempt = 0;
+                        Trace(owner, "d2Stairs", start, target);
+                        return true;
+                    }
+                    if (local != null) return RejectLeg("d2AisleBlocked", 0, 1, start, target, null);
+                }
+            }
             // 轿厢内外没有连续网格。远处只走门外接近段，不能把门外停靠点当成已经入厢。
             if (map == "laboratory" && CabinTarget(site, target) is { } liftPoint && !liftPoint.GetData().Inside(start))
             {
@@ -741,9 +769,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (tank) return Try([new(354.10f, 2.45f, 95f), new(359.30f, 1.50f, 94.90f)], out corners)
                 || Try([new(338.50f, 3.80f, 90f), new(354.60f, 2.35f, 95f), new(359.30f, 1.50f, 94.90f), new(423.60f, 4.50f, 93.60f)], out corners);
             if (turn) return Try(D2Road(true, false), out corners) || Try(D2Road(true, true), out corners);
-            if (gate) return Try([new(-56.78f, -6.62f, -1.64f), new(-51.48f, -6.68f, 6.10f), new(-36.22f, -6.66f, 7.13f),
-                new(-24.15f, -6.82f, 1.67f), new(-26.11f, -6.88f, -6.13f), new(-35.24f, -6.86f, -16.24f),
-                new(-55.47f, -6.95f, -30.44f), new(-59.84f, -9.83f, -35.22f)], out corners);
+            if (gate) return Try([new(-56.78f, -6.62f, -1.64f), .. D2Aisle], out corners);
             if (lever && Arrived(obstacle.Center, new(-33.75f, -5.75f, 100.84f), 0.5f))
                 return Try([new(-60.68f, 0.88f, 136.14f), new(-76.4f, -2.314f, 133.7f), new(-78.4f, -6.614f, 116.9f),
                     new(-87.8f, -6.814f, 110.5f), new(-102.3f, -7.064f, 106.2f), new(-137.17f, -6.91f, 63.97f),
@@ -1713,6 +1739,35 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
         internal static readonly Vector3 D2LeverFloor = new(-117.476f, -14.514f, 22.376f);
         internal static readonly Vector3 D2ButtonFloor = new(-117.24f, -18.36f, 168.81f);
+
+        private static readonly Vector3[] D2Stairs = [new(-24.15f,-6.82f,1.67f), new(-26.11f,-6.88f,-6.13f),
+            new(-35.24f,-6.86f,-16.24f), new(-55.47f,-6.95f,-30.44f), new(-59.84f,-9.83f,-35.22f)];
+        private static readonly Vector3[] D2Aisle = [new(-51.48f,-6.68f,6.10f), new(-36.22f,-6.66f,7.13f), .. D2Stairs];
+        private static readonly Vector3[] D2Track = [new(13.2f,-6.87f,-138.96f), new(-12.52f,-5.05f,-117.01f),
+            new(-24.87f,-5.36f,-93.09f), new(-33.63f,-6.67f,-73.1f), new(-30.62f,-6.95f,-52.17f),
+            new(-27.64f,-6.95f,-31.04f), new(-26.62f,-6.92f,-23.73f), .. D2Stairs];
+
+        internal static Vector3[] D2Local(Vector3 at)
+        {
+            if (at.x is >= -55f and <= -47f && at.y is >= -7f and <= -6f && at.z is >= 3f and <= 16f)
+                return at.x > D2Aisle[0].x ? D2Aisle[1..] : D2Aisle;
+            return Vector3.Distance(at, new(-28.53f,-6.94f,-20.43f)) < 1.4f ? [new(-26.83f,-6.92f,-22.61f), .. D2Stairs] : null;
+        }
+
+        internal static Vector3[][] D2Rail(Vector3 at)
+        {
+            if (at.y is >= -8f and <= -4f && at.z is >= -200f and <= -90f)
+            {
+                List<Vector3[]> roads = [D2Track, D2Track[1..], D2Track[2..], D2Track[3..],
+                    [new(62.5f,-6.88f,-149.8f), .. D2Track], [new(69.87f,-6.7f,-151.73f), .. D2Track]];
+                roads.RemoveAll(r => (at - r[0]).sqrMagnitude >= 130f * 130f);
+                roads.Sort((a,b) => (at - a[0]).sqrMagnitude.CompareTo((at - b[0]).sqrMagnitude));
+                return roads.ToArray();
+            }
+            if (at.y is < -8f or > -2f || Vector3.Distance(at, new(45.53f,-4.53f,-214.25f)) >= 24f) return [];
+            return [[new(52.65f,-1.81f,-208.43f),new(68.37f,-3.03f,-195.62f),new(87.85f,-6.85f,-164.59f),new(62.5f,-6.88f,-149.8f),.. D2Track],
+                [new(28.25f,-0.62f,-189.6f),new(24.1f,-2.9f,-155.42f),new(23.9f,-6.27f,-149.37f),.. D2Track]];
+        }
 
         internal static bool D2MeshGate(Vector3 point) => Arrived(point, new(-60.80f, -6.714f, -5.40f), 0.5f);
 
