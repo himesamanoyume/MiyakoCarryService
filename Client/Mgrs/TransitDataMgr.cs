@@ -1,5 +1,7 @@
 
 using EFT.Interactive;
+using EFT;
+using Comfort.Common;
 using MiyakoCarryService.Client.Extensions;
 using System;
 using Il2CppInterop.Runtime.Injection;
@@ -16,7 +18,29 @@ namespace MiyakoCarryService.Client.Mgrs
         public override void OnRaidStarted()
         {
             base.OnRaidStarted();
+            ReleasePort();
             LoadData(LoadTransitPoints);
+        }
+
+        private GlobalEventDispatcher _events;
+        private Action<Player> _access;
+        private Player _authorized;
+
+        internal bool PortAccess(Player lead) => lead != null && lead.IsYourPlayer && lead.Location == "Shoreline"
+            && _authorized != null && _authorized.Pointer == lead.Pointer && lead.HealthController?.IsAlive == true;
+
+        private void ReleasePort()
+        {
+            if (_events != null && _access != null) _events.OnTerminalTransitAccessGained -= _access;
+            _events = null;
+            _access = null;
+            _authorized = null;
+        }
+
+        public override void OnRaidEnded()
+        {
+            ReleasePort();
+            base.OnRaidEnded();
         }
 
         private void LoadTransitPoints()
@@ -27,6 +51,12 @@ namespace MiyakoCarryService.Client.Mgrs
                 if (data != null)
                 {
                     _datas.Add(data);
+                    if (transitPoint.parameters.name == "SHO_TRANSIT_25" && _events == null && Singleton<GlobalEventDispatcher>.Instantiated)
+                    {
+                        _events = Singleton<GlobalEventDispatcher>.Instance;
+                        _access = (Action<Player>)(who => { if (who != null && who.IsYourPlayer && who.Location == "Shoreline") _authorized = who; });
+                        _events.OnTerminalTransitAccessGained += _access;
+                    }
                 }
             }
         }

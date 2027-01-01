@@ -571,8 +571,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (now >= _nextProbe)
             {
                 _nextProbe = now + 0.15f;
-                if (!_signal.Signal.SignalReady(state, _signal.Trigger, _destination) || !traps.HasClearance(owner, state.EscortExit)
-                    || !_signal.Signal.TrySignalFloor(owner, out var floor) || !NavBridge.Arrived(floor, _destination, 0.36f)
+                if (!_signal.Signal.SignalReady(state, _signal.Trigger, _destination)
+                    || TrapAvoidanceMgr.FlareExit(player.Location,state.EscortExit) && !traps.HasClearance(owner, state.EscortExit)
+                    || !_signal.Signal.TryGroundFloor(owner, out var floor) || !NavBridge.Arrived(floor, _destination, 0.36f)
                     || !traps.ClearDetour(owner, [pos, target], state.EscortExit)
                     || !NavGapDetector.Corridor(pos, target, 1.8f, owner, true))
                 {
@@ -813,7 +814,8 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 if (state == null || state.MoveResetRequested || state.IntentVersion != _basement.IntentVersion
                     || owner.GetPlayer.ExfiltrationPoint != null || owner.Memory.GoalEnemy is { IsVisible: true }
                     || _basement.Basement == null || TrapAvoidanceMgr.Current is not { } guard
-                    || guard.BasementBox() != _basement.Basement || !_hopping && !NavBridge.Arrived(pos,_edge,0.32f))
+                    || (owner.GetPlayer.Location == "Woods" ? NavBridge.OutskirtsBox(owner) : guard.BasementBox()) != _basement.Basement
+                    || !_hopping && !NavBridge.Arrived(pos,_edge,0.32f))
                 { Cancel(); return; }
                 if (!_hopping && Time.time - _startTime < 0.3f) { owner.Mover.Stop(); return; }
                 if (Time.time >= _nextProbe && (!guard.ClearDetour(owner, [pos,_destination], string.Empty)

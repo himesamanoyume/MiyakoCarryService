@@ -41,10 +41,32 @@ namespace MiyakoCarryService.Client.Datas
         internal readonly string SurveyName;
         private readonly BoxCollider _surveyBox;
 
+        internal static bool PortNight(int hour) => hour is >= 21 and < 24 or >= 0 and < 6;
+        internal bool PortAccess(Player lead) => SurveyName == "SHO_TRANSIT_25" && SurveyBox(lead?.Location) != null
+            && MgrAccessor.Get<TransitDataMgr>()?.PortAccess(lead) == true;
+
+        // T430 护栏陆侧路口，指令只允许本局可走、区外的等待点。刷卡和剧情提交留给玩家。
+        internal bool PortWait(BotOwner owner, out Vector3 stop)
+        {
+            stop = default;
+            if (SurveyName != "SHO_TRANSIT_25" || SurveyBox(owner.GetPlayer.Location) == null || TrapAvoidanceMgr.Current is not { } guard) return false;
+            foreach (var p in new Vector3[] { new(-922.15f,-57.68f,392.24f),new(-917.03f,-56.2f,367.28f),new(-913.32f,-52.35f,339.67f) })
+            {
+                if (!NavMesh.SamplePosition(p,out var hit,1.5f,-1) || Mathf.Abs(hit.position.y-p.y) > 0.55f
+                    || !Outside(hit.position,2f) || !NavGapDetector.CanStand(hit.position) || !NavGapDetector.Supported(hit.position,out _)
+                    || !NavBridge.TryLeg(owner.Position,hit.position,out var leg) || Crosses(leg)
+                    || guard.FirstBarrier(owner,owner.Position,leg,out _) || !guard.ClearDetour(owner,leg,string.Empty)) continue;
+                stop = hit.position;
+                return true;
+            }
+            return false;
+        }
+
         internal BoxCollider SurveyBox(string map, bool leaving = false)
         {
             var point = TransitPoint;
             if (SurveyName == null || point == null || !point.isActiveAndEnabled || !leaving && !point.IsActive
+                || SurveyName == "SHO_TRANSIT_25" && IsDisabled()
                 || point.parameters.name != SurveyName || !SurveyPoint(map, SurveyName, point.parameters.id, point.parameters.location)
                 || _surveyBox == null || !_surveyBox.enabled || !_surveyBox.isTrigger || !_surveyBox.gameObject.activeInHierarchy
                 || point.GetComponent<BoxCollider>() != _surveyBox) return null;
@@ -57,7 +79,8 @@ namespace MiyakoCarryService.Client.Datas
             && LiveContact(player, box);
 
         internal bool SurveyArrived(McsBotPlayerData state) => state.EscortZone == this && state.EscortStop == null
-            && state.Player != state.LeadPlayer && Touching(state.Player) && Touching(state.LeadPlayer);
+            && state.Player != state.LeadPlayer && (SurveyName != "SHO_TRANSIT_25" || PortAccess(state.LeadPlayer))
+            && Touching(state.Player) && Touching(state.LeadPlayer);
 
         internal bool MatchesRail(int rail) => TransitPoint is { IsActive: true } point && point.parameters.id == rail
             && (rail, point.parameters.location, point.parameters.name) is (18, "bigmap", "REZ_TRANSIT_18")
@@ -328,7 +351,8 @@ namespace MiyakoCarryService.Client.Datas
 
         public override string GetActionTargetName(Vector3 myPlayerPos) => string.Format(Locales.GETACTIONTARGETNAME_TARGETNAME.McsLocalized(), Mathf.RoundToInt(Vector3.Distance(myPlayerPos, TransitPoint.gameObject.transform.position)));
         
-        public override bool IsDisabled() => TransitPoint == null || !TransitPoint.IsActive;
+        public override bool IsDisabled() => TransitPoint == null || !TransitPoint.IsActive || SurveyName == "SHO_TRANSIT_25"
+            && (Comfort.Common.Singleton<GameWorld>.Instance?.GameDateTime is not { } clock || !PortNight(clock.Calculate().Hour));
 
         public override void Dispose()
         {

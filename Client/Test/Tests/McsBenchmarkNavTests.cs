@@ -41,6 +41,22 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && NavBridge.SignalRoad("TarkovStreets", "E9_sniper") == null && NavBridge.SignalRoad("bigmap", "customs_sniper_exit") == null
                 && NavBridge.SignalRoad("Woods", "wood_sniper_exit") == null);
             Vector3[] lane = [Vector3.zero, Vector3.forward * 8f];
+            context.Check("nav.ground50", "普通末段不要求信号，按同版出口身份隔离",
+                NavBridge.GroundRoad("Interchange", "ex_interchange_scav_railway") != null
+                && NavBridge.GroundRoad("Lighthouse", "Coastal_South_Road") != null
+                && NavBridge.GroundRoad("Shoreline", "CCP Temporary") != null
+                && NavBridge.GroundRoad("Shoreline", "Coastal_South_Road") == null
+                && !Mgrs.TrapAvoidanceMgr.FlareExit("Interchange", "ex_interchange_scav_railway"));
+            context.Check("nav.transit50", "五版末路、破冰船及终点站按地图和目的地隔离",
+                Datas.TransitData.SurveyPoint("Woods", "tr_woods_eol_01", 101, "End_of_line")
+                && Datas.TransitData.SurveyPoint("Woods", "tr_woods_eol_02", 102, "End_of_line")
+                && !Datas.TransitData.SurveyPoint("Woods", "tr_woods_eol_02", 101, "End_of_line")
+                && Datas.TransitData.SurveyPoint("Shoreline", "SHO_TRANSIT_25", 25, "Terminal")
+                && Datas.TransitData.SurveyPoint("Shoreline", "SHO_TRANSIT_51", 51, "Icebreaker")
+                && Datas.TransitData.SurveyPoint("Lighthouse", "tr_lighthouse_icebreaker", 51, "Icebreaker")
+                && !Datas.TransitData.SurveyPoint("Lighthouse", "SHO_TRANSIT_51", 51, "Icebreaker")
+                && Datas.TransitData.PortNight(21) && Datas.TransitData.PortNight(5)
+                && !Datas.TransitData.PortNight(20) && !Datas.TransitData.PortNight(6));
             context.Check("nav.signalJoin", "可从段中接入，排除异层及远端",
                 NavBridge.SignalJoin(lane, new(1.5f,0f,4f), out var join) == 1 && join == Vector3.forward * 4f
                 && NavBridge.SignalJoin(lane, new(2f,0f,4f), out _) == -1 && NavBridge.SignalJoin(lane, new(0f,0.7f,4f), out _) == -1);

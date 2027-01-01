@@ -196,7 +196,8 @@ namespace MiyakoCarryService.Client.Datas
             if (lead == null) return false;
             if (this is TransitData bus && bus.IsCustomsBus(lead.Location))
                 return bus.BusTrigger(lead.Location) is { } box && LiveContact(lead, box);
-            if (this is TransitData { SurveyName: not null } special) return special.Touching(lead);
+            if (this is TransitData { SurveyName: not null } special)
+                return (special.SurveyName != "SHO_TRANSIT_25" || special.PortAccess(lead)) && special.Touching(lead);
             if (!Inside(lead.Position)) return false;
             if (this is ExfilData exit)
             {

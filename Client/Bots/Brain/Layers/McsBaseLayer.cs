@@ -823,6 +823,27 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 BotOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.Negative });
                 return true;
             }
+            if (hasEscort && McsBotPlayerData.EscortZone is TransitData { SurveyName: "SHO_TRANSIT_25" } port && !port.Inside(targetPos.Value))
+            {
+                if (Time.time >= McsBotPlayerData.NextClearanceCheck)
+                {
+                    McsBotPlayerData.NextClearanceCheck = Time.time + 1f;
+                    if (port.PortAccess(McsBotPlayerData.LeadPlayer) && port.TryFloor(BotOwner, null, out var landing))
+                    {
+                        BotOwner.StopMove();
+                        McsBotPlayerData.TargetPos = landing;
+                        McsBotPlayerData.EscortStop = null;
+                        McsBotPlayerData.MoveResetRequested = true;
+                        return true;
+                    }
+                }
+                if (NavBridge.Arrived(BotOwner.Position, targetPos.Value, 0.65f))
+                {
+                    BotOwner.StopMove();
+                    RefreshStuckTimer();
+                    return CanShootNow();
+                }
+            }
             if (McsBotPlayerData.ClearanceStop is Vector3 stop)
             {
                 if (Time.time >= McsBotPlayerData.NextClearanceCheck)
@@ -833,7 +854,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     {
                         if (cleared && McsBotPlayerData.EscortZone is ExfilData exit && !exit.Inside(targetPos.Value))
                         {
-                            if (exit.TrySignalFloor(BotOwner, out var floor) || exit.TryFloor(BotOwner, null, out floor)) McsBotPlayerData.TargetPos = floor;
+                            if (exit.TryGroundFloor(BotOwner, out var floor) || exit.TryFloor(BotOwner, null, out floor)) McsBotPlayerData.TargetPos = floor;
                             else
                             {
                                 McsBotPlayerData.RemoveIntent(Intents.ShouldEscort);
@@ -959,6 +980,8 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 }
 
                 if (!TrapAvoidanceMgr.FlareExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
+                    && McsBotPlayerData.EscortZone is not TransitData { SurveyName: not null }
+                    && NavBridge.GroundRoad(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit) == null
                     && Time.time - BotOwner.Mover._lastTimePosChanged > 30f && BotOwner.Position.McsSqrDistance(mcsLeadPlayerPos) >= TOO_FAR_FROM_LEAD_DISTANCE * TOO_FAR_FROM_LEAD_DISTANCE)
                 {
                     BotOwner.StopMove();

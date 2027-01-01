@@ -24,7 +24,9 @@ namespace MiyakoCarryService.Client.Datas
         public ExfilData(ExfiltrationPoint exfiltrationPoint) : base()
         {
             _exfilRef = exfiltrationPoint;
-            if (exfiltrationPoint.Settings?.Name == SwitchData.D2Exit || LiftName(exfiltrationPoint.Settings?.Name))
+            var map = Singleton<GameWorld>.Instance?.MainPlayer?.Location;
+            var name = exfiltrationPoint.Settings?.Name;
+            if (name == SwitchData.D2Exit || LiftName(name) || TrapAvoidanceMgr.FlareExit(map,name) || NavBridge.GroundRoad(map,name) != null)
                 _colliders = [exfiltrationPoint.GetComponent<BoxCollider>()];
             else _colliders = exfiltrationPoint.transform.GetComponentsInChildren<Collider>().ToList();
         }
@@ -90,17 +92,20 @@ namespace MiyakoCarryService.Client.Datas
                 && (TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.1f) || TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.75f));
         }
 
-        internal bool TrySignalFloor(BotOwner owner, out Vector3 floor)
+        internal bool TryGroundFloor(BotOwner owner, out Vector3 floor)
         {
             floor = default;
             var point = ExfiltrationPoint;
-            var road = NavBridge.SignalRoad(owner.GetPlayer.Location, point?.Settings?.Name);
+            var road = NavBridge.GroundRoad(owner.GetPlayer.Location, point?.Settings?.Name);
             if (road == null || point == null || !point.isActiveAndEnabled || IsDisabled()
                 || point.GetComponent<BoxCollider>() is not { enabled: true, isTrigger: true } box || !box.gameObject.activeInHierarchy
                 || Vector3.Distance(box.ClosestPoint(road[^1]), road[^1]) > 1.1f) return false;
             var normal = NavGapDetector.SignalNormal(owner.GetPlayer.MovementContext.CharacterController.slopeLimit);
             var end = road[^1];
             if (point.Settings.Name == "ex_interchange_pmc_sniper" && !NavBridge.Arrived(box.bounds.center, new(613.9f,27.9f,71.3f), 0.5f)) return false;
+            if (point.Settings.Name == "ex_interchange_scav_railway" && (owner.GetMcsBotPlayerData()?.LeadPlayer?.Side != EPlayerSide.Savage
+                || !NavBridge.Arrived(box.bounds.center,new(474.57f,19.92f,-433.74f),0.5f))) return false;
+            if (point.Settings.Name == "Coastal_South_Road" && !NavBridge.Arrived(box.bounds.center,new(-295.8f,11.86f,420.6f),0.5f)) return false;
             return NavGapDetector.Supported(end, out floor, normal) && NavBridge.Arrived(floor, end, 0.36f)
                 && NavGapDetector.CanStand(floor) && BodyContact(owner.GetPlayer, box, floor) && Inside(floor);
         }

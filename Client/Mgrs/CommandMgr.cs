@@ -806,7 +806,12 @@ namespace MiyakoCarryService.Client.Mgrs
                         }
                         else if (zone is TransitData { SurveyName: not null } special && special.SurveyBox(mcsBotPlayer.Location) == null)
                             ctx.Position = null;
-                        else if (zone is ExfilData signal && signal.TrySignalFloor(botOwner, out var end))
+                        else if (zone is TransitData { SurveyName: "SHO_TRANSIT_25" } port && !port.PortAccess(mcsBotPlayerData.LeadPlayer))
+                        {
+                            ctx.Position = port.PortWait(botOwner, out var wait) ? wait : null;
+                            mcsBotPlayerData.EscortZone = port;
+                        }
+                        else if (zone is ExfilData signal && TrapAvoidanceMgr.FlareExit(mcsBotPlayer.Location,ctx.TargetId) && signal.TryGroundFloor(botOwner, out var end))
                         {
                             ctx.Position = end;
                             mcsBotPlayerData.EscortZone = signal;
@@ -815,6 +820,11 @@ namespace MiyakoCarryService.Client.Mgrs
                         {
                             ctx.Position = actual;
                             mcsBotPlayerData.EscortZone = zone;
+                        }
+                        else if (zone is ExfilData ground && ground.TryGroundFloor(botOwner, out var fallback))
+                        {
+                            ctx.Position = fallback;
+                            mcsBotPlayerData.EscortZone = ground;
                         }
                         else if (zone is ExfilData && TrapAvoidanceMgr.FlareExit(mcsBotPlayer.Location, ctx.TargetId)
                             && TrapAvoidanceMgr.Current?.HasClearance(botOwner, ctx.TargetId) != true)

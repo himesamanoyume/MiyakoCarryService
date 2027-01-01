@@ -12,8 +12,35 @@ public partial class NavBridge
         _ => null
     };
 
+    // 普通出口仅保留可从本局网格接入的尾段。停用验点和跨越护栏不授予通行资格。
+    internal static Vector3[] GroundRoad(string map, string exit) => (map, exit) switch
+    {
+        ("Interchange", "ex_interchange_scav_railway") => Tracks.Railway,
+        ("Lighthouse", "Coastal_South_Road") => Tracks.Coast,
+        ("Shoreline", "CCP Temporary") => Tracks.Checkpoint,
+        _ => SignalRoad(map, exit)
+    };
+
     private static class Tracks
     {
+        internal static readonly Vector3[] Railway = // 5.0:T425:115025-116583
+        [
+            new(430.0659f,18.4288f,-400.1739f),new(433.7615f,18.2978f,-403.8873f),new(436.8242f,18.6899f,-406.9355f),
+            new(441.8379f,20.0167f,-411.9458f),new(448.9401f,19.9286f,-419.0498f),new(450.9541f,20.2008f,-421.0663f),
+            new(452.9771f,19.6123f,-423.0881f),new(454.2047f,19.5706f,-424.3169f)
+        ];
+        internal static readonly Vector3[] Coast = // 5.0:T428:202520-205393
+        [
+            new(-224.9854f,5.9465f,426.2492f),new(-226.8846f,5.9465f,425.087f),new(-229.9334f,5.9465f,424.6765f),
+            new(-234.5802f,5.84f,425.4436f),new(-237.0038f,5.9412f,425.1117f),new(-242.1102f,5.8944f,425.2176f),
+            new(-244.577f,5.9445f,424.7794f),new(-256.5845f,5.8649f,424.6767f)
+        ];
+        internal static readonly Vector3[] Checkpoint = // 5.0:T430:345051-353995
+        [
+            new(-843.3865f,-58.3173f,446.1914f),new(-833.6794f,-58.5411f,448.7674f),new(-832.6499f,-58.5094f,449.3429f),
+            new(-833.3214f,-58.6821f,450.86f),new(-840.9932f,-58.687f,458.1242f),new(-841.6562f,-58.8708f,463.3048f),
+            new(-845.3419f,-59.0849f,467.4327f)
+        ];
         internal static readonly Vector3[] InnerSlope = [new(-508.33f,14.31f,-92.11f), new(-524.37f,11.84f,-84.14f), new(-536.23f,10.53f,-78.25f)];
         internal static readonly Vector3[] Parking = [new(-47.59f,21.4f,48.02f),new(-20.06f,21.4f,44.58f),new(12.57f,21.34f,13.5f),
             new(16.08f,21.35f,-73.18f),new(-2.48f,21.39f,-155.46f),new(-79.04f,21.39f,-249.32f),new(-119.63f,21.4f,-323.24f)];
