@@ -221,6 +221,15 @@ namespace MiyakoCarryService.Client.Mgrs
         internal static bool Contains(Collider box, Vector3 point) => box != null && box.enabled && box.gameObject.activeInHierarchy
             && box.bounds.Contains(point) && (box.ClosestPoint(point) - point).sqrMagnitude < 0.0001f;
 
+        internal BoxCollider BasementBox()
+        {
+            foreach (var data in _exits)
+                if (data.ExfiltrationPoint is ScavExfiltrationPoint point && point.isActiveAndEnabled && !data.IsDisabled()
+                    && point.Settings?.Name == "Adm Basement" && point.GetComponent<BoxCollider>() is { enabled: true, isTrigger: true } box
+                    && box.gameObject.activeInHierarchy && Bots.Navigation.NavBridge.Arrived(box.bounds.center, new(-256.87f,-7.708f,-149.782f), 0.5f)) return box;
+            return null;
+        }
+
         internal bool ClearDetour(BotOwner owner, Vector3[] path, string allowedExit = null) => ClearDetour(owner, path, allowedExit, out _);
 
         internal bool ClearDetour(BotOwner owner, Vector3[] path, string allowedExit, out string issue) =>

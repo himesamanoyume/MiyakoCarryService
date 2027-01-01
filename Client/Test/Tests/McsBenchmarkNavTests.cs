@@ -198,6 +198,12 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && !NavBridge.ForwardLeg(40f, 101f, 0f, 0f, 20f, 90f, 30f)
                 && !NavBridge.ForwardLeg(40f, 60f, 0f, 0f, 160f, 90f, 30f));
             var panel = NavBridge.D2ButtonFloor;
+            var adminFoot = new Vector3(-264.88f,-8.23f,-149.35f);
+            context.Check("nav.adminReturn", "行政楼门槛仅向楼外接路，不跨层、不折返到地下室",
+                NavBridge.BasementReturn("Shoreline", adminFoot, new(-280f,-5f,-160f))
+                && !NavBridge.BasementReturn("Shoreline", adminFoot + Vector3.up * 3f, Vector3.zero)
+                && !NavBridge.BasementReturn("Shoreline", adminFoot, new(-256.87f,-8.26f,-149.78f))
+                && !NavBridge.BasementReturn("Woods", adminFoot, Vector3.zero));
             var railStart = new Vector3(61.52f,-6.96f,-177.18f);
             var supply = NavBridge.D2Rail(railStart);
             var ordered = supply.Length > 1;

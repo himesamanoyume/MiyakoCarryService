@@ -32,6 +32,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         private NavGapInfo _cabin;
         private NavGapInfo _bus;
         private NavGapInfo _signal;
+        private NavGapInfo _basement;
         private ENavPassage _passage;
         private Collider _sill;
         private Collider _lastProbe;
@@ -224,6 +225,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             _train = ReferenceEquals(gap.Train, null) ? null : gap;
             _cabin = gap.Cabin == null ? null : gap;
             _signal = gap.Signal == null ? null : gap;
+            _basement = gap.Basement == null ? null : gap;
             _bus = _signal == null && _cabin == null && _train == null && gap.Steps == null && gap.Trigger != null ? gap : null;
             _passage = gap.Passage;
             _stage = 0;
@@ -575,6 +577,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             {
                 if (_stage + 1 == road.Length - 1)
                 {
+                    // R440/R442 的末点仅在边界内数厘米，普通拐角容差可能让护航提前停在盒外。
+                    if (!_signal.Signal.Inside(pos) && (pos - target).sqrMagnitude > 0.000001f && now - _pressAnchorTime <= 3f)
+                    {
+                        if (PreparePose(owner, ENavGapType.Bridge)) { owner.SetTargetMoveSpeed(0.3f); Direct(owner, target); }
+                        return;
+                    }
                     owner.Mover.Stop();
                     if (Datas.TriggerData.LiveContact(player, _signal.Trigger) && _signal.Signal.Inside(pos)) Cancel();
                     else if (now - _pressAnchorTime > 3f) { NextPlanCooldownUntil = now + 2f; Cancel(); }
@@ -797,6 +805,18 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 
         private void TickPassage(BotOwner owner, Vector3 pos)
         {
+            if (_basement != null)
+            {
+                var state = owner.GetMcsBotPlayerData();
+                if (state == null || state.MoveResetRequested || state.IntentVersion != _basement.IntentVersion
+                    || owner.GetPlayer.ExfiltrationPoint != null || owner.Memory.GoalEnemy is { IsVisible: true }
+                    || _basement.Basement == null || TrapAvoidanceMgr.Current is not { } guard
+                    || guard.BasementBox() != _basement.Basement || !_hopping && !NavBridge.Arrived(pos,_edge,0.32f))
+                { Cancel(); return; }
+                if (!_hopping && Time.time - _startTime < 0.3f) { owner.Mover.Stop(); return; }
+                if (Time.time >= _nextProbe && (!guard.ClearDetour(owner, [pos,_destination], string.Empty)
+                    || !NavGapDetector.Corridor(_destination,pos,1.75f,owner))) { FailPassage(); return; }
+            }
             if (Time.time - _startTime > 18f || TrapAvoidanceMgr.Blocked(_hopping ? pos : _edge, _destination, _botOwner))
             {
                 FailPassage();
@@ -1063,7 +1083,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
 #if DEBUG
             if (_hopping) Extensibility.McsSubsystemBootstrap.OnNavLanded?.Invoke(botOwner, _type, _edge, pos);
 #endif
-            if (_cabin == null && _passage == ENavPassage.None && _hopping && _type != ENavGapType.StepDown)
+            if (_cabin == null && _basement == null && _passage == ENavPassage.None && _hopping && _type != ENavGapType.StepDown)
                 PlayerVaultHints.Add(new VaultHint { StartPos = _edge, EndPos = sample.position, Forward = (sample.position - _edge).normalized,
                     Type = _type, Expires = Time.time + 90f });
             botOwner.Mover._lastGoodCastPoint = sample.position;
@@ -1105,7 +1125,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             IsCrossing = false;
             _hopping = false;
             _arrived = false;
-            _cabin = _train = _bus = _transit = _signal = null;
+            _cabin = _train = _bus = _transit = _signal = _basement = null;
             _obstacle = _sill = null;
             _lastProbe = null;
             _approach = null;

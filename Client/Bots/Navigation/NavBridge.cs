@@ -419,7 +419,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                         Trace(owner, "d2Stairs", start, target);
                         return true;
                     }
-                    if (local != null) return RejectLeg("d2AisleBlocked", 0, 1, start, target, null);
+                    if (local != null && !complete) return RejectLeg("d2AisleBlocked", 0, 1, start, target, null);
                 }
             }
             // 轿厢内外没有连续网格。远处只走门外接近段，不能把门外停靠点当成已经入厢。
@@ -1846,9 +1846,34 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return true;
         }
 
+        internal static bool BasementReturn(string map, Vector3 start, Vector3 target) => map == "Shoreline"
+            && Arrived(start, new(-264.52f,-8.29f,-150.08f), 3f) && start.x > -266.1f
+            && Vector3.Distance(target, start) > 6f && (target.y > -7.5f || target.x < -267f);
+
         private bool TryThreshold(BotOwner owner, string map, Vector3 start, Vector3 target, out NavGapInfo gap)
         {
             gap = null;
+            if (BasementReturn(map, start, target) && owner.GetPlayer.ExfiltrationPoint == null
+                && owner.GetPlayer.MovementContext.IsGrounded && owner.GetMcsBotPlayerData() is { } state
+                && state.EscortExit != "Adm Basement" && state.TrainExit == null && state.ProxyDoor == null && !state.IsTaskRunning
+                && TrapAvoidanceMgr.Current is { } guard && guard.BasementBox() is { } basement)
+            {
+                // R448 门内制动后接回门外网格。只在已能走通后半段时才离开原位置。
+                Vector3[] landings = [new(-266.19f,-8.23f,-150.93f), new(-265.88f,-7.82f,-151.98f), new(-265.87f,-7.35f,-152.78f)];
+                foreach (var foot in landings)
+                {
+                    if (!NavMesh.SamplePosition(foot, out var mesh, 0.38f, -1) || !Arrived(mesh.position, foot, 0.38f)) continue;
+                    var landing = mesh.position;
+                    if ((landing - start).sqrMagnitude < 0.49f || Vector3.Distance(landing, basement.ClosestPoint(landing)) <= 1f
+                        || !NavGapDetector.CanStand(landing) || !NavGapDetector.Corridor(start,landing,1.75f,owner)
+                        || !NavGapDetector.Corridor(landing,start,1.75f,owner) || !guard.ClearDetour(owner,[start,landing],string.Empty)
+                        || !TriggerData.ClearLeg(owner,landing,target,state.EscortExit ?? string.Empty,Vector3.Distance(landing,target)*2f+120f)) continue;
+                    gap = new NavGapInfo { NearPoint = start, FarPoint = landing, Way = [start,landing], Type = ENavGapType.Bridge,
+                        Basement = basement, IntentVersion = state.IntentVersion };
+                    return true;
+                }
+                return false;
+            }
             if (map == "Labyrinth" && Mathf.Abs(start.z - 67.5f) < 6f && Mathf.Abs(start.y - 0.08f) < 0.55f)
             {
                 var a = new Vector3(23.5f, 0.08f, 67.5f);
@@ -2168,6 +2193,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var state = owner.GetMcsBotPlayerData();
             if (SignalRoad(map,name) is not { } road || TrapAvoidanceMgr.Current is not { } guard
                 || state?.EscortZone != exit || state.EscortExit != name || !state.HasIntent(Intents.ShouldEscort)
+                || state.IsTaskRunning || IsCrossing || HasDetour || CoolingDown || !owner.GetPlayer.MovementContext.IsGrounded
                 || !exit.TrySignalFloor(owner, out _) || SignalJoin(road, start, map == "Woods", out _) >= 0) return false;
             if (!TryRejoin(owner, start, road[0], state, out route, entry: true))
             {
