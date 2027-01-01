@@ -787,7 +787,7 @@ namespace MiyakoCarryService.Client.Mgrs
                         zone ??= Gameloop.GetDatas<TransitData, TransitDataMgr>().FirstOrDefault(x => x.TransitPoint?.parameters.name == ctx.TargetId);
                         zone ??= MgrAccessor.Get<QuestDataMgr>().FindQuestData(ctx.TargetId);
                         if (zone == null || zone.IsDisabled()) ctx.Position = null;
-                        else if (mcsBotPlayer.Location == "bigmap" && ctx.TargetId == "CUS_TRANSIT_42")
+                        else if (mcsBotPlayer.Location == "bigmap" && ctx.TargetId == "tr_customs_shoreline")
                         {
                             ctx.Position = zone is TransitData bus && bus.TryBusFloor(botOwner, out var landing) ? landing : null;
                             mcsBotPlayerData.EscortZone = zone;

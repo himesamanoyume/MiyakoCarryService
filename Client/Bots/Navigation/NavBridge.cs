@@ -167,9 +167,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
         internal static Vector3[] ExitHints(string map, string name, Vector3 center, Vector3 start) => (map, name) switch
         {
             ("Woods", "un-sec") when ExfilData.ExitFloor(map, name, center).HasValue => Tracks.InnerSlope,
-            ("Interchange", "Hole Exfill") when (start.y > 24f || start.x > -140f)
-                && Arrived(center, new(-219.92f,22.79f,-37.02f), 0.5f) => Tracks.Ramps,
-            ("Interchange", "Saferoom Exfil") when start.y < 24f && start.z < 25f
+            ("Interchange", "ex_interchange_pmc_saferoom") when start.y < 24f && start.z < 25f
                 && Arrived(center, new(-47.73f,22.97f,44.055f), 0.5f) => Tracks.Parking,
             _ => null
         };
@@ -190,7 +188,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 _hintTarget = target;
             }
             var map = owner.GetPlayer.Location;
-            var mall = map == "Interchange" && state.EscortExit == "Saferoom Exfil" && _hintZone is ExfilData exit
+            var mall = map == "Interchange" && state.EscortExit == "ex_interchange_pmc_saferoom" && _hintZone is ExfilData exit
                 && exit.MatchesGoal(state.EscortExit, new(-47.73f,22.97f,44.055f), target);
             var now = Time.time;
             var distance = Vector3.Distance(start, target);
@@ -202,8 +200,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             {
                 foreach (var p in anchors)
                 {
-                    if (anchors == Tracks.Ramps && start.y < 24f && p.x >= start.x - 5f
-                        || anchors == Tracks.Parking && p.z < start.z + 5f || Vector3.Distance(start, p) < 5f
+                    if (anchors == Tracks.Parking && p.z < start.z + 5f || Vector3.Distance(start, p) < 5f
                         || anchors == Tracks.InnerSlope && Vector3.Distance(p, target) >= distance
                         || _misses.Exists(m => RecentMiss(now - m.time, Vector3.Distance(start, m.from), Vector3.Distance(p, m.end)))) continue;
                     _hints.Add((p, float.MaxValue));
@@ -627,11 +624,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var blocked = traps.FirstBarrier(owner, start, corners, out var obstacle);
             if (!forced && (!blocked || !obstacle.Wire)) return false;
 
-            var tank = map == "bigmap" && name == "Beyond Fuel Tank" && site?.LeadPlayer?.Side == EPlayerSide.Savage
-                && Arrived(obstacle.Center, new(352.77f, 2.85f, 97.26f), 0.5f) && site.EscortZone is ExfilData fuel && !fuel.IsDisabled()
-                && fuel.ExfiltrationPoint.GetComponent<BoxCollider>() is { enabled: true } tankBox
-                && Arrived(tankBox.bounds.center, new(539.394f, 11.82f, 200.339f), 0.5f) && fuel.Inside(goal);
-            var limit = NavGapDetector.PathLength(corners) + (tank ? 30f : railing ? 60f : 180f);
+            var limit = NavGapDetector.PathLength(corners) + (railing ? 60f : 180f);
             var tries = 0;
             string first = null;
             var central = false;
@@ -764,7 +757,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 && site.EscortZone is ExfilData shore && shore.MatchesGoal(name, new(-859.05f, -42.07f, 0.49f), goal)
                 && Arrived(obstacle.Center, new(-597.59f, -33.89f, -77.99f), 0.5f))
                 return Try(ShoreRoad(false), out corners) || Try(ShoreRoad(true), out corners);
-            if (escort && map == "Interchange" && name == "Interchange Cooperation" && site.EscortZone is ExfilData mall
+            if (escort && map == "Interchange" && name == "ex_interchange_coop_basement" && site.EscortZone is ExfilData mall
                 && mall.CooperationGoal(site.LeadPlayer, goal) && Arrived(obstacle.Center, new(4.52f, 27.57f, -56.16f), 0.5f))
                 return Try(MallRoad(false), out corners) || Try(MallRoad(true), out corners);
             if (escort && map == "RezervBase" && name == "Exit3" && site.LeadPlayer?.Side == EPlayerSide.Savage
@@ -774,8 +767,6 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 var west = RailRoad(19, 2);
                 return Try(west[..3], out corners) || Try(west[..4], out corners) || Try(RailRoad(20, 2)[..4], out corners);
             }
-            if (tank) return Try([new(354.10f, 2.45f, 95f), new(359.30f, 1.50f, 94.90f)], out corners)
-                || Try([new(338.50f, 3.80f, 90f), new(354.60f, 2.35f, 95f), new(359.30f, 1.50f, 94.90f), new(423.60f, 4.50f, 93.60f)], out corners);
             if (turn) return Try(D2Road(true, false), out corners) || Try(D2Road(true, true), out corners);
             if (gate) return Try([new(-56.78f, -6.62f, -1.64f), .. D2Aisle], out corners);
             if (lever && Arrived(obstacle.Center, new(-33.75f, -5.75f, 100.84f), 0.5f))
@@ -1084,7 +1075,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 "Woods" when Near(new(-536.124f, -1.276f, 286.770f)) && RoadblockStart(start.x) is var skip && skip >= 0 =>
                     new Vector3[] { new(158.86f, -3.08f, 92.63f), new(0.67f, -16.38f, 98.99f), new(-111.87f, -8.66f, 187.94f),
                         new(-178.79f, -1.79f, 261.16f), new(-408.76f, -1.50f, 306.26f), new(-479.4f, -0.33f, 257.47f) }[skip..],
-                "bigmap" when start.z > -100f && Near(new(139.59f, 3.8f, -324.71f)) => [new(14.54f, 1.17f, -98.13f), new(45.49f, 1.18f, -172.9f)],
+                "bigmap" when start.z > -100f && Near(new(140.63226f, 3.75f, -322.8279f)) => [new(14.54f, 1.17f, -98.13f), new(45.49f, 1.18f, -172.9f)],
                 "bigmap" when Near(new(20.944f, -0.578f, 139.606f), 7f) => CustomsRoad(start, alternate),
                 "TarkovStreets" when start.x > 50f && Near(new(-267.04f, -1.535f, 219.48f)) =>
                     [new(74.46f, 2.68f, 246.25f), new(-109.1f, 2.32f, 217.83f), new(-200.73f, 2.29f, 218.66f)],
@@ -1330,7 +1321,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 && state.TargetPos == target && state.EscortStop == null && state.EscortZone is ExfilData coast
                 && coast.MatchesGoal(state.EscortExit, new(-281.30f,11.86f,420.80f), target)) road = CoastalRoad(start);
             if (road != null && (owner.GetPlayer.Location == "Woods" && target.x < -500f && state?.EscortExit != "UN Roadblock"
-                || owner.GetPlayer.Location == "bigmap" && target.x > 300f && state?.EscortExit != "Old Gas Station")) road = null;
+                || owner.GetPlayer.Location == "bigmap" && target.x > 300f && state?.EscortExit != "ex_customs_pmc_gasstation")) road = null;
             if (road != null && TryVia(start, target, road, out corners) && (!basement || state.EscortZone.Inside(corners[^1]))) return true;
             if (road != null && owner.GetPlayer.Location == "bigmap" && (target - new Vector3(20.944f, -0.578f, 139.606f)).sqrMagnitude <= 49f
                 && CustomsRoad(start, true) is { } alternative && TryVia(start, target, alternative, out corners)) return true;
@@ -2155,9 +2146,9 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             return true;
         }
 
-        internal static int SignalJoin(Vector3[] road, Vector3 at, bool woods, out Vector3 join)
+        internal static int SignalJoin(Vector3[] road, Vector3 at, out Vector3 join)
         {
-            var nearest = woods ? 9f : 1.6f;
+            var nearest = 1.6f;
             var index = -1;
             join = default;
             for (var i = 1; i < road.Length; i++)
@@ -2166,39 +2157,12 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 if (leg.sqrMagnitude < 0.01f) continue;
                 var p = Vector3.Lerp(road[i - 1], road[i], Vector3.Dot(at - road[i - 1], leg) / leg.sqrMagnitude);
                 var distance = Vector3.Distance(at, p);
-                if (distance >= nearest || Mathf.Abs(at.y - p.y) > (woods ? 0.8f : 0.45f)) continue;
+                if (distance >= nearest || Mathf.Abs(at.y - p.y) > 0.45f) continue;
                 nearest = distance;
                 join = p;
                 index = i;
             }
             return index;
-        }
-
-        internal static Vector3[] SignalApproach(string map, string name, Vector3 at)
-        {
-            if (map == "TarkovStreets" && name == "E9_sniper")
-            {
-                var entry = Tracks.Streets[0];
-                if (Vector3.Distance(at, entry) < 24f && Mathf.Abs(at.y - entry.y) < 0.85f && at.x > -194.554f)
-                    return [new(-194.554f,0.513f,28.671f),new(-197.542f,0.636f,25.797f),new(-198.99f,0.601f,23.275f)];
-                Vector3 bend = new(92.48f,3.39f,384.92f), south = new(-97.86f,0.28f,23.88f);
-                if (at.x is > 130f and < 201f && at.z is > 399f and < 475f && at.y is > 2f and < 5f)
-                    return [new(148.75f,3.4f,405.99f),new(127.45f,3.3f,397.21f),new(110.19f,3.3f,390.46f),new(101.38f,3.3f,387.71f),bend,new(-65.11f,0.03f,21.54f),south];
-                if (Vector3.Distance(at,bend) < 1f || Vector3.Distance(at,new(-135.51f,0.925f,102.7f)) < 5f)
-                    return [new(-65.11f,0.03f,21.54f),south];
-                return null;
-            }
-            if (map is not ("Sandbox" or "Sandbox_high") || name != "Sniper_exit") return null;
-            Vector3 turn = new(111.5f,24.42f,147.38f);
-            Vector3[] stairs = [new(120.22f,24.41f,120.77f),new(128.23f,24.42f,97.31f),new(147.67f,24.46f,83.74f),
-                new(181.57f,24.47f,103.53f),new(184.22f,16.22f,115.78f),new(202.27f,16.23f,125.12f),new(208.1f,16.23f,115.02f)];
-            if (Vector3.Distance(at, turn) < 1f) return stairs;
-            if (Vector3.Distance(at,new(124.24f,24.39f,163.44f)) < 1.2f)
-                return [new(122.99f,24.4f,160.91f),new(114.1f,24.42f,160.02f),new(112f,24.42f,156.26f),turn,.. stairs];
-            var hall = Vector3.Distance(at,new(112.74f,23.16f,179.15f)) < 2f;
-            if (Mathf.Abs(at.y - 23.21f) >= 0.8f || !hall && Vector3.Distance(at,new(127.158f,23.21f,187.909f)) >= 9f) return null;
-            return [hall ? new(111.65f,23.16f,180.52f) : new(115.89f,23.22f,180.27f),new(110.43f,23.22f,181.38f),
-                new(111f,23.22f,176.94f),new(111.76f,23.22f,172.61f),new(114.1f,24.42f,160.02f),new(112f,24.42f,156.26f),turn,.. stairs];
         }
 
         internal bool SignalEntry(BotOwner owner, ExfilData exit, Vector3 start, out Vector3[] route)
@@ -2210,11 +2174,10 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             if (SignalRoad(map,name) is not { } road || TrapAvoidanceMgr.Current is not { } guard
                 || state?.EscortZone != exit || state.EscortExit != name || !state.HasIntent(Intents.ShouldEscort)
                 || state.IsTaskRunning || IsCrossing || HasDetour || CoolingDown || !owner.GetPlayer.MovementContext.IsGrounded
-                || !exit.TrySignalFloor(owner, out _) || SignalJoin(road, start, map == "Woods", out _) >= 0) return false;
+                || !exit.TrySignalFloor(owner, out _) || SignalJoin(road, start, out _) >= 0) return false;
             if (!TryRejoin(owner, start, road[0], state, out route, entry: true))
             {
-                var via = SignalApproach(map,name,start);
-                if (via != null ? !TryVia(start,road[0],via,out route) : !TryLeg(start,road[0],out route)) return false;
+                if (!TryLeg(start,road[0],out route)) return false;
                 if (!Arrived(route[^1], road[0], 0.35f) || exit.Crosses(route) || guard.FirstBarrier(owner, start, route, out _)
                     || !guard.ClearDetour(owner, route, string.Empty)) return false;
             }
@@ -2233,7 +2196,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 || !exit.TrySignalFloor(owner, out var floor) || !Arrived(floor, target, 0.36f) || !state.HasIntent(Intents.ShouldEscort)
                 || !owner.GetPlayer.MovementContext.IsGrounded || TrapAvoidanceMgr.Current is not { } traps || !traps.HasClearance(owner, state.EscortExit)) return false;
             var at = owner.Position;
-            var next = SignalJoin(road, at, map == "Woods", out var join);
+            var next = SignalJoin(road, at, out var join);
             if (next < 0) return SignalEntry(owner, exit, start, out route);
             var box = exit.ExfiltrationPoint.GetComponent<BoxCollider>();
             if (!exit.SignalReady(state, box, target))
@@ -2252,17 +2215,16 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             }
             var points = new List<Vector3> { at };
             if (!Arrived(at, join, 0.35f)) points.Add(join);
-            var throughLip = map == "TarkovStreets" && Vector3.Dot(at - road[^1], target - road[^1]) < 0f;
-            for (var i = next; i < road.Length - (throughLip ? 0 : 1); i++)
+            for (var i = next; i < road.Length - 1; i++)
                 if (!Arrived(points[^1], road[i], 0.35f)) points.Add(road[i]);
             if (points.Count > 1 && Arrived(points[^1], target, 0.35f)) points.RemoveAt(points.Count - 1);
             points.Add(target);
             route = points.ToArray();
             if (traps.FirstBarrier(owner, at, route, out _) || !traps.ClearDetour(owner, route, state.EscortExit)
-                || !NavGapDetector.SignalCorridor(owner, state.EscortExit, at, route[1])) return false;
+                || !NavGapDetector.Corridor(at, route[1], 1.8f, owner, true)) return false;
             _gapTarget = target;
             _gap = new NavGapInfo { Signal = exit, Trigger = box, IntentVersion = state.IntentVersion, NearPoint = at,
-                FarPoint = target, Way = route, Type = ENavGapType.Bridge, Shoulder = Vector3.Distance(at, join) >= 1.6f };
+                FarPoint = target, Way = route, Type = ENavGapType.Bridge };
             _executor.Begin(_gap, owner);
             return true;
         }

@@ -22,7 +22,8 @@ namespace MiyakoCarryService.Client.Datas
             _transitRef = transitPoint;
             _colliders = transitPoint.transform.GetComponentsInChildren<Collider>().ToList();
             var name = transitPoint.parameters.name;
-            if (name is "FAC_TRANSIT_14" or "STR_TRANSIT_5" or "LAB_TRANSIT_8" or "SHO_TRANSIT_43")
+            if (name is "FAC_TRANSIT_14" or "STR_TRANSIT_5" or "LAB_TRANSIT_8" or "SHO_TRANSIT_43"
+                or "tr_woods_eol_01" or "tr_woods_eol_02" or "SHO_TRANSIT_25" or "SHO_TRANSIT_51" or "tr_lighthouse_icebreaker")
             {
                 SurveyName = name;
                 _surveyBox = transitPoint.GetComponent<BoxCollider>();
@@ -32,7 +33,10 @@ namespace MiyakoCarryService.Client.Datas
 
         internal static bool SurveyPoint(string map, string name, int id, string destination) => (map, name, id, destination) is
             ("factory4_day", "FAC_TRANSIT_14", 14, "laboratory") or ("TarkovStreets", "STR_TRANSIT_5", 5, "laboratory")
-            or ("laboratory", "LAB_TRANSIT_8", 8, "TarkovStreets") or ("Shoreline", "SHO_TRANSIT_43", 43, "Labyrinth");
+            or ("laboratory", "LAB_TRANSIT_8", 8, "TarkovStreets") or ("Shoreline", "SHO_TRANSIT_43", 43, "Labyrinth")
+            or ("Woods", "tr_woods_eol_01", 101, "End_of_line") or ("Woods", "tr_woods_eol_02", 102, "End_of_line")
+            or ("Shoreline", "SHO_TRANSIT_25", 25, "Terminal") or ("Shoreline", "SHO_TRANSIT_51", 51, "Icebreaker")
+            or ("Lighthouse", "tr_lighthouse_icebreaker", 51, "Icebreaker");
 
         internal readonly string SurveyName;
         private readonly BoxCollider _surveyBox;
@@ -111,7 +115,7 @@ namespace MiyakoCarryService.Client.Datas
             (map, id, destination, point, exit) switch
             {
                 ("Lighthouse", 21, "Shoreline", "LIG_TRANSIT_21", "Alpinist_light") => NavBridge.Arrived(center, new(-172.35f, 41.89f, -6.39f), 0.5f),
-                ("Interchange", 7, "TarkovStreets", "INT_TRANSIT_7", "Interchange Cooperation") => NavBridge.Arrived(center, new(278.69f, 21.95f, -30.97f), 0.5f),
+                ("Interchange", 7, "TarkovStreets", "tr_interchange_streets", "ex_interchange_coop_basement") => NavBridge.Arrived(center, new(-97.48f, 18.12f, -73.09f), 0.5f),
                 _ => false
             };
 
@@ -155,15 +159,15 @@ namespace MiyakoCarryService.Client.Datas
         }
 
         internal static bool CustomsBus(string map, string name, int id, string destination, Vector3 center) =>
-            map == "bigmap" && name == "CUS_TRANSIT_42" && id == 42 && destination == "Shoreline"
+            map == "bigmap" && name == "tr_customs_shoreline" && id == 42 && destination == "Shoreline"
             && NavBridge.Arrived(center, new(20.944f, -0.578f, 139.606f), 0.5f);
 
-        internal bool IsCustomsBus(string map) => map == "bigmap" && TransitPoint?.parameters.name == "CUS_TRANSIT_42";
+        internal bool IsCustomsBus(string map) => map == "bigmap" && TransitPoint?.parameters.name == "tr_customs_shoreline";
 
         internal BoxCollider BusTrigger(string map)
         {
             var point = TransitPoint;
-            if (map != "bigmap" || point == null || !point.IsActive || point.parameters.name != "CUS_TRANSIT_42") return null;
+            if (map != "bigmap" || point == null || !point.IsActive || point.parameters.name != "tr_customs_shoreline") return null;
             var box = point.GetComponent<BoxCollider>();
             return box != null && box.enabled && box.isTrigger && box.gameObject.activeInHierarchy
                 && CustomsBus(map, point.parameters.name, point.parameters.id, point.parameters.location, box.bounds.center) ? box : null;

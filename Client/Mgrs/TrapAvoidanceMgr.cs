@@ -185,13 +185,28 @@ namespace MiyakoCarryService.Client.Mgrs
             return zone.IsSniperImmuneBot(player) || zone.IsInBtr(player) || !zone.IsPlayerCanBeDamaged(player);
         }
 
-        internal static bool FlareExit(string map, string name) => Bots.Navigation.NavBridge.SignalRoad(map, name) != null;
+        internal static bool FlareExit(string map, string name) => (map, name) is
+            ("bigmap", "ex_customs_pmc_flare") or ("Interchange", "ex_interchange_pmc_sniper") or ("Woods", "wood_sniper_exit")
+            or ("Sandbox" or "Sandbox_high", "Sniper_exit") or ("TarkovStreets", "E9_sniper");
 
         internal bool HasClearance(BotOwner owner, string exit)
         {
-            var road = Bots.Navigation.NavBridge.SignalRoad(owner?.GetPlayer?.Location, exit);
+            var map = owner?.GetPlayer?.Location;
+            if (!FlareExit(map, exit)) return false;
+            var road = Bots.Navigation.NavBridge.SignalRoad(map, exit);
+            if (road == null)
+            {
+                var state = owner.GetMcsBotPlayerData();
+                if (state?.EscortZone is not ExfilData data || data.ExfiltrationPoint?.Settings?.Name != exit || data.IsDisabled()
+                    || data.ExfiltrationPoint.GetComponent<BoxCollider>() is not { enabled: true, isTrigger: true } trigger
+                    || !trigger.gameObject.activeInHierarchy) return false;
+                // 没有同版末段时只用当前主盒定位射区。直线仅用于复核免疫，不能作为行走路径。
+                var goal = state.TargetPos is Vector3 p && data.Inside(p) ? p : trigger.bounds.center;
+                if (!Bots.Navigation.NavBridge.TryLeg(owner.Position, goal, out road) || road.Length < 2 || !data.Inside(road[^1]))
+                    road = [owner.Position, goal];
+            }
             var zones = Comfort.Common.Singleton<GameWorld>.Instance?.BorderZones;
-            if (zones == null || road == null) return false;
+            if (zones == null) return false;
             var found = false;
             foreach (var zone in zones)
             {

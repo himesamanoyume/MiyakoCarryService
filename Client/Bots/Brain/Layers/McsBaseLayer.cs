@@ -813,7 +813,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             if (hasEscort && McsBotPlayerData.EscortZone is TransitData transfer
                 && (transfer.SurveyName != null && transfer.SurveyBox(BotOwner.GetPlayer.Location) == null
                 || BotOwner.GetPlayer.ExfiltrationPoint is { } current
-                && current.Settings?.Name is "Alpinist_light" or "Interchange Cooperation"
+                && current.Settings?.Name is "Alpinist_light" or "ex_interchange_coop_basement"
                 && !transfer.CanPass(BotOwner.GetPlayer, current, current.GetComponent<BoxCollider>())))
             {
                 BotOwner.StopMove();

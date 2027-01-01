@@ -5,56 +5,29 @@ namespace MiyakoCarryService.Client.Bots.Navigation;
 
 public partial class NavBridge
 {
-    // 4.1 连续地面段的端点、转折和坡度变化点。每段仍需在本局重新探地。
+    // 五版实走地面段。仅为指定护送提供候选，不能替代本局触发器、角色放行和探地。
     internal static Vector3[] SignalRoad(string map, string exit) => (map, exit) switch
     {
-        ("bigmap", "customs_sniper_exit") => Tracks.Customs,
-        ("Woods", "wood_sniper_exit") => Tracks.Woods,
-        ("Sandbox", "Sniper_exit") => Tracks.GroundZero,
-        ("Sandbox_high", "Sniper_exit") => Tracks.GroundZeroHigh,
-        ("TarkovStreets", "E9_sniper") => Tracks.Streets,
+        ("Interchange", "ex_interchange_pmc_sniper") => Tracks.Sniper,
         _ => null
     };
 
     private static class Tracks
     {
         internal static readonly Vector3[] InnerSlope = [new(-508.33f,14.31f,-92.11f), new(-524.37f,11.84f,-84.14f), new(-536.23f,10.53f,-78.25f)];
-        internal static readonly Vector3[] Ramps = [new(-181.4f,21.4f,21f),new(-158.2f,21.4f,33.1f),new(-136.7f,21.5f,47.1f),
-            new(-89.4f,21.5f,68.3f),new(-78.9f,21.5f,137.4f),new(16.7f,21.3f,5.5f)];
         internal static readonly Vector3[] Parking = [new(-47.59f,21.4f,48.02f),new(-20.06f,21.4f,44.58f),new(12.57f,21.34f,13.5f),
             new(16.08f,21.35f,-73.18f),new(-2.48f,21.39f,-155.46f),new(-79.04f,21.39f,-249.32f),new(-119.63f,21.4f,-323.24f)];
-        internal static readonly Vector3[] Customs = // T390
+        internal static readonly Vector3[] Sniper = // 5.0:T427:434620-436456
         [
-            new(204.569f,4.2005f,-244.4904f), new(199.8166f,4.2005f,-250.4207f), new(195.4805f,4.2005f,-255.8405f),
-            new(190.8993f,4.2005f,-261.399f), new(186.6547f,4.2005f,-266.713f), new(182.1018f,4.2005f,-272.2353f), new(178.9919f,4.2005f,-276.1707f)
-        ];
-        internal static readonly Vector3[] Woods = // T391
-        [
-            new(465.3326f,-4.3402f,-55.5359f), new(472.401f,-4.5132f,-57.4712f), new(479.6335f,-4.5366f,-59.4127f),
-            new(485.4961f,-4.4607f,-61.0521f), new(489.0111f,-4.2531f,-62.0136f), new(494.121f,-4.0877f,-63.4134f),
-            new(498.0476f,-3.8267f,-64.4858f), new(501.995f,-3.8508f,-65.4706f), new(507.5053f,-3.5286f,-67.1739f),
-            new(508.7229f,-3.5133f,-67.4226f), new(509.4244f,-3.5526f,-66.9845f), new(512.4307f,-3.9216f,-64.4764f),
-            new(516.4875f,-4.5834f,-61.0879f), new(518.1642f,-4.7264f,-59.6966f), new(519.4609f,-4.7635f,-59.9735f),
-            new(525.1029f,-4.5335f,-62.8155f), new(531.1115f,-4.5491f,-65.4984f), new(535.8146f,-4.8427f,-67.7317f)
-        ];
-        internal static readonly Vector3[] GroundZero = // T402
-        [
-            new(220.1854f,16.0924f,34.4123f), new(219.26f,16.071f,31.306f), new(217.2554f,16.071f,24.5716f),
-            new(216.7007f,16.071f,21.9605f), new(216.9032f,16.071f,14.9532f), new(217.1623f,16.071f,6.0777f)
-        ];
-        internal static readonly Vector3[] GroundZeroHigh = // T408
-        [
-            new(220.3076f,16.0929f,34.5697f), new(219.3698f,16.0929f,32.1638f), new(216.1988f,16.0545f,28.0184f),
-            new(216.0965f,16.0545f,26.898f), new(216.428f,16.0545f,20.4431f), new(216.5332f,16.1361f,15.139f),
-            new(216.6906f,16.0945f,11.3567f), new(218.2351f,16.0945f,6.0871f)
-        ];
-        internal static readonly Vector3[] Streets = // T406
-        [
-            new(-200.9235f,0.6005f,20.6542f), new(-202.0784f,0.6005f,20.8323f), new(-202.7103f,0.6005f,21.6514f),
-            new(-202.6611f,0.7412f,27.2415f), new(-202.6665f,0.7412f,30.2945f), new(-202.6806f,0.5688f,31.0659f),
-            new(-202.6827f,0.5688f,33.1298f), new(-203.55f,0.5688f,33.6904f),
-            new(-205.567f,0.5688f,33.8029f), new(-208.2545f,0.5708f,32.5673f), new(-214.5048f,0.5707f,35.4553f),
-            new(-219.82f,0.5765f,37.8701f), new(-223.1498f,0.5883f,38.2667f)
+            new(539.7123f,27.3968f,93.7790f),new(538.6956f,27.2466f,93.3197f),new(537.4072f,27.0113f,92.6254f),
+            new(536.0512f,27.0111f,91.9726f),new(534.7346f,27.0111f,91.3521f),new(533.9279f,27.0111f,90.9674f),
+            new(533.9731f,27.0111f,89.4998f),new(534.4980f,27.0111f,88.2341f),new(535.0017f,27.0111f,86.9159f),
+            new(535.4645f,27.0111f,85.5431f),new(535.8694f,27.0111f,84.1961f),new(536.2652f,27.0153f,82.8209f),
+            new(536.5100f,27.0279f,81.9646f),new(537.8578f,27.1207f,81.4270f),new(539.2086f,27.2544f,81.4267f),
+            new(540.5012f,27.4040f,81.5259f),new(541.8520f,27.5506f,81.2722f),new(543.2177f,27.6700f,80.9909f),
+            new(544.6123f,27.7987f,80.7828f),new(546.0005f,27.9321f,80.5991f),new(547.3962f,28.0738f,80.4137f),
+            new(548.3939f,28.1545f,80.2807f),new(549.4371f,28.1051f,80.9126f),new(550.2853f,27.9903f,81.9248f),
+            new(551.1519f,27.9724f,83.0218f),new(552.5217f,27.8999f,84.5945f)
         ];
 
         internal static readonly (string Map, string Source, float[] Points)[] Routes =

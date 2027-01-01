@@ -247,32 +247,6 @@ namespace MiyakoCarryService.Client.Utils
             return true;
         }
 
-        internal static bool StreetCurb(string map, string exit, Vector3 start, Vector3 end) => map == "TarkovStreets" && exit == "E9_sniper"
-            && NavBridge.Arrived(end, new(-202.6806f,0.5688f,31.0659f), 0.08f) && start.z < end.z
-            && NavBridge.Arrived(start, new(-202.6665f,0.7412f,30.2945f), 0.55f);
-
-        internal static bool SignalCorridor(BotOwner owner, string exit, Vector3 from, Vector3 to)
-        {
-            if (Corridor(from, to, 1.8f, owner, true)) return true;
-            var player = owner.GetPlayer;
-            if (!StreetCurb(player.Location, exit, from, to) || TrapAvoidanceMgr.Blocked(from, to, owner)) return false;
-            var body = player.MovementContext.CharacterController;
-            var normal = SignalNormal(body.slopeLimit);
-            if (!Supported(from, out var top, normal) || !Supported(to, out var floor, normal)
-                || top.y - floor.y is < 0.1f or > 0.25f || !NavBridge.Arrived(floor, to, 0.12f)
-                || !Supported(Vector3.Lerp(top, floor, 0.5f), out var middle, normal) || Mathf.Abs(middle.y - floor.y) > 0.04f) return false;
-            var lip = new Vector3(floor.x, top.y, floor.z);
-            var radius = Mathf.Max(0.24f, body.radius);
-            var bottom = Vector3.up * (radius + 0.09f);
-            var head = Vector3.up * (Mathf.Max(1.8f,body.height) - radius);
-            var mask = LayersMaskController.PlayerStaticCollisionsMask;
-            bool Free(Vector3 p) => !Physics.CheckCapsule(p + bottom, p + head, radius, mask, QueryTriggerInteraction.Ignore);
-            bool Sweep(Vector3 a, Vector3 b) => !Physics.CapsuleCast(a + bottom, a + head, radius, (b-a).normalized,
-                Vector3.Distance(a,b), mask, QueryTriggerInteraction.Ignore);
-            return Free(top) && Free(lip) && Free(floor) && !TrapAvoidanceMgr.Blocked(top, lip, owner)
-                && !TrapAvoidanceMgr.Blocked(lip, floor, owner) && Sweep(top, lip) && Sweep(lip, top) && Sweep(lip, floor) && Sweep(floor, lip);
-        }
-
         internal static bool Corridor(Vector3 from, Vector3 to, float height, BotOwner owner = null, bool signal = false)
         {
             var radius = signal ? Mathf.Max(0.24f, owner.GetPlayer.MovementContext.CharacterController.radius) : 0.24f;

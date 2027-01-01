@@ -25,36 +25,25 @@ namespace MiyakoCarryService.Client.Test.Tests
         {
             var map = McsBenchmarkRaidDriver.BenchmarkLocationId;
             context.Check("nav.flare", "只对指定地图的同名信号弹出口复核放行",
-                Mgrs.TrapAvoidanceMgr.FlareExit("bigmap", "customs_sniper_exit")
-                && !Mgrs.TrapAvoidanceMgr.FlareExit("bigmap", "Old Gas Station")
+                Mgrs.TrapAvoidanceMgr.FlareExit("bigmap", "ex_customs_pmc_flare")
+                && !Mgrs.TrapAvoidanceMgr.FlareExit("bigmap", "customs_sniper_exit")
+                && Mgrs.TrapAvoidanceMgr.FlareExit("Interchange", "ex_interchange_pmc_sniper")
+                && Mgrs.TrapAvoidanceMgr.FlareExit("Sandbox", "Sniper_exit")
+                && Mgrs.TrapAvoidanceMgr.FlareExit("TarkovStreets", "E9_sniper")
+                && Mgrs.TrapAvoidanceMgr.FlareExit("Woods", "wood_sniper_exit")
                 && Mgrs.TrapAvoidanceMgr.FlareExit("Sandbox_high", "Sniper_exit")
                 && !Mgrs.TrapAvoidanceMgr.FlareExit("Woods", "Sniper_exit"));
             context.Check("nav.map", "实际地图与本轮设置一致", GameLoop.Instance.MyPlayer?.Location == map, map);
-            var normalZero = NavBridge.SignalRoad("Sandbox", "Sniper_exit");
-            var eastStart = new Vector3(127.158f,23.21f,187.909f);
-            var bendStart = new Vector3(160f,3.4f,430f);
-            var t406 = NavBridge.SignalRoad("TarkovStreets", "E9_sniper");
-            context.Check("nav.signalApproach", "零号地带双版本东楼下行，街区北弯与南入口按图和楼层隔离",
-                NavBridge.SignalApproach("Sandbox", "Sniper_exit", eastStart)[^1].y < 17f
-                && NavBridge.SignalApproach("Sandbox_high", "Sniper_exit", eastStart)[^1].y < 17f
-                && NavBridge.SignalApproach("Sandbox", "Sniper_exit", eastStart - Vector3.up * 7f) == null
-                && NavBridge.SignalApproach("TarkovStreets", "E9_sniper", bendStart).Length == 7
-                && NavBridge.SignalApproach("TarkovStreets", "E9_sniper", new(-190f,0.6f,28f)).Length == 3
-                && NavBridge.SignalApproach("TarkovStreets", "E6", bendStart) == null);
-            context.Check("nav.streetCurb", "仅街区指定信号口的实走下降段复核路缘", NavGapDetector.StreetCurb("TarkovStreets", "E9_sniper", t406[4],t406[5])
-                && !NavGapDetector.StreetCurb("TarkovStreets", "E9_sniper", t406[5],t406[4])
-                && !NavGapDetector.StreetCurb("TarkovStreets", "E6", t406[4],t406[5])
-                && !NavGapDetector.StreetCurb("TarkovStreets", "E9_sniper", t406[4]+Vector3.up,t406[5]));
-            var high = NavBridge.SignalRoad("Sandbox_high", "Sniper_exit");
-            context.Check("nav.signalVariant", "两版零号地带独立，海关、森林与街区信号口按图绑定",
-                normalZero != high && normalZero[^1].x < 218f && high[^1].x > 218f && NavBridge.SignalRoad("Sandbox", "E9_sniper") == null
-                && NavBridge.SignalRoad("TarkovStreets", "E9_sniper")[^1].x < -223f && NavBridge.SignalRoad("bigmap", "customs_sniper_exit")[^1].z < -276f
-                && NavBridge.SignalRoad("Woods", "wood_sniper_exit")[^1].x > 535f);
+            context.Check("nav.signalVariant", "五版信号口仅立交桥使用 T427，拒绝四版末段",
+                NavBridge.SignalRoad("Interchange", "ex_interchange_pmc_sniper") is { Length: 26 } road427
+                && NavBridge.Arrived(road427[^1], new(552.5217f,27.8999f,84.5945f), 0.01f)
+                && NavBridge.SignalRoad("Sandbox", "Sniper_exit") == null && NavBridge.SignalRoad("Sandbox_high", "Sniper_exit") == null
+                && NavBridge.SignalRoad("TarkovStreets", "E9_sniper") == null && NavBridge.SignalRoad("bigmap", "customs_sniper_exit") == null
+                && NavBridge.SignalRoad("Woods", "wood_sniper_exit") == null);
             Vector3[] lane = [Vector3.zero, Vector3.forward * 8f];
-            context.Check("nav.signalJoin", "可从段中接入，森林单独允许横向接入，排除异层及远端",
-                NavBridge.SignalJoin(lane, new(1.5f,0f,4f), false, out var join) == 1 && join == Vector3.forward * 4f
-                && NavBridge.SignalJoin(lane, new(2f,0f,4f), false, out _) == -1 && NavBridge.SignalJoin(lane, new(8f,0.7f,4f), true, out _) == 1
-                && NavBridge.SignalJoin(lane, new(2f,1f,4f), true, out _) == -1 && NavBridge.SignalJoin(lane, new(9f,0f,4f), true, out _) == -1);
+            context.Check("nav.signalJoin", "可从段中接入，排除异层及远端",
+                NavBridge.SignalJoin(lane, new(1.5f,0f,4f), out var join) == 1 && join == Vector3.forward * 4f
+                && NavBridge.SignalJoin(lane, new(2f,0f,4f), out _) == -1 && NavBridge.SignalJoin(lane, new(0f,0.7f,4f), out _) == -1);
             context.Check("nav.signalSlope", "碎石坡度受角色上限和四十五度共同限制，局部偏移不放宽普通路线",
                 NavGapDetector.SignalNormal(45f) < 0.74f && NavGapDetector.SignalNormal(40f) > 0.74f
                 && NavGapDetector.SignalNormal(70f) == NavGapDetector.SignalNormal(45f) && NavGapDetector.SignalNormal(float.NaN) == 0.75f
@@ -64,11 +53,11 @@ namespace MiyakoCarryService.Client.Test.Tests
             var safe = new Vector3(-47.73f,22.97f,44.055f);
             var inner = new Vector3(-557.324f,9.321f,-67.05f);
             context.Check("nav.exitHints", "围栏缺口与安全屋按主盒和接入楼层选点，森林内坡拒绝偏移主盒",
-                NavBridge.ExitHints("Interchange", "Hole Exfill", hole, new(-155f,26f,18f)).Length == 6
+                NavBridge.ExitHints("Interchange", "Hole Exfill", hole, new(-155f,26f,18f)) == null
                 && NavBridge.ExitHints("Interchange", "Hole Exfill", hole, new(-155f,21f,18f)) == null
-                && NavBridge.ExitHints("Interchange", "Saferoom Exfil", safe, new(10f,21f,8f)).Length == 7
-                && NavBridge.ExitHints("Interchange", "Saferoom Exfil", hole, new(10f,21f,8f)) == null
-                && NavBridge.ExitHints("Interchange", "Saferoom Exfil", safe, new(10f,26f,8f)) == null
+                && NavBridge.ExitHints("Interchange", "ex_interchange_pmc_saferoom", safe, new(10f,21f,8f)).Length == 7
+                && NavBridge.ExitHints("Interchange", "ex_interchange_pmc_saferoom", hole, new(10f,21f,8f)) == null
+                && NavBridge.ExitHints("Interchange", "ex_interchange_pmc_saferoom", safe, new(10f,26f,8f)) == null
                 && NavBridge.ExitHints("Woods", "un-sec", inner, Vector3.zero).Length == 3
                 && NavBridge.ExitHints("Woods", "un-sec", inner + Vector3.up, Vector3.zero) == null
                 && Datas.ExfilData.ExitFloor("Woods", "un-sec", inner) == new Vector3(-541.8884f,10.3683f,-75.361f));
@@ -115,9 +104,10 @@ namespace MiyakoCarryService.Client.Test.Tests
                 && NavBridge.CustomsRoad(Vector3.zero, true) == null);
             var center = new Vector3(20.944f, -0.578f, 139.606f);
             context.Check("nav.bus", "巴士限定海关转海岸线的触发器与车内平台高度",
-                Datas.TransitData.CustomsBus("bigmap", "CUS_TRANSIT_42", 42, "Shoreline", center)
-                && !Datas.TransitData.CustomsBus("bigmap", "CUS_TRANSIT_42", 42, "Woods", center)
-                && !Datas.TransitData.CustomsBus("bigmap", "CUS_TRANSIT_42", 42, "Shoreline", center + Vector3.up)
+                Datas.TransitData.CustomsBus("bigmap", "tr_customs_shoreline", 42, "Shoreline", center)
+                && !Datas.TransitData.CustomsBus("bigmap", "CUS_TRANSIT_42", 42, "Shoreline", center)
+                && !Datas.TransitData.CustomsBus("bigmap", "tr_customs_shoreline", 42, "Woods", center)
+                && !Datas.TransitData.CustomsBus("bigmap", "tr_customs_shoreline", 42, "Shoreline", center + Vector3.up)
                 && Datas.TransitData.BusLevel(-0.33f) && !Datas.TransitData.BusLevel(-1.3f) && !Datas.TransitData.BusLevel(1.5f));
             var rows = new HashSet<(float, float)>();
             var landings = new HashSet<Vector3>();
@@ -249,7 +239,8 @@ namespace MiyakoCarryService.Client.Test.Tests
                 Datas.DoorData.GateOverrun(new(447.40f, -14.05f, 66.83f), new(447.77f, -14.20f, 66.73f))
                 && !Datas.DoorData.GateOverrun(new(448f, -14.05f, 66.83f), new(447.77f, -14.20f, 66.73f)));
             context.Check("nav.coop", "合作撤离限定地图与出口名，区分免费 E7 和车辆",
-                Datas.ExfilData.CooperationExit("bigmap", "Custom_scav_pmc") && Datas.ExfilData.CooperationExit("Woods", "Factory Gate")
+                Datas.ExfilData.CooperationExit("bigmap", "ex_customs_coop_boiler") && Datas.ExfilData.CooperationExit("Woods", "Factory Gate")
+                && !Datas.ExfilData.CooperationExit("bigmap", "Custom_scav_pmc")
                 && !Datas.ExfilData.CooperationExit("Woods", "Custom_scav_pmc")
                 && Datas.ExfilData.ExitFloor("TarkovStreets", "E7", new(213.12f, 0.09f, -104.96f)).HasValue
                 && !Datas.ExfilData.ExitFloor("TarkovStreets", "E7_car", new(213.12f, 0.09f, -104.96f)).HasValue);
@@ -397,7 +388,8 @@ namespace MiyakoCarryService.Client.Test.Tests
                 Datas.TransitData.PassSite("Lighthouse", 21, "Shoreline", "LIG_TRANSIT_21", "Alpinist_light", cliff)
                 && !Datas.TransitData.PassSite("Lighthouse", 21, "Woods", "LIG_TRANSIT_21", "Alpinist_light", cliff)
                 && !Datas.TransitData.PassSite("Lighthouse", 21, "Shoreline", "LIG_TRANSIT_21", "Alpinist_light", cliff + Vector3.up)
-                && Datas.TransitData.PassSite("Interchange", 7, "TarkovStreets", "INT_TRANSIT_7", "Interchange Cooperation", new(278.69f, 21.95f, -30.97f)));
+                && Datas.TransitData.PassSite("Interchange", 7, "TarkovStreets", "tr_interchange_streets", "ex_interchange_coop_basement", new(-97.48f,18.12f,-73.09f))
+                && !Datas.TransitData.PassSite("Interchange", 7, "TarkovStreets", "tr_interchange_streets", "ex_interchange_coop_basement", new(278.69f,21.95f,-30.97f)));
             var wire = Datas.ObstacleData.Area.FromWire(Vector3.left, Vector3.right);
             context.Check("nav.wireBox", "绊雷阻挡同层穿越，其他楼层保持通行",
                 !wire.Wire && wire.Intersect(Vector3.back, Vector3.forward, out _, out _)

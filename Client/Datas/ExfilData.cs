@@ -77,7 +77,7 @@ namespace MiyakoCarryService.Client.Datas
             && TrapAvoidanceMgr.Contains(box, player.Position) && BodyContact(player, box, player.Position);
 
         internal static bool CooperationExit(string map, string name) => (map, name) is
-            ("bigmap", "Custom_scav_pmc") or ("Interchange", "Interchange Cooperation") or ("Lighthouse", "tunnel_shared")
+            ("bigmap", "ex_customs_coop_boiler") or ("Interchange", "ex_interchange_coop_basement") or ("Lighthouse", "tunnel_shared")
             or ("RezervBase", "EXFIL_ScavCooperation") or ("Sandbox" or "Sandbox_high", "Scav_coop_exit")
             or ("Shoreline", "Smugglers_Trail_coop") or ("TarkovStreets", "Exit_E10_coop") or ("Woods", "Factory Gate");
 
@@ -100,12 +100,7 @@ namespace MiyakoCarryService.Client.Datas
                 || Vector3.Distance(box.ClosestPoint(road[^1]), road[^1]) > 1.1f) return false;
             var normal = NavGapDetector.SignalNormal(owner.GetPlayer.MovementContext.CharacterController.slopeLimit);
             var end = road[^1];
-            // T406 末点只是胶囊接触。朝本局主盒内部再取落点，保留路缘作为最后一个折点。
-            if (point.Settings.Name == "E9_sniper")
-            {
-                if (!NavBridge.Arrived(box.bounds.center, new(-263.41f,2.9f,43.19f), 0.5f)) return false;
-                end += Vector3.ProjectOnPlane(box.bounds.center - end, Vector3.up).normalized * 1.5f;
-            }
+            if (point.Settings.Name == "ex_interchange_pmc_sniper" && !NavBridge.Arrived(box.bounds.center, new(613.9f,27.9f,71.3f), 0.5f)) return false;
             return NavGapDetector.Supported(end, out floor, normal) && NavBridge.Arrived(floor, end, 0.36f)
                 && NavGapDetector.CanStand(floor) && BodyContact(owner.GetPlayer, box, floor) && Inside(floor);
         }

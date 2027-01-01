@@ -574,7 +574,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 if (!_signal.Signal.SignalReady(state, _signal.Trigger, _destination) || !traps.HasClearance(owner, state.EscortExit)
                     || !_signal.Signal.TrySignalFloor(owner, out var floor) || !NavBridge.Arrived(floor, _destination, 0.36f)
                     || !traps.ClearDetour(owner, [pos, target], state.EscortExit)
-                    || !NavGapDetector.SignalCorridor(owner, state.EscortExit, pos, target))
+                    || !NavGapDetector.Corridor(pos, target, 1.8f, owner, true))
                 {
                     NextPlanCooldownUntil = now + 2f;
                     Cancel();
@@ -585,7 +585,7 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             {
                 if (_stage + 1 == road.Length - 1)
                 {
-                    // R440/R442 的末点仅在边界内数厘米，普通拐角容差可能让护航提前停在盒外。
+                    // 普通拐角容差可能让护航提前停在盒外，仍需复核实际接触。
                     if (!_signal.Signal.Inside(pos) && (pos - target).sqrMagnitude > 0.000001f && now - _pressAnchorTime <= 3f)
                     {
                         if (PreparePose(owner, ENavGapType.Bridge)) { owner.SetTargetMoveSpeed(0.3f); Direct(owner, target); }
@@ -595,12 +595,6 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                     if (Datas.TriggerData.LiveContact(player, _signal.Trigger) && _signal.Signal.Inside(pos)) Cancel();
                     else if (now - _pressAnchorTime > 3f) { NextPlanCooldownUntil = now + 2f; Cancel(); }
                     return;
-                }
-                if (_stage == 0 && _signal.Shoulder)
-                {
-                    owner.Mover.Stop();
-                    if (_settledSince == 0f) _settledSince = now;
-                    if (now - _settledSince < 0.3f) return;
                 }
                 _stage++;
                 _nextProbe = _nextPressTime = 0f;
