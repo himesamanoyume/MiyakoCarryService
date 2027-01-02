@@ -344,6 +344,18 @@ According to game settings, `McsBotPlayer` mimics a real player, so after they p
 - bossKillaAgro (Mcs default support)
 - tagillaHelperAgro
 
+### SPTushonka SeasonBackport
+
+Just as an example, please refer to the latest actual version for details.
+
+- bosspovadyr
+- followerpovadyr
+- followerpovadyrphantom
+- untarpatrolman
+- untarqrf
+- untarsecurity
+- untarsniper
+
 ### [Black Division Home](https://forge.sp-tarkov.com/mod/2511/wtt-black-division-redacted-home)
 
 Just as an example, please refer to the latest actual version for details.

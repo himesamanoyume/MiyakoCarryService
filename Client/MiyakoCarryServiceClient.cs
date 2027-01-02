@@ -25,7 +25,7 @@ namespace MiyakoCarryService.Client
     [BepInDependency(SAINGUID, BepInDependency.DependencyFlags.SoftDependency)]
     public sealed class MiyakoCarryServicePlugin : BasePlugin
     {
-        public const string BepInExClientVersion = "1.99.1";
+        public const string BepInExClientVersion = "2.0.0";
         public static System.Version ClientVersion { get; } = new(BepInExClientVersion);
         public const string EFTapp = "EscapeFromTarkov.exe";
         public const string McsGUID = "top.himesamanoyume.miyakocarryservice";

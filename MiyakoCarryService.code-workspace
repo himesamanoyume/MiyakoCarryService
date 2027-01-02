@@ -32,11 +32,11 @@
                 "type": "shell",
                 "command": "dotnet restore Client/MiyakoCarryServiceClient.sln --nologo",
             },
-            // {
-            //     "label": "fika: restore",
-            //     "type": "shell",
-            //     "command": "dotnet restore Fika/MiyakoCarryServiceFika.sln --nologo",
-            // },
+            {
+                "label": "fika: restore",
+                "type": "shell",
+                "command": "dotnet restore Fika/MiyakoCarryServiceFika.sln --nologo",
+            },
             {
                 "label": "assistant: restore",
                 "type": "shell",
@@ -69,20 +69,8 @@
                     "$ver = Get-Content '${workspaceFolder}\\version.txt' | Select-Object -First 1; Compress-Archive -Path '${workspaceFolder}\\Build\\Plugin\\*' -DestinationPath \"${workspaceFolder}\\MiyakoCarryService-$ver.zip\" -Force"
                 ],
             },
-            // {
-            //     "label": "fika: package",
-            //     "type": "shell",
-            //     "command": "powershell",
-            //     "args": [
-            //         "-NoProfile",
-            //         "-ExecutionPolicy",
-            //         "Bypass",
-            //         "-Command",
-            //         "$ver = Get-Content '${workspaceFolder}\\version.txt' | Select-Object -First 1; Compress-Archive -Path '${workspaceFolder}\\Build\\Fika\\*' -DestinationPath \"${workspaceFolder}\\MiyakoCarryServiceFika-$ver.zip\" -Force"
-            //     ],
-            // },
             {
-                "label": "assistant: package",
+                "label": "fika: package",
                 "type": "shell",
                 "command": "powershell",
                 "args": [
@@ -90,9 +78,21 @@
                     "-ExecutionPolicy",
                     "Bypass",
                     "-Command",
-                    "$ver = Get-Content '${workspaceFolder}\\version.txt' | Select-Object -First 1; Compress-Archive -Path '${workspaceFolder}\\Build\\Assistant\\*' -DestinationPath \"${workspaceFolder}\\MiyakoCarryServiceAssistant-$ver.zip\" -Force"
-                ]
+                    "$ver = Get-Content '${workspaceFolder}\\version.txt' | Select-Object -First 1; Compress-Archive -Path '${workspaceFolder}\\Build\\Fika\\*' -DestinationPath \"${workspaceFolder}\\MiyakoCarryServiceFika-$ver.zip\" -Force"
+                ],
             },
+            // {
+            //     "label": "assistant: package",
+            //     "type": "shell",
+            //     "command": "powershell",
+            //     "args": [
+            //         "-NoProfile",
+            //         "-ExecutionPolicy",
+            //         "Bypass",
+            //         "-Command",
+            //         "$ver = Get-Content '${workspaceFolder}\\version.txt' | Select-Object -First 1; Compress-Archive -Path '${workspaceFolder}\\Build\\Assistant\\*' -DestinationPath \"${workspaceFolder}\\MiyakoCarryServiceAssistant-$ver.zip\" -Force"
+            //     ]
+            // },
             {
                 "label": "client: build",
                 "type": "shell",
@@ -113,37 +113,37 @@
                     "kind": "build"
                 }
             },
-            // {
-            //     "label": "fika: build",
-            //     "type": "shell",
-            //     "command": "dotnet build Fika/MiyakoCarryServiceFika.sln --nologo --no-restore --configuration Release",
-            //     "dependsOrder": "sequence",
-            //     "dependsOn": [
-            //         "fika: restore"
-            //     ],
-            //     "group": {
-            //         "kind": "build"
-            //     }
-            // },
-            // {
-            //     "label": "fika: debug build",
-            //     "type": "shell",
-            //     "command": "dotnet build Fika/MiyakoCarryServiceFika.sln --nologo --no-restore --configuration Debug",
-            //     "dependsOrder": "sequence",
-            //     "dependsOn": [
-            //         "fika: restore"
-            //     ],
-            //     "group": {
-            //         "kind": "build"
-            //     }
-            // },
             {
-                "label": "assistant: build",
+                "label": "fika: build",
                 "type": "shell",
-                "command": "dotnet build Assistant/MiyakoCarryServiceAssistant.sln --nologo --no-restore --configuration Release -p:BuildProjectReferences=false -p:DeployAssistant=false",
-                "dependsOn": "assistant: restore",
-                "group": "build"
+                "command": "dotnet build Fika/MiyakoCarryServiceFika.sln --nologo --no-restore --configuration Release",
+                "dependsOrder": "sequence",
+                "dependsOn": [
+                    "fika: restore"
+                ],
+                "group": {
+                    "kind": "build"
+                }
             },
+            {
+                "label": "fika: debug build",
+                "type": "shell",
+                "command": "dotnet build Fika/MiyakoCarryServiceFika.sln --nologo --no-restore --configuration Debug",
+                "dependsOrder": "sequence",
+                "dependsOn": [
+                    "fika: restore"
+                ],
+                "group": {
+                    "kind": "build"
+                }
+            },
+            // {
+            //     "label": "assistant: build",
+            //     "type": "shell",
+            //     "command": "dotnet build Assistant/MiyakoCarryServiceAssistant.sln --nologo --no-restore --configuration Release -p:BuildProjectReferences=false -p:DeployAssistant=false",
+            //     "dependsOn": "assistant: restore",
+            //     "group": "build"
+            // },
             // {
             //     "label": "assistant: debug build",
             //     "type": "shell",
@@ -195,8 +195,8 @@
                     "build: clean",
                     "server: build",
                     "client: build",
-                    // "fika: build",
-                    "assistant: build"
+                    "fika: build",
+                    // "assistant: build"
                 ],
                 "group": "build"
             },
@@ -207,7 +207,7 @@
                     "build: clean",
                     "server: debug build",
                     "client: debug build",
-                    // "fika: debug build",
+                    "fika: debug build",
                     // "assistant: debug build"
                 ],
                 "group": "build"
@@ -224,24 +224,24 @@
                     "'D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\'"
                 ]
             },
-            // {
-            //     "label": "client: debug se move",
-            //     "type": "shell",
-            //     "command": "cmd",
-            //     "args": [
-            //         "/c",
-            //         "if",
-            //         "exist",
-            //         "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\scripts\\Himesamanoyume.MiyakoCarryServiceClient.dll",
-            //         "move",
-            //         "/Y",
-            //         "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\scripts\\Himesamanoyume.MiyakoCarryServiceClient.dll",
-            //         "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\plugins\\MiyakoCarryServiceClient\\"
-            //     ],
-            //     "group": {
-            //         "kind": "build"
-            //     }
-            // },
+            {
+                "label": "client: debug se move",
+                "type": "shell",
+                "command": "cmd",
+                "args": [
+                    "/c",
+                    "if",
+                    "exist",
+                    "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\scripts\\Himesamanoyume.MiyakoCarryServiceClient.dll",
+                    "move",
+                    "/Y",
+                    "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\scripts\\Himesamanoyume.MiyakoCarryServiceClient.dll",
+                    "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\plugins\\MiyakoCarryServiceClient\\"
+                ],
+                "group": {
+                    "kind": "build"
+                }
+            },
             // {
             //     "label": "assistant: debug se move",
             //     "type": "shell",
@@ -260,24 +260,24 @@
             //         "kind": "build"
             //     }
             // },
-            // {
-            //     "label": "fika: debug se move",
-            //     "type": "shell",
-            //     "command": "cmd",
-            //     "args": [
-            //         "/c",
-            //         "if",
-            //         "exist",
-            //         "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\scripts\\Himesamanoyume.MiyakoCarryServiceFika.dll",
-            //         "move",
-            //         "/Y",
-            //         "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\scripts\\Himesamanoyume.MiyakoCarryServiceFika.dll",
-            //         "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\plugins\\MiyakoCarryServiceClient\\"
-            //     ],
-            //     "group": {
-            //         "kind": "build"
-            //     }
-            // },
+            {
+                "label": "fika: debug se move",
+                "type": "shell",
+                "command": "cmd",
+                "args": [
+                    "/c",
+                    "if",
+                    "exist",
+                    "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\scripts\\Himesamanoyume.MiyakoCarryServiceFika.dll",
+                    "move",
+                    "/Y",
+                    "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\scripts\\Himesamanoyume.MiyakoCarryServiceFika.dll",
+                    "D:\\OtherGames\\SPT5.0.X\\SPT-5.0.X\\BepInEx\\plugins\\MiyakoCarryServiceClient\\"
+                ],
+                "group": {
+                    "kind": "build"
+                }
+            },
             // {
             //     "label": "client headless: move",
             //     "type": "shell",
@@ -326,16 +326,16 @@
             //         "kind": "build"
             //     }
             // },
-            // {
-            //     "label": "all: debug se move",
-            //     "dependsOrder": "sequence",
-            //     "dependsOn": [
-            //         "client: debug se move",
-            //         // "fika: debug se move",
-            //         "assistant: debug se move"
-            //     ],
-            //     "group": "build"
-            // },
+            {
+                "label": "all: debug se move",
+                "dependsOrder": "sequence",
+                "dependsOn": [
+                    "client: debug se move",
+                    "fika: debug se move",
+                    "assistant: debug se move"
+                ],
+                "group": "build"
+            },
             // {
             //     "label": "all headless: debug se move",
             //     "dependsOrder": "sequence",
@@ -367,15 +367,15 @@
                 ],
                 "group": "build"
             },
-            // {
-            //     "label": "client fika: move",
-            //     "dependsOrder": "sequence",
-            //     "dependsOn": [
-            //         "client: move",
-            //         // "client headless: move"
-            //     ],
-            //     "group": "build"
-            // },
+            {
+                "label": "client fika: move",
+                "dependsOrder": "sequence",
+                "dependsOn": [
+                    "client: move",
+                    // "client headless: move"
+                ],
+                "group": "build"
+            },
             {
                 "label": "all: (build & package)",
                 "dependsOrder": "sequence",

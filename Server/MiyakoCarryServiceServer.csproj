@@ -10,9 +10,9 @@
     <AssemblyName>Himesamanoyume.MiyakoCarryServiceServer</AssemblyName>
     <AssemblyCompany>Himesamanoyume</AssemblyCompany>
     <AssemblyProduct>MiyakoCarryService</AssemblyProduct>  
-    <AssemblyCopyright>Copyright © 姫様の夢 2025 - 2026</AssemblyCopyright> 
+    <AssemblyCopyright>Copyright © 姫様の夢 2025 - 2027</AssemblyCopyright> 
     <AssemblyTitle>MiyakoCarryServiceServer</AssemblyTitle>  
-    <Version>1.99.1</Version>
+    <Version>2.0.0</Version>
     <EnableDefaultContentItems>false</EnableDefaultContentItems>
     <DisableBuildCompression>true</DisableBuildCompression>
     <Trademark>https://sp-mod.com/mod/2709/miyako-carry-service</Trademark>
