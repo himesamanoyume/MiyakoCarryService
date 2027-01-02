@@ -15,7 +15,7 @@ namespace MiyakoCarryService.Server
 #endif
         public string Author { get; init; } = "Himesamanoyume";
         public List<string> Contributors { get; init; }
-        public SemanticVersioning.Version Version { get; init; } = new(string.Join('.', CurrentVersion.Split('.', System.StringSplitOptions.None).Take(3)));
+        public SemanticVersioning.Version Version { get; init; } = new(CurrentVersion);
         public SemanticVersioning.Range SptVersion { get; init; } = new("~5.0.0");
         public List<string> Incompatibilities { get; init; }
         public Dictionary<string, SemanticVersioning.Range> ModDependencies { get; init; }
