@@ -1,5 +1,13 @@
 # 更新日志
 
+## 2.0.0
+
+- 适配 SPT 5.0
+
+---
+
+- Updated for SPT 5.0
+
 ## 1.99.1
 
 - 适配 SPT 5.0 和 IL2CPP。Assistant 作为可选附加包单独安装。

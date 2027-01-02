@@ -193,6 +193,7 @@ foreach ($artifact in $artifacts) {
         $vtUrl = Get-Content $reportPath | Select-Object -First 1
         $zipHash = (Get-FileHash -LiteralPath (Join-Path $WorkspaceFolder $artifact.ZipFile) -Algorithm SHA256).Hash
         if ($vtUrl -eq "https://www.virustotal.com/gui/file/$zipHash") {
+            $artifact.ReportUrl = $vtUrl
             $vtLines.Add("$($artifact.Name) VT: $vtUrl")
         }
         else {
@@ -275,10 +276,8 @@ try {
         $downloadUrl = "https://github.com/$RepoName/releases/download/v$ver/$fileName"
         Write-Host "$($artifact.Name) Download URL : $downloadUrl"
 
-        $reportPath = Join-Path $WorkspaceFolder $artifact.ReportFile
-        if (Test-Path $reportPath) {
-            $vtUrl = Get-Content $reportPath | Select-Object -First 1
-            Write-Host "$($artifact.Name) VT Report    : $vtUrl"
+        if ($artifact.ReportUrl) {
+            Write-Host "$($artifact.Name) VT Report    : $($artifact.ReportUrl)"
         } else {
             Write-Host "$($artifact.Name) VT Report    : (Not available)" -ForegroundColor Yellow
         }

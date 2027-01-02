@@ -37,11 +37,11 @@
                 "type": "shell",
                 "command": "dotnet restore Fika/MiyakoCarryServiceFika.sln --nologo",
             },
-            {
-                "label": "assistant: restore",
-                "type": "shell",
-                "command": "dotnet restore Assistant/MiyakoCarryServiceAssistant.sln --nologo"
-            },
+            // {
+            //     "label": "assistant: restore",
+            //     "type": "shell",
+            //     "command": "dotnet restore Assistant/MiyakoCarryServiceAssistant.sln --nologo"
+            // },
             {
                 "label": "server: restore",
                 "type": "shell",
@@ -52,8 +52,8 @@
                 "dependsOrder": "sequence",
                 "dependsOn": [
                     "plugin: package",
-                    // "fika: package",
-                    "assistant: package"
+                    "fika: package",
+                    // "assistant: package"
                 ],
                 "group": "build"
             },
@@ -332,7 +332,7 @@
                 "dependsOn": [
                     "client: debug se move",
                     "fika: debug se move",
-                    "assistant: debug se move"
+                    // "assistant: debug se move"
                 ],
                 "group": "build"
             },
