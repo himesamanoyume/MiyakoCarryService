@@ -122,7 +122,10 @@ namespace MiyakoCarryService.Client.Datas
         private float _lootMovementTime;
         private float _lootProgressTime;
         private CancellationTokenSource _lootInteraction;
-        public bool NeedRestoreLootWeapon { get; private set; }
+        public bool NeedRestoreLootWeapon
+        {
+            get; private set;
+        }
         private int _restoreLootWeaponRetries;
         private float _nextRestoreLootWeaponTime;
         private float _restoreLootWeaponEndTime;
@@ -131,7 +134,10 @@ namespace MiyakoCarryService.Client.Datas
         {
             var root = target?.RootTransform;
             if (LootingTarget != null || root == null || target.Item == null || target.Offer == null || target.LootProps == null
-                || LootDataMgr.IsLockedLootingTarget(target) || LootDataMgr.IsLockedLootingTargetRootTransform(root)) return false;
+                || LootDataMgr.IsLockedLootingTarget(target) || LootDataMgr.IsLockedLootingTargetRootTransform(root))
+            {
+                return false;
+            }
 
             LootDataMgr.LockLootItemToTarget(target);
             LootDataMgr.LockLootingTargetRootTransform(root);
@@ -148,7 +154,11 @@ namespace MiyakoCarryService.Client.Datas
             var target = LootingTarget;
             if (_reservedLootRoot == null || target == null || target.RootTransform != _reservedLootRoot || target.Offer == null
                 || target.LootProps == null || !LootDataMgr.IsLockedLootingTarget(target)
-                || !LootDataMgr.IsLockedLootingTargetRootTransform(_reservedLootRoot)) return false;
+                || !LootDataMgr.IsLockedLootingTargetRootTransform(_reservedLootRoot))
+            {
+                return false;
+            }
+
             position = _reservedLootRoot.position;
             return true;
         }
@@ -179,7 +189,10 @@ namespace MiyakoCarryService.Client.Datas
             try
             {
                 if (cooldown && LootingTarget?.LootProps != null && McsAILeadPlayer != null && BotOwner != null
-                    && LootingTarget.LootProps.TryGetValue(McsAILeadPlayer, out var prop)) prop.SetLootCooldown(BotOwner);
+                    && LootingTarget.LootProps.TryGetValue(McsAILeadPlayer, out var prop))
+                {
+                    prop.SetLootCooldown(BotOwner);
+                }
             }
             finally
             {
@@ -196,14 +209,21 @@ namespace MiyakoCarryService.Client.Datas
 
         internal void EndLootInteraction(CancellationTokenSource interaction)
         {
-            if (_lootInteraction != interaction) return;
+            if (_lootInteraction != interaction)
+            {
+                return;
+            }
+
             _lootInteraction = null;
             _nextWoundCheck = _nextEmergencyNeedCheckTime = 0f;
             IsTaskRunning = false;
             _restoreLootWeaponRetries = 0;
             _nextRestoreLootWeaponTime = Time.time;
             _restoreLootWeaponEndTime = Time.time + 15f;
-            if (!interaction.IsCancellationRequested) FinishLoot(true);
+            if (!interaction.IsCancellationRequested)
+            {
+                FinishLoot(true);
+            }
         }
 
         public void TryRestoreLootWeapon()
@@ -219,7 +239,11 @@ namespace MiyakoCarryService.Client.Datas
                 NeedRestoreLootWeapon = false;
                 return;
             }
-            if (time < _nextRestoreLootWeaponTime) return;
+            if (time < _nextRestoreLootWeaponTime)
+            {
+                return;
+            }
+
             _nextRestoreLootWeaponTime = time + 0.5f;
             var botOwner = BotOwner;
             if (player == null || botOwner == null || botOwner.IsDead || botOwner.WeaponManager.IsMelee
@@ -290,8 +314,14 @@ namespace MiyakoCarryService.Client.Datas
         private EDamageEffectType? _bleeding;
         private EBodyPart _woundPart;
         private readonly List<Meds> _availableMeds = new();
-        internal bool UrgentWound { get; private set; }
-        internal bool CanTreatWound { get; private set; }
+        internal bool UrgentWound
+        {
+            get; private set;
+        }
+        internal bool CanTreatWound
+        {
+            get; private set;
+        }
         internal bool ReadyToTreatWound => BotOwner.Medecine.Using || CanTreatWound && BotOwner.Medecine.FirstAid.Damaged;
         private ELootNeedType _cachedEmergencyLootNeed = ELootNeedType.None;
         private HashSet<EDamageEffectType> _missingMedEffects = new();
@@ -346,30 +376,53 @@ namespace MiyakoCarryService.Client.Datas
         {
             _yieldDoor = null;
             if (door == null || door is KeycardDoor || door.transform.parent == null || door.CollisionColliders == null
-                || Player.ExfiltrationPoint != null || BotOwner.Memory.HaveEnemy || ClearingGate || TrainExit != null) return;
+                || Player.ExfiltrationPoint != null || BotOwner.Memory.HaveEnemy || ClearingGate || TrainExit != null)
+            {
+                return;
+            }
+
             var hinge = door.transform.position;
             var leaf = Vector3.zero;
             foreach (var solid in door.CollisionColliders)
             {
                 if (solid == null || !solid.enabled || solid.isTrigger || !solid.gameObject.activeInHierarchy
-                    || solid.bounds.size.y < 1.2f || solid.GetComponentInParent<Door>() != door) continue;
+                    || solid.bounds.size.y < 1.2f || solid.GetComponentInParent<Door>() != door)
+                {
+                    continue;
+                }
+
                 var ray = Vector3.ProjectOnPlane(solid.bounds.center - hinge, Vector3.up);
-                if (ray.sqrMagnitude > leaf.sqrMagnitude) leaf = ray;
+                if (ray.sqrMagnitude > leaf.sqrMagnitude)
+                {
+                    leaf = ray;
+                }
             }
             _doorAngle = door.CurrentAngle;
             _doorArc = Mathf.DeltaAngle(_doorAngle, door.GetAngle(EDoorState.Open));
             var sample = DoorData.SwingSample(_doorArc);
-            if (sample == 0f) return;
+            if (sample == 0f)
+            {
+                return;
+            }
+
             _doorOrigin = BotOwner.Position;
             _doorSide = leaf.normalized;
             var rotated = door.GetDoorRotation(sample) * _doorSide;
-            if (Mathf.Abs(rotated.y) > 0.1f) return;
+            if (Mathf.Abs(rotated.y) > 0.1f)
+            {
+                return;
+            }
+
             var offset = Vector3.ProjectOnPlane(_doorOrigin - hinge, Vector3.up);
             var normal = Vector3.Cross(Vector3.up, _doorSide);
             var sign = Vector3.Dot(offset, normal);
             var sweep = sign * Vector3.Dot(normal, rotated);
             _retreat = DoorData.Retreat(leaf.magnitude * 2f, offset.magnitude, sweep);
-            if (_retreat <= 0f) return;
+            if (_retreat <= 0f)
+            {
+                return;
+            }
+
             _toward = sweep > 0f;
             _doorBack = sign > 0f ? normal : -normal;
             _sliding = _movedAside = false;
@@ -381,7 +434,11 @@ namespace MiyakoCarryService.Client.Datas
         internal bool YieldToDoor()
         {
             var door = _yieldDoor;
-            if (door == null) return false;
+            if (door == null)
+            {
+                return false;
+            }
+
             var now = Time.time;
             var elapsed = now - _doorStart;
             var at = BotOwner.Position;
@@ -395,34 +452,64 @@ namespace MiyakoCarryService.Client.Datas
                 if (_movedAside)
                 {
                     BotOwner.Mover.Stop();
-                    if (ProxyDoor == null) MoveResetRequested = true;
+                    if (ProxyDoor == null)
+                    {
+                        MoveResetRequested = true;
+                    }
                 }
                 return false;
             }
-            if (door.DoorState != EDoorState.Interacting || now < _doorProbe) return true;
+            if (door.DoorState != EDoorState.Interacting || now < _doorProbe)
+            {
+                return true;
+            }
+
             _doorProbe = now + 0.1f;
-            if (Player.MovementContext.IsSprintEnabled) BotOwner.Mover.Sprint(false);
+            if (Player.MovementContext.IsSprintEnabled)
+            {
+                BotOwner.Mover.Sprint(false);
+            }
+
             var back = Vector3.Dot(delta, _doorBack);
             var across = Vector3.Dot(delta, _doorSide);
             var progress = Mathf.Clamp01(Mathf.DeltaAngle(_doorAngle, door.CurrentAngle) / _doorArc);
-            if (back >= _retreat - 0.12f) _sliding = true;
-            if (across >= 0.58f || _sliding && progress >= 0.85f) { BotOwner.Mover.Stop(); return true; }
+            if (back >= _retreat - 0.12f)
+            {
+                _sliding = true;
+            }
+
+            if (across >= 0.58f || _sliding && progress >= 0.85f)
+            {
+                BotOwner.Mover.Stop();
+                return true;
+            }
             bool Step(Vector3 direction)
             {
                 var end = at + direction * 0.42f;
                 if (TrapAvoidanceMgr.Current is not { } traps || !NavMesh.SamplePosition(end, out var mesh, 0.16f, -1)
                     || NavMesh.Raycast(at, mesh.position, out _, -1) || !NavGapDetector.Corridor(at, mesh.position, 1.75f, BotOwner)
-                    || !traps.ClearDetour(BotOwner, [at, mesh.position], string.Empty) || EscortZone?.Crosses([at, mesh.position]) == true) return false;
+                    || !traps.ClearDetour(BotOwner, [at, mesh.position], string.Empty) || EscortZone?.Crosses([at, mesh.position]) == true)
+                {
+                    return false;
+                }
+
                 BotOwner.SetTargetMoveSpeed(_sliding ? 0.35f : 0.52f);
                 BotOwner.Mover.GoToPointNoWay(mesh.position);
                 _movedAside = true;
                 return true;
             }
-            if (Step(_sliding ? _doorSide : _doorBack)) return true;
+            if (Step(_sliding ? _doorSide : _doorBack))
+            {
+                return true;
+            }
+
             if (!_sliding && DoorData.CanSlide(_toward, back, across, elapsed))
             {
                 _sliding = true;
-                if (Step(_doorSide)) return true;
+                if (Step(_doorSide))
+                {
+                    return true;
+                }
             }
             BotOwner.Mover.Stop();
             _movedAside = true;
@@ -498,7 +585,10 @@ namespace MiyakoCarryService.Client.Datas
                 field = value;
             }
         }
-        public GUIStyle GUIStyle { get; protected set; }
+        public GUIStyle GUIStyle
+        {
+            get; protected set;
+        }
         public Rect Rect;
         public int Distance = 0;
         public string TeamInfo = "";
@@ -516,7 +606,10 @@ namespace MiyakoCarryService.Client.Datas
         private Vector2 _measuredGuiSize = Vector2.zero;
         private readonly List<string> _effectEntries = new();
 
-        internal int IntentVersion { get; private set; }
+        internal int IntentVersion
+        {
+            get; private set;
+        }
 
         public void SetIntent(string[] exclude = null, params string[] intents)
         {
@@ -613,7 +706,11 @@ namespace MiyakoCarryService.Client.Datas
         {
             foreach (var intent in intents)
             {
-                if (intent == Intents.ShouldQuestProxyAction) QuestZone = null;
+                if (intent == Intents.ShouldQuestProxyAction)
+                {
+                    QuestZone = null;
+                }
+
                 if (intent == Intents.ShouldInteractionProxyAction)
                 {
                     _yieldDoor = null;
@@ -722,8 +819,16 @@ namespace MiyakoCarryService.Client.Datas
 
         private bool TreatsWound(Meds med)
         {
-            if (med == null) return false;
-            if (_bleeding.HasValue) return BotOwner.Medecine.FirstAid.CanTreatEffect(med, _bleeding.Value);
+            if (med == null)
+            {
+                return false;
+            }
+
+            if (_bleeding.HasValue)
+            {
+                return BotOwner.Medecine.FirstAid.CanTreatEffect(med, _bleeding.Value);
+            }
+
             return med is MedKit && med.TryGetItemComponent(out MedKitComponent kit) && kit.HpResource > 0f
                 && Player.HealthController.CanApplyItem(med, _woundPart);
         }
@@ -733,7 +838,11 @@ namespace MiyakoCarryService.Client.Datas
             var now = Time.time;
             var player = Player;
             var health = player?.HealthController;
-            if (health?.IsAlive != true || BotOwner?.Medecine?.FirstAid == null) return;
+            if (health?.IsAlive != true || BotOwner?.Medecine?.FirstAid == null)
+            {
+                return;
+            }
+
             if (now >= _nextWoundCheck)
             {
                 _nextWoundCheck = now + 0.5f;
@@ -742,23 +851,39 @@ namespace MiyakoCarryService.Client.Datas
                 var head = health.GetBodyPartHealth(EBodyPart.Head, false).Normalized;
                 var chest = health.GetBodyPartHealth(EBodyPart.Chest, false).Normalized;
                 var total = health.GetBodyPartHealth(EBodyPart.Common, false).Current;
-                if (_lastHealth > total + 0.05f && now - LastHitTime > 1f) _losingHealthUntil = now + 2f;
+                if (_lastHealth > total + 0.05f && now - LastHitTime > 1f)
+                {
+                    _losingHealthUntil = now + 2f;
+                }
+
                 _lastHealth = total;
                 _bleeding = heavy != null ? EDamageEffectType.HeavyBleeding : light != null ? EDamageEffectType.LightBleeding : null;
                 _woundPart = heavy?.BodyPart ?? light?.BodyPart ?? (head < chest ? EBodyPart.Head : EBodyPart.Chest);
                 var urgent = CriticalWound(_bleeding.HasValue, head, chest, now < _losingHealthUntil);
-                if (urgent != UrgentWound) _nextEmergencyNeedCheckTime = 0f;
+                if (urgent != UrgentWound)
+                {
+                    _nextEmergencyNeedCheckTime = 0f;
+                }
+
                 UrgentWound = urgent;
                 CanTreatWound = false;
                 _woundMed = null;
-                if (!urgent) return;
+                if (!urgent)
+                {
+                    return;
+                }
+
                 if (BotOwner.Settings.FileSettings.Mind.CAN_USE_MEDS && player.InventoryController != null)
                 {
                     _availableMeds.Clear();
                     player.InventoryController.GetAcceptableItemsNonAlloc(BotMedecine.anySlots, _availableMeds);
                     foreach (var med in _availableMeds)
                     {
-                        if (!TreatsWound(med)) continue;
+                        if (!TreatsWound(med))
+                        {
+                            continue;
+                        }
+
                         CanTreatWound = true;
                         _refreshFirstAid = true;
                         _woundMed = med;
@@ -783,13 +908,25 @@ namespace MiyakoCarryService.Client.Datas
 
         internal bool KeepLootAfterContact()
         {
-            if (HasIntent(Intents.ShouldLootProxyAction) || IsTaskRunning || LootingTarget == null) return true;
+            if (HasIntent(Intents.ShouldLootProxyAction) || IsTaskRunning || LootingTarget == null)
+            {
+                return true;
+            }
+
             ReviewWounds();
-            if (!UrgentWound) return true;
+            if (!UrgentWound)
+            {
+                return true;
+            }
+
             if (!CanTreatWound && LootingTarget.Item is Meds med && TreatsWound(med) && TryGetLootPosition(out var at)
                 && (at - BotOwner.Position).sqrMagnitude <= 64f && (Time.time < _nextMedicalPathCheck || SafeMedicalPickup(at)))
             {
-                if (Time.time >= _nextMedicalPathCheck) _nextMedicalPathCheck = Time.time + 0.5f;
+                if (Time.time >= _nextMedicalPathCheck)
+                {
+                    _nextMedicalPathCheck = Time.time + 0.5f;
+                }
+
                 return true;
             }
             FinishLoot(false);
@@ -801,14 +938,36 @@ namespace MiyakoCarryService.Client.Datas
             var from = BotOwner.Position;
             if ((at - from).sqrMagnitude > 64f || Mathf.Abs(at.y - from.y) > 1.8f
                 || !NavMesh.SamplePosition(at, out var floor, 1.6f, -1) || Mathf.Abs(floor.position.y - from.y) > 0.65f
-                || TrapAvoidanceMgr.Blocked(floor.position, floor.position, BotOwner) || !NavGapDetector.CanStand(floor.position)) return false;
+                || TrapAvoidanceMgr.Blocked(floor.position, floor.position, BotOwner) || !NavGapDetector.CanStand(floor.position))
+            {
+                return false;
+            }
+
             if (Physics.Linecast(floor.position + Vector3.up, at + Vector3.up * 0.1f, out var barrier,
-                LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore) && (barrier.point - at).sqrMagnitude > 0.25f) return false;
-            if (NavBridge.Arrived(from, floor.position, 0.35f)) return true;
+                LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore) && (barrier.point - at).sqrMagnitude > 0.25f)
+            {
+                return false;
+            }
+
+            if (NavBridge.Arrived(from, floor.position, 0.35f))
+            {
+                return true;
+            }
+
             if (!NavBridge.TryLeg(from, floor.position, out var path) || NavGapDetector.PathLength(path) > 10f
-                || TrapAvoidanceMgr.Current?.ClearDetour(BotOwner, path) == false) return false;
+                || TrapAvoidanceMgr.Current?.ClearDetour(BotOwner, path) == false)
+            {
+                return false;
+            }
+
             for (var i = 1; i < path.Length; i++)
-                if (TrapAvoidanceMgr.Blocked(path[i - 1], path[i], BotOwner)) return false;
+            {
+                if (TrapAvoidanceMgr.Blocked(path[i - 1], path[i], BotOwner))
+                {
+                    return false;
+                }
+            }
+
             return true;
         }
 
@@ -828,7 +987,10 @@ namespace MiyakoCarryService.Client.Datas
             if (UrgentWound)
             {
                 if (!CanTreatWound && emergencyLootNeed == ELootNeedType.Meds && BotOwner.Settings.FileSettings.Mind.CAN_USE_MEDS)
+                {
                     TrySetEmergencyLootingTarget(itemDatas, ELootNeedType.Meds);
+                }
+
                 return;
             }
             if (emergencyLootNeed != ELootNeedType.None)
@@ -907,13 +1069,19 @@ namespace MiyakoCarryService.Client.Datas
             usefulContainers.Sort((a, b) => b.ContainerGridCount.CompareTo(a.ContainerGridCount));
             foreach (var containerData in usefulContainers)
             {
-                if (TryReserveLoot(containerData)) return;
+                if (TryReserveLoot(containerData))
+                {
+                    return;
+                }
             }
 
             filtedLootDatas.Sort((a, b) => b.Offer.Price.CompareTo(a.Offer.Price));
             foreach (var lootData in filtedLootDatas)
             {
-                if (TryReserveLoot(lootData)) return;
+                if (TryReserveLoot(lootData))
+                {
+                    return;
+                }
             }
         }
 
@@ -1343,7 +1511,11 @@ namespace MiyakoCarryService.Client.Datas
 #endif
 
             ReviewWounds();
-            if (UrgentWound) return CanTreatWound ? ELootNeedType.None : ELootNeedType.Meds;
+            if (UrgentWound)
+            {
+                return CanTreatWound ? ELootNeedType.None : ELootNeedType.Meds;
+            }
+
             if (Time.time < _nextEmergencyNeedCheckTime)
             {
                 return _cachedEmergencyLootNeed;
@@ -1757,7 +1929,11 @@ namespace MiyakoCarryService.Client.Datas
                     case ELootNeedType.Meds:
                         {
                             if (UrgentWound && (lootData.Item is not Meds med || !TreatsWound(med) || med.QuestItem
-                                || (lootData.RootTransform.position - botOwner.Position).sqrMagnitude > 64f)) continue;
+                                || (lootData.RootTransform.position - botOwner.Position).sqrMagnitude > 64f))
+                            {
+                                continue;
+                            }
+
                             var coveredCount = UrgentWound ? 1 : GetCoveredMissingMedEffectCount(lootData, missingMedEffects);
                             if (coveredCount > 0)
                             {
@@ -1810,7 +1986,13 @@ namespace MiyakoCarryService.Client.Datas
             if (UrgentWound)
             {
                 for (var i = 0; i < Math.Min(4, candidateLootDatas.Count); i++)
-                    if (SafeMedicalPickup(candidateLootDatas[i].RootTransform.position) && TryReserveLoot(candidateLootDatas[i])) return true;
+                {
+                    if (SafeMedicalPickup(candidateLootDatas[i].RootTransform.position) && TryReserveLoot(candidateLootDatas[i]))
+                    {
+                        return true;
+                    }
+                }
+
                 return false;
             }
             return TryReserveLoot(candidateLootDatas.FirstOrDefault());

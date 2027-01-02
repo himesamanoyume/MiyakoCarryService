@@ -15,8 +15,16 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
         public override void Update(CustomLayer.ActionData data)
         {
-            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
-            if (BotOwner.GetMcsBotPlayerData()?.YieldToDoor() == true) return;
+            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner))
+            {
+                return;
+            }
+
+            if (BotOwner.GetMcsBotPlayerData()?.YieldToDoor() == true)
+            {
+                return;
+            }
+
             var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
             if (mcsBotPlayerData == null)
             {
@@ -26,13 +34,33 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             }
 
             if (mcsBotPlayerData.TrainWaitUntil > 0f && !mcsBotPlayerData.BoardingTrain && mcsBotPlayerData.TrainExit != null
-                && mcsBotPlayerData.TargetPos is { } platform && Navigation.NavBridge.Arrived(BotOwner.Position, platform, 2f)) return;
-            if (!mcsBotPlayerData.TargetPos.HasValue) return;
-            if (mcsBotPlayerData.ClearanceStop is { } stop && Navigation.NavBridge.Arrived(BotOwner.Position, stop, 0.65f)) return;
-            if (mcsBotPlayerData.EscortStop is { } waiting && Navigation.NavBridge.Arrived(BotOwner.Position, waiting, 0.6f)) return;
+                && mcsBotPlayerData.TargetPos is { } platform && Navigation.NavBridge.Arrived(BotOwner.Position, platform, 2f))
+            {
+                return;
+            }
+
+            if (!mcsBotPlayerData.TargetPos.HasValue)
+            {
+                return;
+            }
+
+            if (mcsBotPlayerData.ClearanceStop is { } stop && Navigation.NavBridge.Arrived(BotOwner.Position, stop, 0.65f))
+            {
+                return;
+            }
+
+            if (mcsBotPlayerData.EscortStop is { } waiting && Navigation.NavBridge.Arrived(BotOwner.Position, waiting, 0.6f))
+            {
+                return;
+            }
+
             if (mcsBotPlayerData.BrakeUntil > UnityEngine.Time.time)
             {
-                if (BotOwner.GetPlayer.MovementContext.IsSprintEnabled) BotOwner.Mover.Sprint(false);
+                if (BotOwner.GetPlayer.MovementContext.IsSprintEnabled)
+                {
+                    BotOwner.Mover.Sprint(false);
+                }
+
                 BotOwner.Steering.LookToMovingDirection();
                 _baseLogic.DoorOpen();
                 BotOwner.GoToSomePointData.UpdateToGo(false, 0.45f);
@@ -67,7 +95,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 BotOwner.BotLight?.TurnOff(false, true);
                 BotOwner.GoToSomePointData.UpdateToGo(false, leaderMovementContext.CharacterMovementSpeed, leaderMovementContext.PoseLevel);
             }
-            else if (WalkTerrain(mcsBotPlayerData, _baseLogic)) return;
+            else if (WalkTerrain(mcsBotPlayerData, _baseLogic))
+            {
+                return;
+            }
             else
             {
                 if (leaderToTargetSqrDistance < botToTargetSqrDistance || botToLeaderSqrDistance <= 11f * 11f || botToLeaderSqrDistance >= 18f * 18f)

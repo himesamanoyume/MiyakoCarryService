@@ -94,7 +94,11 @@ namespace MiyakoCarryService.Client.Utils
 
         public static void OpenRoot(Action<McsCommandMenu> builder)
         {
-            if (_menuStack.Count == 1 && _menuStack.Peek() == builder) return;
+            if (_menuStack.Count == 1 && _menuStack.Peek() == builder)
+            {
+                return;
+            }
+
             _menuStack.Clear();
             _selectionStack.Clear();
             _returnTo = null;
@@ -168,7 +172,11 @@ namespace MiyakoCarryService.Client.Utils
 
         public static void PostBuildCommandMenu(AvailableInteractionState actionsReturnClass)
         {
-            if (GamePlayerOwner == null || actionsReturnClass == null) return;
+            if (GamePlayerOwner == null || actionsReturnClass == null)
+            {
+                return;
+            }
+
             var rows = actionsReturnClass.Actions;
             rows.Add(MakeCommand(Locales.CANCELCOMMAND_NAME, Locales.CANCELCOMMAND_TARGETNAME, false, CloseCommandMenuAction));
             InteractionAction preferred = null;
@@ -177,9 +185,16 @@ namespace MiyakoCarryService.Client.Utils
                 for (var i = 0; i < rows.Count; i++)
                 {
                     var row = rows[i];
-                    if (row.Disabled || row.Name != saved.Name || row.TargetName != saved.Target) continue;
+                    if (row.Disabled || row.Name != saved.Name || row.TargetName != saved.Target)
+                    {
+                        continue;
+                    }
+
                     preferred = row;
-                    if (i == saved.Index) break;
+                    if (i == saved.Index)
+                    {
+                        break;
+                    }
                 }
             }
             _returnTo = null;
@@ -318,7 +333,7 @@ namespace MiyakoCarryService.Client.Utils
             CloseCommandMenuAction();
         }
 
-        private static McsCommandContext CreateCommandContext( string commandType, Player mcsBotPlayer, McsCommandContext data, bool shouldCheckExclude)
+        private static McsCommandContext CreateCommandContext(string commandType, Player mcsBotPlayer, McsCommandContext data, bool shouldCheckExclude)
         {
             return new McsCommandContext
             {

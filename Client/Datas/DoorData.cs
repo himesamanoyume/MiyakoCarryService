@@ -17,7 +17,7 @@ namespace MiyakoCarryService.Client.Datas
         private float _busyUntil;
         private bool _openedLock;
 
-        public DoorData(Door door): base()
+        public DoorData(Door door) : base()
         {
             _doorRef = new WeakReference<Door>(door);
         }
@@ -49,7 +49,11 @@ namespace MiyakoCarryService.Client.Datas
 
         internal bool Reserve(BotOwner owner)
         {
-            if (_operator != null && _operator != owner && !_operator.IsDead && Time.time < _busyUntil) return false;
+            if (_operator != null && _operator != owner && !_operator.IsDead && Time.time < _busyUntil)
+            {
+                return false;
+            }
+
             _operator = owner;
             _busyUntil = Time.time + 6f;
             return true;
@@ -57,8 +61,16 @@ namespace MiyakoCarryService.Client.Datas
 
         internal void Release(BotOwner owner)
         {
-            if (_operator != owner) return;
-            if (_openedLock && Door != null && Door.DoorState == EDoorState.Shut) Door.Lock();
+            if (_operator != owner)
+            {
+                return;
+            }
+
+            if (_openedLock && Door != null && Door.DoorState == EDoorState.Shut)
+            {
+                Door.Lock();
+            }
+
             _openedLock = false;
             _operator = null;
         }
@@ -66,9 +78,17 @@ namespace MiyakoCarryService.Client.Datas
         internal void Open(BotOwner owner)
         {
             var door = Door;
-            if (_operator != owner || door == null) return;
+            if (_operator != owner || door == null)
+            {
+                return;
+            }
+
             _openedLock = door.DoorState == EDoorState.Locked;
-            if (_openedLock) door.DoorState = EDoorState.Shut;
+            if (_openedLock)
+            {
+                door.DoorState = EDoorState.Shut;
+            }
+
             owner.GetPlayer.StartInteraction(door, new InteractionResult(EInteractionType.Open), () => { });
         }
 
@@ -114,7 +134,11 @@ namespace MiyakoCarryService.Client.Datas
         {
             point = default;
             var door = Door;
-            if (door == null || !door.isActiveAndEnabled || !door.Operatable || door.DoorState is not (EDoorState.Locked or EDoorState.Shut)) return false;
+            if (door == null || !door.isActiveAndEnabled || !door.Operatable || door.DoorState is not (EDoorState.Locked or EDoorState.Shut))
+            {
+                return false;
+            }
+
             var start = owner.Position;
             var at = start;
             at.y = door.transform.position.y;
@@ -129,39 +153,78 @@ namespace MiyakoCarryService.Client.Datas
                 var cellars = owner.GetPlayer.Location == "factory4_day" && door.Id == "door_Factory_Rework_Basement_00006"
                     && (side - new Vector3(66.02f, -1.607f, -28.471f)).sqrMagnitude <= 0.25f;
                 var stance = cellars ? new Vector3(66.02f, -2.61f, -28.47f) : side;
-                if (!cellars && door.LockHandle != null) stance.y = handle.y - 1f;
+                if (!cellars && door.LockHandle != null)
+                {
+                    stance.y = handle.y - 1f;
+                }
+
                 var tangent = Vector3.Cross(Vector3.up, side - handle).normalized;
                 for (var i = 0; i < 3; i++)
                 {
                     var probe = woods ? GateOrigin + GateOffset(i) : stance + tangent * (i == 0 ? 0f : i == 1 ? 0.2f : -0.2f);
                     if (!Physics.Raycast(probe + Vector3.up * 0.85f, Vector3.down, out var floor, 2.2f,
                         LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore) || floor.normal.y < 0.75f
-                        || !NavMesh.SamplePosition(floor.point, out var hit, 0.25f, -1)) continue;
+                        || !NavMesh.SamplePosition(floor.point, out var hit, 0.25f, -1))
+                    {
+                        continue;
+                    }
+
                     var pos = hit.position;
                     if (woods && (pos.z < 66.45f || !NavBridge.Arrived(probe, pos, 0.16f))
                         || cellars && (pos.x > 66.15f || !NavBridge.Arrived(probe, pos, 0.25f)) || !SameSide(pos, side, handle)
-                        || !NavGapDetector.CanStand(pos) || TrapAvoidanceMgr.Blocked(pos, pos, owner) || !CanReachHandle(pos, woods)) continue;
+                        || !NavGapDetector.CanStand(pos) || TrapAvoidanceMgr.Blocked(pos, pos, owner) || !CanReachHandle(pos, woods))
+                    {
+                        continue;
+                    }
+
                     Vector3[] path = [start];
                     if (!NavBridge.Arrived(start, pos, 0.25f) && !NavBridge.TryLeg(start, pos, out path))
                     {
                         if (!previous.HasValue && !distant.HasValue && owner.GetPlayer.Location == "Shoreline"
                             && door.Id == "door_Shoreline_Sanatorium_indoor_00289" && door.KeyId == "679b9716597ba2ed120c3d3f"
-                            && (start - pos).sqrMagnitude >= 144f && SameSide(start, side, handle)) distant = pos;
+                            && (start - pos).sqrMagnitude >= 144f && SameSide(start, side, handle))
+                        {
+                            distant = pos;
+                        }
+
                         continue;
                     }
-                    if (TrapAvoidanceMgr.Current != null && (!TrapAvoidanceMgr.Current.TryRoute(owner, start, ref path, 1) || path.Length > 1 && !TrapAvoidanceMgr.Current.ClearDetour(owner, path))) continue;
+                    if (TrapAvoidanceMgr.Current != null && (!TrapAvoidanceMgr.Current.TryRoute(owner, start, ref path, 1) || path.Length > 1 && !TrapAvoidanceMgr.Current.ClearDetour(owner, path)))
+                    {
+                        continue;
+                    }
+
                     var length = NavGapDetector.PathLength(path);
-                    if (previous.HasValue && NavBridge.Arrived(previous.Value, pos, 0.15f)) length += 5f;
-                    if (!SameSide(start, side, handle)) length += 2f;
-                    if (length >= best || !SameSide(path[^1], side, handle)) continue;
+                    if (previous.HasValue && NavBridge.Arrived(previous.Value, pos, 0.15f))
+                    {
+                        length += 5f;
+                    }
+
+                    if (!SameSide(start, side, handle))
+                    {
+                        length += 2f;
+                    }
+
+                    if (length >= best || !SameSide(path[^1], side, handle))
+                    {
+                        continue;
+                    }
+
                     var crosses = false;
                     for (var j = 1; j < path.Length; j++)
                     {
                         if (Physics.Linecast(path[j - 1] + Vector3.up, path[j] + Vector3.up, out var wall,
                             LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore) && wall.collider.GetComponentInParent<Door>() == door)
-                        { crosses = true; break; }
+                        {
+                            crosses = true;
+                            break;
+                        }
                     }
-                    if (crosses) continue;
+                    if (crosses)
+                    {
+                        continue;
+                    }
+
                     best = length;
                     point = pos;
                 }

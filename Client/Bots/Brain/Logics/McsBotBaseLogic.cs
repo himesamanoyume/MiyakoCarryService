@@ -22,7 +22,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
         protected McsMgr McsMgr => field ??= MgrAccessor.Get<McsMgr>();
         protected QuestDataMgr QuestDataMgr => field ??= MgrAccessor.Get<QuestDataMgr>();
         protected CommandMgr CommandMgr => field ??= MgrAccessor.Get<CommandMgr>();
-        
+
         internal static bool SlowLeg(float length, float rise, float outgoing, float dot) =>
             length is >= 0f and <= 2f && outgoing >= 0.5f && dot < 0.7f
             || length >= 1f && Mathf.Abs(rise) >= 0.35f && Mathf.Abs(rise) >= 0.18f * length;
@@ -41,20 +41,43 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 var delta = points[i] - at;
                 at = points[i];
                 var flat = new Vector3(delta.x, 0f, delta.z);
-                if (Mathf.Abs(delta.y) > flat.magnitude * 0.18f) break;
-                if (flat.sqrMagnitude < 0.0001f) continue;
-                if (length == 0f) heading = flat.normalized;
+                if (Mathf.Abs(delta.y) > flat.magnitude * 0.18f)
+                {
+                    break;
+                }
+
+                if (flat.sqrMagnitude < 0.0001f)
+                {
+                    continue;
+                }
+
+                if (length == 0f)
+                {
+                    heading = flat.normalized;
+                }
+
                 var advance = Vector3.Dot(heading, flat);
-                if (advance < 0.95f * flat.magnitude) break;
+                if (advance < 0.95f * flat.magnitude)
+                {
+                    break;
+                }
+
                 length += advance;
-                if (length >= 3.5f) break;
+                if (length >= 3.5f)
+                {
+                    break;
+                }
             }
             return ResumeSprint(length, Vector3.Dot(heading, forward));
         }
 
         protected bool WalkTerrain(McsBotPlayerData state, GoToSomePoint logic)
         {
-            if (state == null || BotOwner.Memory.HaveEnemy || state.IsTaskRunning || BotOwner.DoorOpener.Interacting) return false;
+            if (state == null || BotOwner.Memory.HaveEnemy || state.IsTaskRunning || BotOwner.DoorOpener.Interacting)
+            {
+                return false;
+            }
+
             var now = Time.time;
             if (now >= state.NextFloorCheck)
             {
@@ -71,14 +94,26 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                         state.LastBump = now;
                     }
                     else if (SlowLeg(leg.magnitude, leg.y, next.magnitude, dot))
+                    {
                         state.WalkUntil = Mathf.Max(state.WalkUntil, now + 0.65f);
+                    }
                     else if (state.WalkUntil > 0f && now >= state.WalkUntil - 0.18f)
+                    {
                         state.WalkUntil = StraightAhead(BotOwner.Position, path._path, path.CurIndex, BotOwner.GetPlayer.MovementContext.PlayerRealForward)
                             ? (now >= state.WalkUntil ? 0f : state.WalkUntil) : Mathf.Max(state.WalkUntil, now + 0.25f);
+                    }
                 }
             }
-            if (state.WalkUntil <= now && state.BrakeUntil <= now) return false;
-            if (BotOwner.GetPlayer.MovementContext.IsSprintEnabled) BotOwner.Mover.Sprint(false);
+            if (state.WalkUntil <= now && state.BrakeUntil <= now)
+            {
+                return false;
+            }
+
+            if (BotOwner.GetPlayer.MovementContext.IsSprintEnabled)
+            {
+                BotOwner.Mover.Sprint(false);
+            }
+
             BotOwner.Steering.LookToMovingDirection();
             logic.DoorOpen();
             BotOwner.GoToSomePointData.UpdateToGo(false, state.BrakeUntil > now ? 0.45f : 0.8f, BotOwner.GetPlayer.MovementContext.PoseLevel);
@@ -117,7 +152,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
             void Submit()
             {
-                if (completed.Task.IsCompleted || token.IsCancellationRequested) return;
+                if (completed.Task.IsCompleted || token.IsCancellationRequested)
+                {
+                    return;
+                }
+
                 try
                 {
                     SubmitTransaction();
@@ -161,16 +200,27 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             {
                 mcsBotPlayer.CurrentManagedState.Pickup(true, Submit);
                 started = movement.PickupAction == Submit || completed.Task.IsCompleted;
-                if (!started) return false;
+                if (!started)
+                {
+                    return false;
+                }
+
                 await AwaitInventory(completed.Task, token);
                 return await completed.Task;
             }
             finally
             {
                 completed.TrySetResult(false);
-                if (movement.PickupAction == Submit) movement.PickupAction = null;
+                if (movement.PickupAction == Submit)
+                {
+                    movement.PickupAction = null;
+                }
+
                 if (started && mcsBotPlayer != null && mcsBotPlayer.CurrentManagedState is PickUpState picking
-                    && movement.PickupAction == null) picking.Pickup(false, null);
+                    && movement.PickupAction == null)
+                {
+                    picking.Pickup(false, null);
+                }
             }
         }
 
@@ -264,9 +314,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
             if (targetLootData.ItemType == EItemType.Equipment || (targetLootData.ItemType == EItemType.Backpack && !currentLootData.IsContainerWithAdditionalGrid))
             {
-                if (!await Transfer(mcsBotPlayerData, currentLootData, targetLootData, token)) return false;
+                if (!await Transfer(mcsBotPlayerData, currentLootData, targetLootData, token))
+                {
+                    return false;
+                }
+
                 token.ThrowIfCancellationRequested();
-                if (!mcsBotPlayerData.TryGetLootPosition(out var pos) || Vector3.Distance(pos, BotOwner.Position) > 3f) return false;
+                if (!mcsBotPlayerData.TryGetLootPosition(out var pos) || Vector3.Distance(pos, BotOwner.Position) > 3f)
+                {
+                    return false;
+                }
+
                 mcsBotPlayerInventoryController.ThrowItem(currentLootData.Item);
                 await InteractionDelay(3, token);
                 return await Equip(mcsBotPlayerData, targetLootData, token);
@@ -292,7 +350,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
                 if (result.Succeeded)
                 {
-                    if (!await Execute(mcsBotPlayerData, result.Value, targetLootData, token)) return false;
+                    if (!await Execute(mcsBotPlayerData, result.Value, targetLootData, token))
+                    {
+                        return false;
+                    }
+
                     await Sort(mcsBotPlayerInventoryController, token);
                     return true;
                 }
@@ -317,7 +379,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     }
 
                     if (firstLevelItem.GetData() is not LootData firstLevelLootData
-                        || !await Take(mcsBotPlayerData, firstLevelLootData, toLootData, token)) return false;
+                        || !await Take(mcsBotPlayerData, firstLevelLootData, toLootData, token))
+                    {
+                        return false;
+                    }
+
                     await InteractionDelay(1, token);
                 }
             }
@@ -356,7 +422,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             }
             else if (nestType == ENestType.In)
             {
-                if (!await Transfer(mcsBotPlayerData, currentLootData, targetLootData, token)) return false;
+                if (!await Transfer(mcsBotPlayerData, currentLootData, targetLootData, token))
+                {
+                    return false;
+                }
+
                 return await Take(mcsBotPlayerData, targetLootData, currentLootData, token);
             }
 
@@ -421,8 +491,16 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
             if (result.Succeeded)
             {
-                if (!await Execute(mcsBotPlayerData, result.Value, fromLootData, token)) return false;
-                if (toLootData == null) await Sort(mcsBotPlayerInventoryController, token);
+                if (!await Execute(mcsBotPlayerData, result.Value, fromLootData, token))
+                {
+                    return false;
+                }
+
+                if (toLootData == null)
+                {
+                    await Sort(mcsBotPlayerInventoryController, token);
+                }
+
                 return true;
             }
 

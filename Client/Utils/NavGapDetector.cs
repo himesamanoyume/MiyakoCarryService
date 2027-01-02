@@ -46,7 +46,11 @@ namespace MiyakoCarryService.Client.Utils
             var travel = end - start;
             travel.y = 0f;
             var length = travel.magnitude;
-            if (length < 0.1f || maxHeight <= 0f) return false;
+            if (length < 0.1f || maxHeight <= 0f)
+            {
+                return false;
+            }
+
             var mask = LayersMaskController.PlayerStaticCollisionsMask;
             var minimum = Mathf.Max(0.35f, end.y - start.y);
             for (var height = maxHeight; height >= minimum; height -= 0.15f)
@@ -55,7 +59,9 @@ namespace MiyakoCarryService.Client.Utils
                 var top = bottom + Vector3.up * 0.34f;
                 if (!Physics.CheckCapsule(bottom, top, BodyRadius, mask, QueryTriggerInteraction.Ignore)
                     && !Physics.CapsuleCast(bottom, top, BodyRadius, travel / length, length, mask, QueryTriggerInteraction.Ignore))
+                {
                     return true;
+                }
             }
             return false;
         }
@@ -73,22 +79,40 @@ namespace MiyakoCarryService.Client.Utils
             var limits = climb ? moves.ClimbSettings.MoveRestrictions : moves.VaultSettings.MoveRestrictions;
             if (Vector3.Dot(near - face, dir) >= -0.05f || Vector3.Dot(far - face, dir) <= 0.15f
                 || Vector3.Dot(far - face, dir) > 2.6f || far.y - near.y > limits.MaxHeight
-                || !CanStand(near) || !CanStand(far) || !HasOpening(near, far, limits.MaxHeight)) return false;
+                || !CanStand(near) || !CanStand(far) || !HasOpening(near, far, limits.MaxHeight))
+            {
+                return false;
+            }
 
             var across = far - near;
             across.y = 0f;
-            if (Vector3.Dot(across.normalized, dir) < 0.8f) return false;
+            if (Vector3.Dot(across.normalized, dir) < 0.8f)
+            {
+                return false;
+            }
+
             if (!climb && limits.MaxLength > 0f)
             {
                 var back = far;
                 back.y = face.y;
                 if (Physics.Raycast(back, -dir, out var rear, across.magnitude, LayersMaskController.PlayerStaticCollisionsMask,
-                    QueryTriggerInteraction.Ignore) && Vector3.Dot(rear.point - face, dir) > limits.MaxLength + 0.05f) return false;
+                    QueryTriggerInteraction.Ignore) && Vector3.Dot(rear.point - face, dir) > limits.MaxLength + 0.05f)
+                {
+                    return false;
+                }
             }
 
             var onward = new NavMeshPath();
-            if (!NavMesh.CalculatePath(far, target, -1, onward) || onward.status != NavMeshPathStatus.PathComplete) return false;
-            if (original.status != NavMeshPathStatus.PathComplete) return true;
+            if (!NavMesh.CalculatePath(far, target, -1, onward) || onward.status != NavMeshPathStatus.PathComplete)
+            {
+                return false;
+            }
+
+            if (original.status != NavMeshPathStatus.PathComplete)
+            {
+                return true;
+            }
+
             var cost = PathLength(approach.corners) + Mathf.Max(2f, Vector3.Distance(near, far)) + PathLength(onward.corners);
             return PathLength(original.corners) - cost >= 2f;
         }
@@ -125,7 +149,7 @@ namespace MiyakoCarryService.Client.Utils
             return false;
         }
 
-        private static readonly (Vector3 Pos, ENavPassage Passage)[] SpawnPoints =
+        private static readonly (Vector3 Pos, ENavPassage Passage)[] _spawnPoints =
         [
             (new(-2.814f, -2.598f, 18.476f), ENavPassage.Cistern), (new(-4.302f, -2.598f, 14.318f), ENavPassage.Cistern),
             (new(-6.689f, -2.598f, 17.303f), ENavPassage.Cistern), (new(-6.471f, -2.598f, 15.79f), ENavPassage.Cistern),
@@ -139,10 +163,20 @@ namespace MiyakoCarryService.Client.Utils
 
         internal static ENavPassage SpawnAt(string map, Vector3 pos)
         {
-            if (map is not ("factory4_day" or "factory4_night" or "TarkovStreets")) return ENavPassage.None;
-            foreach (var point in SpawnPoints)
+            if (map is not ("factory4_day" or "factory4_night" or "TarkovStreets"))
+            {
+                return ENavPassage.None;
+            }
+
+            foreach (var point in _spawnPoints)
+            {
                 if ((map == "TarkovStreets") == (point.Passage == ENavPassage.Bedroom)
-                    && (point.Pos - pos).sqrMagnitude <= 0.49f) return point.Passage;
+                    && (point.Pos - pos).sqrMagnitude <= 0.49f)
+                {
+                    return point.Passage;
+                }
+            }
+
             return ENavPassage.None;
         }
 
@@ -179,23 +213,52 @@ namespace MiyakoCarryService.Client.Utils
             };
             if (passage == ENavPassage.None || IsBlocked(owner, near, far) || !Supported(near, out near) || !Supported(far, out far)
                 || !NavMesh.SamplePosition(near, out var entry, 0.38f, -1) || !NavMesh.SamplePosition(far, out var exit, 0.45f, -1)
-                || !CanStand(exit.position) || !Beyond(passage, exit.position)) return false;
+                || !CanStand(exit.position) || !Beyond(passage, exit.position))
+            {
+                return false;
+            }
+
             Vector3[] approach = [start];
-            if (!NavBridge.Arrived(start, entry.position, 0.32f) && !NavBridge.TryLeg(start, entry.position, out approach)) return false;
-            if (!NavBridge.Arrived(exit.position, target, 0.65f) && !NavBridge.TryLeg(exit.position, target, out _)) return false;
-            if (TrapAvoidanceMgr.Current != null && !TrapAvoidanceMgr.Current.TryRoute(owner, start, ref approach, 1)) return false;
-            var result = new NavGapInfo { Passage = passage, Type = ENavGapType.Crouch, NearPoint = entry.position,
-                FarPoint = exit.position, Way = BuildWay(approach, exit.position) };
+            if (!NavBridge.Arrived(start, entry.position, 0.32f) && !NavBridge.TryLeg(start, entry.position, out approach))
+            {
+                return false;
+            }
+
+            if (!NavBridge.Arrived(exit.position, target, 0.65f) && !NavBridge.TryLeg(exit.position, target, out _))
+            {
+                return false;
+            }
+
+            if (TrapAvoidanceMgr.Current != null && !TrapAvoidanceMgr.Current.TryRoute(owner, start, ref approach, 1))
+            {
+                return false;
+            }
+
+            var result = new NavGapInfo
+            {
+                Passage = passage,
+                Type = ENavGapType.Crouch,
+                NearPoint = entry.position,
+                FarPoint = exit.position,
+                Way = BuildWay(approach, exit.position)
+            };
             if (passage == ENavPassage.Cistern)
             {
                 var bend = new Vector3(-2.7f, -2.61f, 15.94f);
                 var lip = new Vector3(-1.45f, -2.61f, 15.69f);
-                if (!Corridor(near, bend, 1.25f, owner) || !Corridor(bend, lip, 1.25f, owner) || !Corridor(lip, far, 1.25f, owner)) return false;
+                if (!Corridor(near, bend, 1.25f, owner) || !Corridor(bend, lip, 1.25f, owner) || !Corridor(lip, far, 1.25f, owner))
+                {
+                    return false;
+                }
             }
             else if (passage == ENavPassage.Bedroom)
             {
                 if (!Supported(Bed, out _) || !Supported(Sill, out _) || IsBlocked(owner, near, Bed) || IsBlocked(owner, Bed, Sill)
-                    || IsBlocked(owner, Sill, far) || !HasOpening(Bed, Sill, 0.5f)) return false;
+                    || IsBlocked(owner, Sill, far) || !HasOpening(Bed, Sill, 0.5f))
+                {
+                    return false;
+                }
+
                 result.Type = ENavGapType.StepUp;
             }
             else
@@ -205,20 +268,34 @@ namespace MiyakoCarryService.Client.Utils
                 delta.y = 0f;
                 var mask = LayersMaskController.PlayerStaticCollisionsMask;
                 if (!Physics.Raycast(near + Vector3.up * 0.65f, delta.normalized, out var face, delta.magnitude, mask, QueryTriggerInteraction.Ignore)
-                    || face.collider.GetComponentInParent<EFT.Interactive.Door>() != null || !HasOpening(near, near + delta, 1.2f)) return false;
+                    || face.collider.GetComponentInParent<EFT.Interactive.Door>() != null || !HasOpening(near, near + delta, 1.2f))
+                {
+                    return false;
+                }
+
                 if (crate)
                 {
-                    if (!Supported(Crate, out _) || !Supported(Window, out _) || IsBlocked(owner, near, Crate) || IsBlocked(owner, Window, far)) return false;
+                    if (!Supported(Crate, out _) || !Supported(Window, out _) || IsBlocked(owner, near, Crate) || IsBlocked(owner, Window, far))
+                    {
+                        return false;
+                    }
                 }
                 else
                 {
                     if (face.point.z is < 43.4f or > 45.25f || Physics.SphereCast(near + Vector3.up * 1.55f, 0.12f,
-                        delta.normalized, out _, delta.magnitude, mask, QueryTriggerInteraction.Ignore)) return false;
+                        delta.normalized, out _, delta.magnitude, mask, QueryTriggerInteraction.Ignore))
+                    {
+                        return false;
+                    }
+
                     var strip = new Vector3(14.36f, 1.992f, 44.56f);
                     if (Supported(strip, out var top) && (strip - top).sqrMagnitude <= 0.0025f
                         && Physics.Raycast(strip + Vector3.up * 0.2f, Vector3.down, out var sill, 0.3f, mask, QueryTriggerInteraction.Ignore)
                         && (sill.point - strip).sqrMagnitude <= 0.0025f && sill.normal.y >= 0.75f
-                        && sill.collider.GetComponentInParent<EFT.Interactive.Door>() == null) result.Sill = sill.collider;
+                        && sill.collider.GetComponentInParent<EFT.Interactive.Door>() == null)
+                    {
+                        result.Sill = sill.collider;
+                    }
                 }
                 result.Obstacle = face.collider;
                 result.ObstacleFace = face.point;
@@ -242,33 +319,49 @@ namespace MiyakoCarryService.Client.Utils
             floor = default;
             if (!Physics.Raycast(point + Vector3.up * 0.38f, Vector3.down, out var hit, 0.78f,
                 LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)
-                || hit.normal.y < minNormal || hit.collider.GetComponentInParent<EFT.Interactive.Door>() != null) return false;
+                || hit.normal.y < minNormal || hit.collider.GetComponentInParent<EFT.Interactive.Door>() != null)
+            {
+                return false;
+            }
+
             floor = hit.point;
             return true;
         }
 
         internal static bool StreetCurb(string map, string exit, Vector3 start, Vector3 end) => map == "TarkovStreets" && exit == "E9_sniper"
-            && NavBridge.Arrived(end, new(-202.6806f,0.5688f,31.0659f), 0.08f) && start.z < end.z
-            && NavBridge.Arrived(start, new(-202.6665f,0.7412f,30.2945f), 0.55f);
+            && NavBridge.Arrived(end, new(-202.6806f, 0.5688f, 31.0659f), 0.08f) && start.z < end.z
+            && NavBridge.Arrived(start, new(-202.6665f, 0.7412f, 30.2945f), 0.55f);
 
         internal static bool SignalCorridor(BotOwner owner, string exit, Vector3 from, Vector3 to)
         {
-            if (Corridor(from, to, 1.8f, owner, true)) return true;
+            if (Corridor(from, to, 1.8f, owner, true))
+            {
+                return true;
+            }
+
             var player = owner.GetPlayer;
-            if (!StreetCurb(player.Location, exit, from, to) || TrapAvoidanceMgr.Blocked(from, to, owner)) return false;
+            if (!StreetCurb(player.Location, exit, from, to) || TrapAvoidanceMgr.Blocked(from, to, owner))
+            {
+                return false;
+            }
+
             var body = player.MovementContext.CharacterController;
             var normal = SignalNormal(body.slopeLimit);
             if (!Supported(from, out var top, normal) || !Supported(to, out var floor, normal)
                 || top.y - floor.y is < 0.1f or > 0.25f || !NavBridge.Arrived(floor, to, 0.12f)
-                || !Supported(Vector3.Lerp(top, floor, 0.5f), out var middle, normal) || Mathf.Abs(middle.y - floor.y) > 0.04f) return false;
+                || !Supported(Vector3.Lerp(top, floor, 0.5f), out var middle, normal) || Mathf.Abs(middle.y - floor.y) > 0.04f)
+            {
+                return false;
+            }
+
             var lip = new Vector3(floor.x, top.y, floor.z);
             var radius = Mathf.Max(0.24f, body.radius);
             var bottom = Vector3.up * (radius + 0.09f);
-            var head = Vector3.up * (Mathf.Max(1.8f,body.height) - radius);
+            var head = Vector3.up * (Mathf.Max(1.8f, body.height) - radius);
             var mask = LayersMaskController.PlayerStaticCollisionsMask;
             bool Free(Vector3 p) => !Physics.CheckCapsule(p + bottom, p + head, radius, mask, QueryTriggerInteraction.Ignore);
-            bool Sweep(Vector3 a, Vector3 b) => !Physics.CapsuleCast(a + bottom, a + head, radius, (b-a).normalized,
-                Vector3.Distance(a,b), mask, QueryTriggerInteraction.Ignore);
+            bool Sweep(Vector3 a, Vector3 b) => !Physics.CapsuleCast(a + bottom, a + head, radius, (b - a).normalized,
+                Vector3.Distance(a, b), mask, QueryTriggerInteraction.Ignore);
             return Free(top) && Free(lip) && Free(floor) && !TrapAvoidanceMgr.Blocked(top, lip, owner)
                 && !TrapAvoidanceMgr.Blocked(lip, floor, owner) && Sweep(top, lip) && Sweep(lip, top) && Sweep(lip, floor) && Sweep(floor, lip);
         }
@@ -279,19 +372,31 @@ namespace MiyakoCarryService.Client.Utils
             var normal = signal ? SignalNormal(owner.GetPlayer.MovementContext.CharacterController.slopeLimit) : 0.75f;
             var mask = LayersMaskController.PlayerStaticCollisionsMask;
             var steps = Mathf.Max(1, Mathf.CeilToInt(Vector3.Distance(from, to) / 0.25f));
-            if (steps > (signal ? 40 : 24) || TrapAvoidanceMgr.Blocked(from, to, owner)) return false;
+            if (steps > (signal ? 40 : 24) || TrapAvoidanceMgr.Blocked(from, to, owner))
+            {
+                return false;
+            }
+
             var last = from;
             for (var i = 0; i <= steps; i++)
             {
                 var expected = Vector3.Lerp(from, to, (float)i / steps);
                 if (!Supported(expected, out var floor, normal) || Mathf.Abs(floor.y - last.y) > 0.3f
-                    || signal && (Mathf.Abs(floor.y - expected.y) > 0.36f || TrapAvoidanceMgr.Blocked(last, floor, owner))) return false;
+                    || signal && (Mathf.Abs(floor.y - expected.y) > 0.36f || TrapAvoidanceMgr.Blocked(last, floor, owner)))
+                {
+                    return false;
+                }
+
                 var bottom = floor + Vector3.up * (radius + 0.09f);
                 var top = floor + Vector3.up * (height - radius);
                 var delta = last - floor;
                 if (Physics.CheckCapsule(bottom, top, radius, mask, QueryTriggerInteraction.Ignore)
                     || (i > 0 && Physics.CapsuleCast(bottom, top, radius, delta.normalized, delta.magnitude, mask, QueryTriggerInteraction.Ignore))
-                    || signal && i > 0 && Physics.CapsuleCast(bottom + delta, top + delta, radius, -delta.normalized, delta.magnitude, mask, QueryTriggerInteraction.Ignore)) return false;
+                    || signal && i > 0 && Physics.CapsuleCast(bottom + delta, top + delta, radius, -delta.normalized, delta.magnitude, mask, QueryTriggerInteraction.Ignore))
+                {
+                    return false;
+                }
+
                 last = floor;
             }
             return Mathf.Abs(last.y - to.y) <= 0.3f;
@@ -306,7 +411,11 @@ namespace MiyakoCarryService.Client.Utils
         // 只推进采样游标，不推进 BotMover。每个落脚点从上一个实际地面高度继续向前找。
         internal static bool UnevenAhead(Vector3 at, AbstractBotPath path)
         {
-            if (!Supported(at, out var start)) return true;
+            if (!Supported(at, out var start))
+            {
+                return true;
+            }
+
             var index = path.CurIndex;
             var position = start;
             var previous = 0f;
@@ -316,20 +425,40 @@ namespace MiyakoCarryService.Client.Utils
                 var limit = index + 5;
                 while (true)
                 {
-                    if (index >= path.Length) return false;
-                    if (index >= limit) return true;
+                    if (index >= path.Length)
+                    {
+                        return false;
+                    }
+
+                    if (index >= limit)
+                    {
+                        return true;
+                    }
+
                     var leg = path.GetPoint(index) - position;
                     leg.y = 0f;
                     var length = leg.magnitude;
                     var fraction = ProbeFraction(remaining, length);
-                    if (fraction >= 0f) { position += leg * fraction; break; }
+                    if (fraction >= 0f)
+                    {
+                        position += leg * fraction;
+                        break;
+                    }
                     position += leg;
                     remaining -= length;
                     index++;
                 }
-                if (!Supported(position, out var foot)) return true;
+                if (!Supported(position, out var foot))
+                {
+                    return true;
+                }
+
                 var rise = foot.y - start.y;
-                if (Mathf.Abs(rise - previous) >= 0.14f || Mathf.Abs(rise) >= 0.28f) return true;
+                if (Mathf.Abs(rise - previous) >= 0.14f || Mathf.Abs(rise) >= 0.28f)
+                {
+                    return true;
+                }
+
                 previous = rise;
                 position = foot;
             }
@@ -347,10 +476,18 @@ namespace MiyakoCarryService.Client.Utils
             for (var i = 1; i < road.Length && i <= 8 && length < 11.99f; i++)
             {
                 var leg = road[i] - last;
-                if (leg.y < -0.8f) break;
+                if (leg.y < -0.8f)
+                {
+                    break;
+                }
+
                 var end = last + Vector3.ClampMagnitude(leg, 12f - length);
                 length += Vector3.Distance(last, end);
-                if (RisingRun(length, Vector3.ProjectOnPlane(end - start, Vector3.up).magnitude, end.y - start.y)) return true;
+                if (RisingRun(length, Vector3.ProjectOnPlane(end - start, Vector3.up).magnitude, end.y - start.y))
+                {
+                    return true;
+                }
+
                 last = end;
             }
             return false;
@@ -358,21 +495,37 @@ namespace MiyakoCarryService.Client.Utils
 
         internal static bool GroundEntry(BotOwner owner, Vector3[] road, float distance)
         {
-            if (road.Length < 2 || !Supported(road[0], out var last) || Mathf.Abs(last.y - road[0].y) > 0.32f) return false;
+            if (road.Length < 2 || !Supported(road[0], out var last) || Mathf.Abs(last.y - road[0].y) > 0.32f)
+            {
+                return false;
+            }
+
             for (var i = 1; i < road.Length && distance > 0.01f; i++)
             {
                 var leg = Vector3.ProjectOnPlane(road[i] - last, Vector3.up);
                 var length = Mathf.Min(distance, leg.magnitude);
                 var count = Mathf.CeilToInt(length / 0.25f);
-                if (count == 0) continue;
+                if (count == 0)
+                {
+                    continue;
+                }
+
                 var step = leg.normalized * (length / count);
                 for (var j = 0; j < count; j++)
                 {
                     if (!Supported(last + step, out var floor) || Mathf.Abs(floor.y - last.y) > 0.2f || !CanStand(floor)
-                        || !TrainSweep(last, floor, false) || TrapAvoidanceMgr.Blocked(last, floor, owner)) return false;
+                        || !TrainSweep(last, floor, false) || TrapAvoidanceMgr.Blocked(last, floor, owner))
+                    {
+                        return false;
+                    }
+
                     last = floor;
                 }
-                if (length >= leg.magnitude && Mathf.Abs(last.y - road[i].y) > 0.4f) return false;
+                if (length >= leg.magnitude && Mathf.Abs(last.y - road[i].y) > 0.4f)
+                {
+                    return false;
+                }
+
                 distance -= length;
             }
             return distance <= 0.01f;
@@ -398,12 +551,20 @@ namespace MiyakoCarryService.Client.Utils
             wall = false;
             var rise = end.y - start.y;
             var count = Mathf.CeilToInt(Vector3.Distance(start, end) / 0.2f);
-            if (count is < 1 or > 12 || Mathf.Abs(rise) > 1.3f || !CanStand(start) || !CanStand(end)) return false;
+            if (count is < 1 or > 12 || Mathf.Abs(rise) > 1.3f || !CanStand(start) || !CanStand(end))
+            {
+                return false;
+            }
+
             var last = start;
             for (var i = 1; i <= count; i++)
             {
                 var probe = Vector3.Lerp(start, end, (float)i / count);
-                if (!Supported(new(probe.x, last.y, probe.z), out var next) || !BusTread(next.y - last.y, next.y - probe.y, next.y - start.y, rise)) return false;
+                if (!Supported(new(probe.x, last.y, probe.z), out var next) || !BusTread(next.y - last.y, next.y - probe.y, next.y - start.y, rise))
+                {
+                    return false;
+                }
+
                 var bend = next.y >= last.y ? new Vector3(last.x, next.y, last.z) : new Vector3(next.x, last.y, next.z);
                 if (!CanStand(bend) || !CanStand(next) || !Clear(last, bend) || !Clear(bend, next))
                 {
@@ -447,15 +608,30 @@ namespace MiyakoCarryService.Client.Utils
             var length = Vector3.Distance(a, b);
             if (length is < 0.01f or > 2.4f || Mathf.Abs(start.y - end.y) > 0.24f || TrapAvoidanceMgr.Blocked(start, end, owner)
                 || !Fits(start) || !Fits(end) || !Fits(a) || !Fits(b) || !TrainSweep(start, a, crouch)
-                || !TrainSweep(a, b, crouch) || !TrainSweep(b, end, crouch)) return false;
+                || !TrainSweep(a, b, crouch) || !TrainSweep(b, end, crouch))
+            {
+                return false;
+            }
+
             var count = Mathf.CeilToInt(length / 0.05f);
             var axis = (b - a).normalized;
             for (var i = 0; i <= count; i++)
             {
                 var p = Vector3.Lerp(a, b, (float)i / count);
-                if (!Fits(p)) return false;
-                if (Tread(p)) continue;
-                if (!TrainBanks(Bank(p, -axis, Vector3.Distance(p, a)), Bank(p, axis, Vector3.Distance(p, b)))) return false;
+                if (!Fits(p))
+                {
+                    return false;
+                }
+
+                if (Tread(p))
+                {
+                    continue;
+                }
+
+                if (!TrainBanks(Bank(p, -axis, Vector3.Distance(p, a)), Bank(p, axis, Vector3.Distance(p, b))))
+                {
+                    return false;
+                }
             }
             return true;
 
@@ -467,8 +643,15 @@ namespace MiyakoCarryService.Client.Utils
                 for (var j = 1; j <= 10; j++)
                 {
                     var offset = Mathf.Min(available, j * 0.04f);
-                    if (Tread(p + dir * offset)) return offset;
-                    if (offset >= available) break;
+                    if (Tread(p + dir * offset))
+                    {
+                        return offset;
+                    }
+
+                    if (offset >= available)
+                    {
+                        break;
+                    }
                 }
                 return float.PositiveInfinity;
             }
@@ -479,13 +662,21 @@ namespace MiyakoCarryService.Client.Utils
             var flat = Vector3.ProjectOnPlane(end - start, Vector3.up);
             if (!TrainJumpSpan(flat.magnitude, end.y - start.y) || !CanStand(start) || !CanStand(end)
                 || !Supported(end + flat.normalized * 0.28f, out var beyond) || Mathf.Abs(beyond.y - end.y) > 0.12f
-                || !CanStand(beyond) || TrapAvoidanceMgr.Blocked(start, beyond, owner)) return false;
+                || !CanStand(beyond) || TrapAvoidanceMgr.Blocked(start, beyond, owner))
+            {
+                return false;
+            }
+
             var previous = start;
             for (var i = 1; i <= 10; i++)
             {
                 var t = i / 10f;
                 var point = Vector3.Lerp(start, end, t) + Vector3.up * (2f * t * (1f - t));
-                if (!CanStand(point) || !TrainSweep(previous, point, false) || TrapAvoidanceMgr.Blocked(previous, point, owner)) return false;
+                if (!CanStand(point) || !TrainSweep(previous, point, false) || TrapAvoidanceMgr.Blocked(previous, point, owner))
+                {
+                    return false;
+                }
+
                 previous = point;
             }
             return true;
@@ -495,7 +686,11 @@ namespace MiyakoCarryService.Client.Utils
         {
             face = default;
             if (!Singleton<GlobalConfiguration>.Instantiated || owner.GetPlayer.VaultingComponent == null
-                || owner.GetPlayer.VaultingGameplayRestrictions == null || TrapAvoidanceMgr.Blocked(edge, floor, owner)) return false;
+                || owner.GetPlayer.VaultingGameplayRestrictions == null || TrapAvoidanceMgr.Blocked(edge, floor, owner))
+            {
+                return false;
+            }
+
             var limit = Singleton<GlobalConfiguration>.Instance.VaultingSettings.MovesSettings.ClimbSettings.MoveRestrictions.MaxHeight;
             var flat = Vector3.ProjectOnPlane(floor - edge, Vector3.up);
             return TrainClimb(flat.magnitude, floor.y - edge.y, limit, Vector3.Dot(flat.normalized, -outward))
@@ -508,16 +703,28 @@ namespace MiyakoCarryService.Client.Utils
             issue = "span";
             var flat = Vector3.ProjectOnPlane(floor - edge, Vector3.up);
             var rise = floor.y - edge.y;
-            if (flat.magnitude is < 0.5f or > 2f || TrapAvoidanceMgr.Blocked(edge, floor, owner)) return false;
+            if (flat.magnitude is < 0.5f or > 2f || TrapAvoidanceMgr.Blocked(edge, floor, owner))
+            {
+                return false;
+            }
+
             if (sideDoor || Mathf.Abs(rise) <= 0.5f)
             {
                 issue = "wallOrSteps";
                 return Mathf.Abs(rise) <= 1.3f && (Corridor(edge, floor, 1.75f, owner) || sideDoor && BusSteps(owner, edge, floor));
             }
             issue = "height";
-            if (rise < 0.6f || !Singleton<GlobalConfiguration>.Instantiated) return false;
+            if (rise < 0.6f || !Singleton<GlobalConfiguration>.Instantiated)
+            {
+                return false;
+            }
+
             var limit = Singleton<GlobalConfiguration>.Instance.VaultingSettings.MovesSettings.ClimbSettings.MoveRestrictions.MaxHeight;
-            if (rise > limit) return false;
+            if (rise > limit)
+            {
+                return false;
+            }
+
             return ClimbOpening(edge, floor, flat, limit, out face, out issue);
         }
 
@@ -527,7 +734,11 @@ namespace MiyakoCarryService.Client.Utils
             var dir = flat.normalized;
             if (!TryRaycastObstacle(edge, dir, out face) || face.distance < 0.05f || face.distance > flat.magnitude - 0.3f
                 || face.collider.GetComponentInParent<EFT.Interactive.Door>() != null
-                || Vector3.Dot(dir, Vector3.ProjectOnPlane(-face.normal, Vector3.up).normalized) < 0.8f) return false;
+                || Vector3.Dot(dir, Vector3.ProjectOnPlane(-face.normal, Vector3.up).normalized) < 0.8f)
+            {
+                return false;
+            }
+
             issue = "climbOpening";
             return HasOpening(edge, floor, limit);
         }
@@ -542,7 +753,11 @@ namespace MiyakoCarryService.Client.Utils
         {
             var reverse = new NavMeshPath();
             if (!NavMesh.CalculatePath(target, start, -1, reverse) || reverse.status != NavMeshPathStatus.PathPartial
-                || reverse.corners is not { Length: > 0 } corners) return false;
+                || reverse.corners is not { Length: > 0 } corners)
+            {
+                return false;
+            }
+
             var far = corners[^1];
             return BridgeSpan(edge, far) && Vector3.Dot(far - edge, target - edge) > 0f && CanStand(far)
                 && Corridor(edge, far, 0.7f, owner) && (NavBridge.Arrived(far, target, 0.4f) || NavBridge.TryLeg(far, target, out _));
@@ -551,11 +766,19 @@ namespace MiyakoCarryService.Client.Utils
         private static bool TryBridge(BotOwner owner, Vector3 start, Vector3 target, Vector3[] approach, out NavGapInfo gap)
         {
             gap = null;
-            if (approach.Length == 0 || (approach[0] - start).sqrMagnitude > 0.16f) return false;
+            if (approach.Length == 0 || (approach[0] - start).sqrMagnitude > 0.16f)
+            {
+                return false;
+            }
+
             var near = approach[^1];
             var reverse = new NavMeshPath();
             if ((start - near).sqrMagnitude > 144f || !NavMesh.CalculatePath(target, start, -1, reverse)
-                || reverse.status != NavMeshPathStatus.PathPartial || reverse.corners.Length == 0) return false;
+                || reverse.status != NavMeshPathStatus.PathPartial || reverse.corners.Length == 0)
+            {
+                return false;
+            }
+
             return TryPassage(owner, start, near, reverse.corners[^1], target, out gap);
         }
 
@@ -563,14 +786,30 @@ namespace MiyakoCarryService.Client.Utils
         {
             gap = null;
             if (!BridgeSpan(near, far) || NavGapExecutor.IsVaultBlacklisted(near) || !CanStand(far)
-                || Vector3.Dot(far - near, target - near) <= 0f) return false;
+                || Vector3.Dot(far - near, target - near) <= 0f)
+            {
+                return false;
+            }
+
             Vector3[] approach = [start];
-            if (!NavBridge.Arrived(start, near, 0.28f) && !NavBridge.TryLeg(start, near, out approach)) return false;
-            if (!NavBridge.Arrived(far, target, 0.4f) && !NavBridge.TryLeg(far, target, out _)) return false;
+            if (!NavBridge.Arrived(start, near, 0.28f) && !NavBridge.TryLeg(start, near, out approach))
+            {
+                return false;
+            }
+
+            if (!NavBridge.Arrived(far, target, 0.4f) && !NavBridge.TryLeg(far, target, out _))
+            {
+                return false;
+            }
+
             var type = Corridor(near, far, 1.75f, owner) ? ENavGapType.Bridge
                 : Corridor(near, far, 1.25f, owner) ? ENavGapType.Crouch
                 : Corridor(near, far, 0.7f, owner) ? ENavGapType.Crawl : ENavGapType.None;
-            if (type == ENavGapType.None) return false;
+            if (type == ENavGapType.None)
+            {
+                return false;
+            }
+
             gap = new NavGapInfo { Type = type, NearPoint = near, FarPoint = far, Way = BuildWay(approach, far) };
             return true;
         }
@@ -608,7 +847,10 @@ namespace MiyakoCarryService.Client.Utils
             }
 
             if (hint.Type is ENavGapType.Crawl or ENavGapType.Crouch or ENavGapType.Bridge)
+            {
                 return TryPassage(owner, startPos, nearSample.position, farSample.position, targetPos, out gap);
+            }
+
             var toNearPath = new NavMeshPath();
             if (!NavMesh.CalculatePath(startPos, nearSample.position, -1, toNearPath) || toNearPath.status != NavMeshPathStatus.PathComplete)
             {
@@ -621,7 +863,10 @@ namespace MiyakoCarryService.Client.Utils
             var climb = farSample.position.y - nearSample.position.y >= 0.6f;
             if (!TryRaycastObstacle(nearSample.position, forward, out var obstacle)
                 || NavGapExecutor.IsVaultBlacklisted(obstacle.point)
-                || !ValidVaultRoute(nearSample.position, farSample.position, targetPos, obstacle.point, forward, toNearPath, path, climb)) return false;
+                || !ValidVaultRoute(nearSample.position, farSample.position, targetPos, obstacle.point, forward, toNearPath, path, climb))
+            {
+                return false;
+            }
 
             gap = new NavGapInfo
             {
@@ -726,7 +971,11 @@ namespace MiyakoCarryService.Client.Utils
                 return false;
             }
 
-            if (!ValidVaultRoute(standSample.position, farPoint, targetPos, face, dir, toNearPath, path, true)) return false;
+            if (!ValidVaultRoute(standSample.position, farPoint, targetPos, face, dir, toNearPath, path, true))
+            {
+                return false;
+            }
+
             gap = new NavGapInfo
             {
                 Type = ENavGapType.StepUp,
@@ -818,7 +1067,10 @@ namespace MiyakoCarryService.Client.Utils
                 return false;
             }
 
-            if (!ValidVaultRoute(standSample.position, farPoint, targetPos, face, dir, toNearPath, path, false)) return false;
+            if (!ValidVaultRoute(standSample.position, farPoint, targetPos, face, dir, toNearPath, path, false))
+            {
+                return false;
+            }
 
             gap = new NavGapInfo
             {
@@ -894,7 +1146,11 @@ namespace MiyakoCarryService.Client.Utils
                 return false;
             }
 
-            if (!TryGetDropLanding(edge, targetPos, out var landing, out _)) return false;
+            if (!TryGetDropLanding(edge, targetPos, out var landing, out _))
+            {
+                return false;
+            }
+
             gap = BuildGap(edge, landing, path.corners);
             return true;
         }
@@ -969,7 +1225,11 @@ namespace MiyakoCarryService.Client.Utils
                 toEdgeCorners = toEdgePath.corners;
             }
 
-            if (!TryGetDropLanding(edge, targetPos, out var landing, out var remaining)) return false;
+            if (!TryGetDropLanding(edge, targetPos, out var landing, out var remaining))
+            {
+                return false;
+            }
+
             if (complete && PathLength(path.corners) - (toEdgeLen + Vector3.Distance(edge, landing) + remaining) < 2f)
             {
                 return false;
@@ -985,28 +1245,55 @@ namespace MiyakoCarryService.Client.Utils
             remaining = 0f;
             var dir = target - edge;
             dir.y = 0f;
-            if (dir.sqrMagnitude < 0.01f || !CanStand(edge)) return false;
+            if (dir.sqrMagnitude < 0.01f || !CanStand(edge))
+            {
+                return false;
+            }
+
             var limit = Mathf.Min(dir.magnitude + 0.35f, 2.5f);
             dir.Normalize();
             var mask = LayersMaskController.PlayerStaticCollisionsMask;
             for (var d = 0.4f; d <= limit; d += 0.3f)
             {
                 var probe = edge + dir * d;
-                if (!Physics.Raycast(probe + Vector3.up * 0.25f, Vector3.down, out var hit, 5.25f, mask, QueryTriggerInteraction.Ignore)) continue;
+                if (!Physics.Raycast(probe + Vector3.up * 0.25f, Vector3.down, out var hit, 5.25f, mask, QueryTriggerInteraction.Ignore))
+                {
+                    continue;
+                }
+
                 if (hit.normal.y < 0.7f || edge.y - hit.point.y < 0.25f
                     || !NavMesh.SamplePosition(hit.point, out var sample, 0.5f, -1)
                     || Mathf.Abs(sample.position.y - hit.point.y) > 0.2f || edge.y - sample.position.y < 0.25f
-                    || edge.y - sample.position.y > 5f || !CanStand(sample.position)) continue;
+                    || edge.y - sample.position.y > 5f || !CanStand(sample.position))
+                {
+                    continue;
+                }
 
                 var horizontal = sample.position - edge;
                 horizontal.y = 0f;
-                if (Vector3.Dot(horizontal, dir) < 0.2f) continue;
+                if (Vector3.Dot(horizontal, dir) < 0.2f)
+                {
+                    continue;
+                }
+
                 if (Physics.CapsuleCast(edge + Vector3.up * 0.32f, edge + Vector3.up * 1.45f, BodyRadius,
-                    horizontal.normalized, horizontal.magnitude, mask, QueryTriggerInteraction.Ignore)) return false;
+                    horizontal.normalized, horizontal.magnitude, mask, QueryTriggerInteraction.Ignore))
+                {
+                    return false;
+                }
+
                 if (Physics.CheckCapsule(sample.position + Vector3.up * 0.32f, edge + horizontal + Vector3.up * 1.45f,
-                    BodyRadius, mask, QueryTriggerInteraction.Ignore)) continue;
+                    BodyRadius, mask, QueryTriggerInteraction.Ignore))
+                {
+                    continue;
+                }
+
                 var onward = new NavMeshPath();
-                if (!NavMesh.CalculatePath(sample.position, target, -1, onward) || onward.status != NavMeshPathStatus.PathComplete) continue;
+                if (!NavMesh.CalculatePath(sample.position, target, -1, onward) || onward.status != NavMeshPathStatus.PathComplete)
+                {
+                    continue;
+                }
+
                 landing = sample.position;
                 remaining = PathLength(onward.corners);
                 return true;

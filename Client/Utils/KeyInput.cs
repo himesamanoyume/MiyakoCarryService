@@ -10,7 +10,11 @@ namespace MiyakoCarryService.Client.Utils
         private static KeyboardShortcut? _published;
         internal static void ClearCommandBinding()
         {
-            if (_published.HasValue) System.AppDomain.CurrentDomain.SetData(CommandSlot, null);
+            if (_published.HasValue)
+            {
+                System.AppDomain.CurrentDomain.SetData(CommandSlot, null);
+            }
+
             _published = null;
         }
 #endif
@@ -26,7 +30,13 @@ namespace MiyakoCarryService.Client.Utils
                 is System.Func<int, bool, bool> sample && sample((int)key.MainKey, true))
             {
                 foreach (var modifier in key.Modifiers)
-                    if (!sample((int)modifier, false)) return false;
+                {
+                    if (!sample((int)modifier, false))
+                    {
+                        return false;
+                    }
+                }
+
                 return true;
             }
 #endif

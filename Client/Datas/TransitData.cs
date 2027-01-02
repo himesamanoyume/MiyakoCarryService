@@ -44,7 +44,11 @@ namespace MiyakoCarryService.Client.Datas
             if (SurveyName == null || point == null || !point.isActiveAndEnabled || !leaving && !point.IsActive
                 || point.parameters.name != SurveyName || !SurveyPoint(map, SurveyName, point.parameters.id, point.parameters.location)
                 || _surveyBox == null || !_surveyBox.enabled || !_surveyBox.isTrigger || !_surveyBox.gameObject.activeInHierarchy
-                || point.GetComponent<BoxCollider>() != _surveyBox) return null;
+                || point.GetComponent<BoxCollider>() != _surveyBox)
+            {
+                return null;
+            }
+
             return _surveyBox;
         }
 
@@ -70,16 +74,27 @@ namespace MiyakoCarryService.Client.Datas
             if (rail is not (19 or 20) || !MatchesRail(rail) || index < 1 || index >= original.Length
                 || NavBridge.ReserveTransit(owner.GetPlayer.Location, point.parameters.name, target) != rail
                 || point.GetComponent<BoxCollider>() is not { enabled: true, isTrigger: true } box || !box.gameObject.activeInHierarchy
-                || !TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.75f) || TrapAvoidanceMgr.Current is not { } traps) return false;
+                || !TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.75f) || TrapAvoidanceMgr.Current is not { } traps)
+            {
+                return false;
+            }
 
             var prefix = original[..index];
             prefix[0] = start;
             var lastSafe = prefix[^1];
-            if (prefix.Length > 1 && (traps.FirstBarrier(owner, start, prefix, out _) || !traps.ClearDetour(owner, prefix, string.Empty))) return false;
+            if (prefix.Length > 1 && (traps.FirstBarrier(owner, start, prefix, out _) || !traps.ClearDetour(owner, prefix, string.Empty)))
+            {
+                return false;
+            }
+
             var choices = new List<(Vector3 Floor, bool Blocked, float Distance)>();
             for (var i = 0; i < 18; i++)
             {
-                if (i % 9 == 4) continue;
+                if (i % 9 == 4)
+                {
+                    continue;
+                }
+
                 var probe = Probe(box, i);
                 probe.y = box.bounds.max.y;
                 if (!Physics.Raycast(probe, Vector3.down, out var hit, box.bounds.size.y, LayersMaskController.PlayerStaticCollisionsMask,
@@ -87,7 +102,11 @@ namespace MiyakoCarryService.Client.Datas
                     || !NavMesh.SamplePosition(hit.point, out var mesh, 0.4f, -1) || !NavGapDetector.Supported(mesh.position, out var floor)
                     || !NavBridge.Arrived(mesh.position, floor, 0.25f) || !NavGapDetector.CanStand(floor)
                     || (floor - target).sqrMagnitude <= 1f || !TrapAvoidanceMgr.Contains(box, floor + Vector3.up * 0.75f)
-                    || TrapAvoidanceMgr.Blocked(floor, floor, owner) || choices.Exists(c => (c.Floor - floor).sqrMagnitude < 0.25f)) continue;
+                    || TrapAvoidanceMgr.Blocked(floor, floor, owner) || choices.Exists(c => (c.Floor - floor).sqrMagnitude < 0.25f))
+                {
+                    continue;
+                }
+
                 choices.Add((mesh.position, TrapAvoidanceMgr.Blocked(lastSafe, floor, owner), (lastSafe - floor).sqrMagnitude));
             }
             choices.Sort((a, b) => a.Blocked == b.Blocked ? a.Distance.CompareTo(b.Distance) : a.Blocked.CompareTo(b.Blocked));
@@ -95,13 +114,29 @@ namespace MiyakoCarryService.Client.Datas
             for (var i = 0; i < choices.Count && i < 8; i++)
             {
                 var foot = choices[i].Floor;
-                if (!NavBridge.TryLeg(lastSafe, foot, out var tail) || !NavBridge.Arrived(tail[0], lastSafe, 0.25f)) continue;
+                if (!NavBridge.TryLeg(lastSafe, foot, out var tail) || !NavBridge.Arrived(tail[0], lastSafe, 0.25f))
+                {
+                    continue;
+                }
+
                 Vector3[] leg = [.. prefix, .. tail[1..]];
-                if (NavGapDetector.PathLength(leg) > limit) continue;
+                if (NavGapDetector.PathLength(leg) > limit)
+                {
+                    continue;
+                }
+
                 if (traps.FirstBarrier(owner, start, leg, out var barrier)
-                    && (!barrier.Wire || !NavBridge.LandingWire(rail, barrier.Center) || turns++ >= 2 || !traps.TryTransitTurn(owner, rail, ref leg, limit))) continue;
+                    && (!barrier.Wire || !NavBridge.LandingWire(rail, barrier.Center) || turns++ >= 2 || !traps.TryTransitTurn(owner, rail, ref leg, limit)))
+                {
+                    continue;
+                }
+
                 if (!Inside(leg[^1]) || !TrapAvoidanceMgr.Contains(box, leg[^1] + Vector3.up * 0.75f) || !NavBridge.Arrived(leg[^1], foot, 0.25f)
-                    || !NavGapDetector.CanStand(leg[^1]) || !traps.ClearDetour(owner, leg, string.Empty)) continue;
+                    || !NavGapDetector.CanStand(leg[^1]) || !traps.ClearDetour(owner, leg, string.Empty))
+                {
+                    continue;
+                }
+
                 route = leg;
                 return true;
             }
@@ -126,13 +161,27 @@ namespace MiyakoCarryService.Client.Datas
                 || !PassSite(player.Location, point.parameters.id, point.parameters.location, point.parameters.name, exit.Settings.Name, box.bounds.center)
                 || player.ExfiltrationPoint != null && (player.ExfiltrationPoint != exit || !exit.Entered.Contains(player) || !LiveContact(player, box))
                 || exit.QueuedPlayers.Contains(player.ProfileId)
-                || exit.HasMetRequirements(player.ProfileId) || exit.Status == EExfiltrationStatus.Countdown || Inside(player.Position)) return false;
+                || exit.HasMetRequirements(player.ProfileId) || exit.Status == EExfiltrationStatus.Countdown || Inside(player.Position))
+            {
+                return false;
+            }
+
             if (exit.Settings.Name == "Alpinist_light")
             {
                 if (exit.Settings.ExfiltrationType != EExfiltrationType.Individual || exit.Status != EExfiltrationStatus.RegularMode
-                    || player.InventoryController?.Inventory?.Equipment?.GetSlot(EquipmentSlot.ArmorVest)?.ContainedItem == null) return false;
+                    || player.InventoryController?.Inventory?.Equipment?.GetSlot(EquipmentSlot.ArmorVest)?.ContainedItem == null)
+                {
+                    return false;
+                }
+
                 foreach (var requirement in exit.Requirements)
-                    if (requirement is EmptySlotRequirement empty && empty.RequiredSlot == EquipmentSlot.ArmorVest && !empty.Met(player, exit)) return true;
+                {
+                    if (requirement is EmptySlotRequirement empty && empty.RequiredSlot == EquipmentSlot.ArmorVest && !empty.Met(player, exit))
+                    {
+                        return true;
+                    }
+                }
+
                 return false;
             }
             return player.Side is EPlayerSide.Bear or EPlayerSide.Usec && exit.InfiltrationMatch(player)
@@ -149,7 +198,11 @@ namespace MiyakoCarryService.Client.Datas
                 || exit.Status != EExfiltrationStatus.UncompleteRequirements || exit.Settings.ExfiltrationType != EExfiltrationType.SharedTimer
                 || exit.Requirements is not [TrainRequirement train] || train.Locomotive == null
                 || train.Locomotive.TravelState.Value != EFT.MovingPlatforms.Locomotive.ETravelState.NotStarted
-                || exit.HasMetRequirements(player.ProfileId) || exit.QueuedPlayers.Contains(player.ProfileId)) return false;
+                || exit.HasMetRequirements(player.ProfileId) || exit.QueuedPlayers.Contains(player.ProfileId))
+            {
+                return false;
+            }
+
             var car = exit.GetComponent<BoxCollider>();
             return car != null && car != shape && car.enabled && car.gameObject.activeInHierarchy && !BodyContact(player, car, player.Position);
         }
@@ -163,7 +216,11 @@ namespace MiyakoCarryService.Client.Datas
         internal BoxCollider BusTrigger(string map)
         {
             var point = TransitPoint;
-            if (map != "bigmap" || point == null || !point.IsActive || point.parameters.name != "CUS_TRANSIT_42") return null;
+            if (map != "bigmap" || point == null || !point.IsActive || point.parameters.name != "CUS_TRANSIT_42")
+            {
+                return null;
+            }
+
             var box = point.GetComponent<BoxCollider>();
             return box != null && box.enabled && box.isTrigger && box.gameObject.activeInHierarchy
                 && CustomsBus(map, point.parameters.name, point.parameters.id, point.parameters.location, box.bounds.center) ? box : null;
@@ -195,7 +252,11 @@ namespace MiyakoCarryService.Client.Datas
             if (!Physics.Raycast(probe, Vector3.down, out var hit, bounds.size.y, LayersMaskController.PlayerStaticCollisionsMask,
                 QueryTriggerInteraction.Ignore) || hit.normal.y < 0.75f || hit.collider.GetComponentInParent<Door>() != null
                 || !BusLevel(hit.point.y) || !TrapAvoidanceMgr.Contains(box, hit.point + Vector3.up * 0.75f)
-                || !NavGapDetector.CanStand(hit.point) || TrapAvoidanceMgr.Blocked(hit.point, hit.point, owner)) return false;
+                || !NavGapDetector.CanStand(hit.point) || TrapAvoidanceMgr.Blocked(hit.point, hit.point, owner))
+            {
+                return false;
+            }
+
             floor = hit.point;
             return true;
         }
@@ -255,12 +316,20 @@ namespace MiyakoCarryService.Client.Datas
                 var size = Vector3.Scale(box.size, transform.lossyScale) * 0.5f;
                 var x = Mathf.Abs(size.x);
                 var z = Mathf.Abs(size.z);
-                if (Mathf.Min(x, z) <= 0.25f) return false;
+                if (Mathf.Min(x, z) <= 0.25f)
+                {
+                    return false;
+                }
+
                 var axis = Vector3.ProjectOnPlane(x > z ? transform.right : transform.forward, Vector3.up).normalized;
                 var across = Vector3.Cross(Vector3.up, axis);
                 var slot = (index - 1) / 5;
                 var offset = ShoulderOffset((index - 1) % 5, owner.GetPlayer.MovementContext.CharacterController.radius);
-                if (offset < 0f) return false;
+                if (offset < 0f)
+                {
+                    return false;
+                }
+
                 var (a, b) = BusPerimeter(slot, Mathf.Min(x, z), Mathf.Max(x, z));
                 outward = (slot < 30 ? across : axis) * (slot % 2 == 0 ? 1f : -1f);
                 probe = box.bounds.center + across * a + axis * b + outward * offset;
@@ -270,7 +339,11 @@ namespace MiyakoCarryService.Client.Datas
                 || !BodyContact(owner.GetPlayer, box, floor) || !NavGapDetector.CanStand(floor)
                 || !NavMesh.SamplePosition(floor + outward, out var mesh, 0.75f, -1)
                 || !NavGapDetector.Supported(mesh.position, out edge) || !NavBridge.Arrived(edge, mesh.position, 0.2f)
-                || NavGapExecutor.IsVaultBlacklisted(edge)) return false;
+                || NavGapExecutor.IsVaultBlacklisted(edge))
+            {
+                return false;
+            }
+
             return ShoulderWalk(owner, box, edge, floor);
         }
 
@@ -278,14 +351,40 @@ namespace MiyakoCarryService.Client.Datas
         {
             floor = default;
             var box = BusTrigger(owner.GetPlayer.Location);
-            if (box == null) return false;
+            if (box == null)
+            {
+                return false;
+            }
+
             for (var i = 0; i < ShoulderCount; i++)
-                if (Shoulder(owner, box, i, out _, out floor)) return true;
+            {
+                if (Shoulder(owner, box, i, out _, out floor))
+                {
+                    return true;
+                }
+            }
+
             for (var i = 0; i < 10; i++)
-                if (BusFloor(owner, box, LandingProbe(i), out floor)) return true;
-            if (BusFloor(owner, box, box.bounds.center, out floor)) return true;
+            {
+                if (BusFloor(owner, box, LandingProbe(i), out floor))
+                {
+                    return true;
+                }
+            }
+
+            if (BusFloor(owner, box, box.bounds.center, out floor))
+            {
+                return true;
+            }
+
             for (var i = 10; i < 68; i++)
-                if (BusEntrance(owner, box, i, out _, out floor, out _, out _)) return true;
+            {
+                if (BusEntrance(owner, box, i, out _, out floor, out _, out _))
+                {
+                    return true;
+                }
+            }
+
             return false;
         }
 
@@ -310,20 +409,32 @@ namespace MiyakoCarryService.Client.Datas
                 inner = row + across * 0.4f;
             }
             issue = "floor";
-            if (!BusFloor(owner, box, inner, out floor)) return false;
+            if (!BusFloor(owner, box, inner, out floor))
+            {
+                return false;
+            }
+
             if (!sideDoor && (!Inside(floor + Vector3.right * 0.4f) || !Inside(floor - Vector3.right * 0.4f)
-                || !Inside(floor + Vector3.forward * 0.4f) || !Inside(floor - Vector3.forward * 0.4f))) return false;
+                || !Inside(floor + Vector3.forward * 0.4f) || !Inside(floor - Vector3.forward * 0.4f)))
+            {
+                return false;
+            }
+
             issue = "edge";
             if (!NavMesh.SamplePosition(outer, out var mesh, sideDoor ? 0.65f : 0.4f, -1)
                 || !NavGapDetector.Supported(mesh.position, out edge) || Mathf.Abs(edge.y - outer.y) > 0.6f
-                || Inside(edge) || !NavGapDetector.CanStand(edge) || NavGapExecutor.IsVaultBlacklisted(edge)) return false;
+                || Inside(edge) || !NavGapDetector.CanStand(edge) || NavGapExecutor.IsVaultBlacklisted(edge))
+            {
+                return false;
+            }
+
             return NavGapDetector.BusClear(owner, edge, floor, sideDoor, out face, out issue);
         }
 
         public override string GetActionName() => TransitPoint.parameters.description.McsLocalized();
 
         public override string GetActionTargetName(Vector3 myPlayerPos) => string.Format(Locales.GETACTIONTARGETNAME_TARGETNAME.McsLocalized(), Mathf.RoundToInt(Vector3.Distance(myPlayerPos, TransitPoint.gameObject.transform.position)));
-        
+
         public override bool IsDisabled() => TransitPoint == null || !TransitPoint.IsActive;
 
         public override void Dispose()

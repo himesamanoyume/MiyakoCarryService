@@ -12,7 +12,11 @@ namespace MiyakoCarryService.Client.Utils
 
         public static void Add(VaultHint hint)
         {
-            if (hint == null || (hint.EndPos - hint.StartPos).sqrMagnitude < 0.09f) return;
+            if (hint == null || (hint.EndPos - hint.StartPos).sqrMagnitude < 0.09f)
+            {
+                return;
+            }
+
             var start = hint.StartPos;
             start.y = 0f;
             for (var i = 0; i < _hints.Count; i++)
@@ -27,7 +31,11 @@ namespace MiyakoCarryService.Client.Utils
                 }
             }
 
-            if (_hints.Count >= 128) _hints.RemoveAt(0);
+            if (_hints.Count >= 128)
+            {
+                _hints.RemoveAt(0);
+            }
+
             _hints.Add(hint);
         }
 
@@ -44,9 +52,17 @@ namespace MiyakoCarryService.Client.Utils
             var best = float.MaxValue;
             foreach (var candidate in _hints)
             {
-                if (candidate.Expires > 0f && Time.time > candidate.Expires || !includePassages && candidate.Type is not (Enums.ENavGapType.Vault or Enums.ENavGapType.StepUp)) continue;
+                if (candidate.Expires > 0f && Time.time > candidate.Expires || !includePassages && candidate.Type is not (Enums.ENavGapType.Vault or Enums.ENavGapType.StepUp))
+                {
+                    continue;
+                }
+
                 var toStart = candidate.StartPos - anchor;
-                if (Mathf.Abs(toStart.y) > 0.75f) continue;
+                if (Mathf.Abs(toStart.y) > 0.75f)
+                {
+                    continue;
+                }
+
                 toStart.y = 0f;
                 var distance = toStart.magnitude;
                 if (distance > maxDistance)
