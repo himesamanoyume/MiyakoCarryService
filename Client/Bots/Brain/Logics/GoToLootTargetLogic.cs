@@ -32,22 +32,37 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             _nextCheck = 0f;
             _sprint = false;
             var state = BotOwner.GetMcsBotPlayerData();
-            if (state?.LootingTarget == null || state.IsLooting) return;
+            if (state?.LootingTarget == null || state.IsLooting)
+            {
+                return;
+            }
+
             state.IsLooting = true;
             BotOwner.TalkMsg(new McsMsg { PhraseTrigger = EPhraseTrigger.GoLoot });
         }
 
         public override void Update(CustomLayer.ActionData data)
         {
-            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
+            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner))
+            {
+                return;
+            }
+
             var state = BotOwner.GetMcsBotPlayerData();
-            if (state == null || !state.IsLooting || state.IsTaskRunning) return;
+            if (state == null || !state.IsLooting || state.IsTaskRunning)
+            {
+                return;
+            }
 
             var now = Time.time;
             if (now >= _nextCheck)
             {
                 _nextCheck = now + 0.25f;
-                if (!state.KeepLootAfterContact()) return;
+                if (!state.KeepLootAfterContact())
+                {
+                    return;
+                }
+
                 if (!state.TryGetLootPosition(out var position))
                 {
                     state.FinishLoot(true);
@@ -94,7 +109,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     Keys = [item.Name, $"{target.Offer.Price} {target.Offer.CurrencySignal}"]
                 });
                 await Task.Delay(1000, token);
-                if (!state.TryGetLootPosition(out _) || item.Parent == null) return;
+                if (!state.TryGetLootPosition(out _) || item.Parent == null)
+                {
+                    return;
+                }
+
                 var player = BotOwner.GetPlayer;
                 var rootItem = item.GetRootItem();
                 if (rootItem == null || rootItem.Owner == null)
@@ -109,7 +128,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 }
 
                 var ownerWorldData = Singleton<GameWorld>.Instance.FindOwnerWithWorldData(rootItem.Owner.ID);
-                if (ownerWorldData == null || ownerWorldData.Key == null) return;
+                if (ownerWorldData == null || ownerWorldData.Key == null)
+                {
+                    return;
+                }
+
                 var ownerTransform = ownerWorldData.Value.Transform;
                 if (ownerTransform == null)
                 {
@@ -142,7 +165,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     await Task.Delay(3000, token);
                 }
 
-                if (!state.TryGetLootPosition(out var pos) || Vector3.Distance(pos, BotOwner.Position) > 3f) return;
+                if (!state.TryGetLootPosition(out var pos) || Vector3.Distance(pos, BotOwner.Position) > 3f)
+                {
+                    return;
+                }
+
                 if (item.QuestItem)
                 {
                     BotOwner.TalkMsg(new McsMsg
@@ -157,7 +184,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 token.ThrowIfCancellationRequested();
                 if (taken)
                 {
-                    if (item?.TryCast<Meds>() != null && !BotOwner.Medecine.Using) BotOwner.Medecine.FirstAid.McsRefreshMeds();
+                    if (item?.TryCast<Meds>() != null && !BotOwner.Medecine.Using)
+                    {
+                        BotOwner.Medecine.FirstAid.McsRefreshMeds();
+                    }
+
                     BotOwner.TalkMsg(new McsMsg
                     {
                         PhraseTrigger = EPhraseTrigger.LootGeneric,
@@ -177,7 +208,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 {
                     await Task.Delay(2000, token);
                     var interactionResult2 = new InteractionResult(EInteractionType.Close);
-                    if (lootableContainer != null) lootableContainer.Interact(interactionResult2);
+                    if (lootableContainer != null)
+                    {
+                        lootableContainer.Interact(interactionResult2);
+                    }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)

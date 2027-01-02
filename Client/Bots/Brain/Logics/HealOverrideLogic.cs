@@ -8,7 +8,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 {
     public class HealOverrideLogic : HealNode
     {
-        private static readonly Action McsHealCallback = () => { };
+        private static readonly Action _mcsHealCallback = () => { };
 
         private GoToSomePoint _baseLogic;
 
@@ -50,19 +50,19 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             {
                 _baseLogic.UpdateNodeByMain(null);
                 _owner.SetPose(1f);
-                firstAid.TryApplyToCurrentPart(new Il2CppSystem.Nullable<int>(), McsHealCallback);
+                firstAid.TryApplyToCurrentPart(new Il2CppSystem.Nullable<int>(), _mcsHealCallback);
             }
             else if (_owner.Medecine.SurgicalKit.ShallStartUse())
             {
                 _owner.StopMove();
                 _owner.SetPose(0f);
-                _owner.Medecine.SurgicalKit.ApplyToCurrentPart(McsHealCallback);
+                _owner.Medecine.SurgicalKit.ApplyToCurrentPart(_mcsHealCallback);
             }
             else if (shallStartUse)
             {
                 _baseLogic.UpdateNodeByMain(null);
                 _owner.SetPose(1f);
-                firstAid.TryApplyToCurrentPart(new Il2CppSystem.Nullable<int>(), McsHealCallback);
+                firstAid.TryApplyToCurrentPart(new Il2CppSystem.Nullable<int>(), _mcsHealCallback);
             }
             _owner.Sprint(false);
         }

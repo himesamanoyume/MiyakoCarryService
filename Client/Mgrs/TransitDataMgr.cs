@@ -31,7 +31,11 @@ namespace MiyakoCarryService.Client.Mgrs
 
         private void ReleasePort()
         {
-            if (_events != null && _access != null) _events.OnTerminalTransitAccessGained -= _access;
+            if (_events != null && _access != null)
+            {
+                _events.OnTerminalTransitAccessGained -= _access;
+            }
+
             _events = null;
             _access = null;
             _authorized = null;
@@ -51,10 +55,16 @@ namespace MiyakoCarryService.Client.Mgrs
                 if (data != null)
                 {
                     _datas.Add(data);
-                    if (transitPoint.parameters.name == "SHO_TRANSIT_25" && _events == null && Singleton<GlobalEventDispatcher>.Instantiated)
+                    if (data.IsPort && _events == null && Singleton<GlobalEventDispatcher>.Instantiated)
                     {
                         _events = Singleton<GlobalEventDispatcher>.Instance;
-                        _access = (Action<Player>)(who => { if (who != null && who.IsYourPlayer && who.Location == "Shoreline") _authorized = who; });
+                        _access = player =>
+                        {
+                            if (player != null && player.IsYourPlayer && player.Location == "Shoreline")
+                            {
+                                _authorized = player;
+                            }
+                        };
                         _events.OnTerminalTransitAccessGained += _access;
                     }
                 }

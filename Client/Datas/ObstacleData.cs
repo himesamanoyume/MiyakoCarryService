@@ -42,7 +42,9 @@ namespace MiyakoCarryService.Client.Datas
                 var y = matrix.MultiplyVector(Vector3.up).normalized;
                 var z = matrix.MultiplyVector(Vector3.forward).normalized;
                 if (Mathf.Abs(Vector3.Dot(x, z)) > 0.01f || Mathf.Abs(Vector3.Dot(x, y)) > 0.01f || Mathf.Abs(Vector3.Dot(y, z)) > 0.01f)
+                {
                     return new Area(Matrix4x4.identity, box.bounds.center, box.bounds.size, false, sniper, sheared: box, mine: mine, margin: padding);
+                }
                 // 旋转与尺寸分离，避免缩小的碰撞盒同时缩掉制动余量。
                 return new Area(Matrix4x4.Rotate(transform.rotation), transform.TransformPoint(box.center), Vector3.Scale(box.size, scale),
                     false, sniper, mine: mine, margin: padding);
@@ -84,7 +86,11 @@ namespace MiyakoCarryService.Client.Datas
 
             private static bool Clip(float a, float b, float half, ref float enter, ref float leave)
             {
-                if (a == b) return Mathf.Abs(a) < half;
+                if (a == b)
+                {
+                    return Mathf.Abs(a) < half;
+                }
+
                 var t1 = (-half - a) / (b - a);
                 var t2 = (half - a) / (b - a);
                 enter = Mathf.Max(enter, Mathf.Min(t1, t2));
@@ -102,12 +108,20 @@ namespace MiyakoCarryService.Client.Datas
                     var clearance = Mathf.Max(_half.y - _physical.y, Mathf.Max(_half.x - _physical.x, _half.z - _physical.z)) + 0.2f;
                     bounds.Expand(2f * clearance);
                     var span = to - from;
-                    if (!bounds.Contains(from) && (!bounds.IntersectRay(new Ray(from, span), out var near) || near > span.magnitude)) return false;
+                    if (!bounds.Contains(from) && (!bounds.IntersectRay(new Ray(from, span), out var near) || near > span.magnitude))
+                    {
+                        return false;
+                    }
+
                     var count = Mathf.Max(1, Mathf.CeilToInt(span.magnitude / 0.4f));
                     for (var i = 0; i <= count; i++)
                     {
                         var foot = Vector3.Lerp(from, to, (float)i / count);
-                        if ((_sheared.ClosestPoint(foot) - foot).sqrMagnitude > clearance * clearance) continue;
+                        if ((_sheared.ClosestPoint(foot) - foot).sqrMagnitude > clearance * clearance)
+                        {
+                            continue;
+                        }
+
                         enter = leave = (float)i / count;
                         return true;
                     }
@@ -117,7 +131,11 @@ namespace MiyakoCarryService.Client.Datas
                 var b = to - Center + Vector3.up * _bodyOffset;
                 if (Mathf.Min(a.x, b.x) > _extent.x || Mathf.Max(a.x, b.x) < -_extent.x
                     || Mathf.Min(a.z, b.z) > _extent.z || Mathf.Max(a.z, b.z) < -_extent.z
-                    || Mathf.Min(a.y, b.y) > _extent.y || Mathf.Max(a.y, b.y) < -_extent.y) return false;
+                    || Mathf.Min(a.y, b.y) > _extent.y || Mathf.Max(a.y, b.y) < -_extent.y)
+                {
+                    return false;
+                }
+
                 a = _inverse.MultiplyVector(a);
                 b = _inverse.MultiplyVector(b);
                 return Clip(a.x, b.x, _half.x, ref enter, ref leave) && Clip(a.z, b.z, _half.z, ref enter, ref leave)
@@ -127,24 +145,52 @@ namespace MiyakoCarryService.Client.Datas
             // 出生在危险区内时允许沿同侧向外移动，不能把一次穿过整个盒子的路线当作脱困。
             internal bool MovingOut(Vector3 from, Vector3 to)
             {
-                if (_sheared != null || Sniper != null || _bodyOffset > 0f && !Wire) return false;
+                if (_sheared != null || Sniper != null || _bodyOffset > 0f && !Wire)
+                {
+                    return false;
+                }
+
                 var a = _inverse.MultiplyVector(from - Center + Vector3.up * _bodyOffset);
                 var b = _inverse.MultiplyVector(to - Center + Vector3.up * _bodyOffset);
-                if (Mathf.Abs(a.x) >= _half.x || Mathf.Abs(a.y) >= _half.y || Mathf.Abs(a.z) >= _half.z) return false;
-                if (from == to) return false;
-                if (Minefield) return MineGain(from, to) > 0.005f;
-                if (_borderOnly) return (from - to).sqrMagnitude <= 9f && Mathf.Abs(from.y - to.y) <= 0.5f
+                if (Mathf.Abs(a.x) >= _half.x || Mathf.Abs(a.y) >= _half.y || Mathf.Abs(a.z) >= _half.z)
+                {
+                    return false;
+                }
+
+                if (from == to)
+                {
+                    return false;
+                }
+
+                if (Minefield)
+                {
+                    return MineGain(from, to) > 0.005f;
+                }
+
+                if (_borderOnly)
+                {
+                    return (from - to).sqrMagnitude <= 9f && Mathf.Abs(from.y - to.y) <= 0.5f
                     && (Outward(a.x, b.x, _physical.x, _half.x) || Outward(a.z, b.z, _physical.z, _half.z));
+                }
+
                 return Vector3.Dot(a, b - a) >= 0f && (Mathf.Abs(b.x) >= _half.x || Mathf.Abs(b.y) >= _half.y || Mathf.Abs(b.z) >= _half.z);
             }
 
             // 只能从实物外侧向同侧退。斜向跨角时还要保证与实体的净距在整段上递增。
             internal float MineGain(Vector3 from, Vector3 to)
             {
-                if (!Minefield || _sheared != null || (from - to).sqrMagnitude > 9f || Mathf.Abs(from.y - to.y) > 0.5f) return 0f;
+                if (!Minefield || _sheared != null || (from - to).sqrMagnitude > 9f || Mathf.Abs(from.y - to.y) > 0.5f)
+                {
+                    return 0f;
+                }
+
                 var a = _inverse.MultiplyVector(from - Center);
                 var b = _inverse.MultiplyVector(to - Center);
-                if (Mathf.Abs(a.x) >= _half.x || Mathf.Abs(a.y) >= _half.y || Mathf.Abs(a.z) >= _half.z) return 0f;
+                if (Mathf.Abs(a.x) >= _half.x || Mathf.Abs(a.y) >= _half.y || Mathf.Abs(a.z) >= _half.z)
+                {
+                    return 0f;
+                }
+
                 var dx = a.x - Mathf.Clamp(a.x, -_physical.x, _physical.x);
                 var dz = a.z - Mathf.Clamp(a.z, -_physical.z, _physical.z);
                 var distance = Mathf.Sqrt(dx * dx + dz * dz);
@@ -156,9 +202,17 @@ namespace MiyakoCarryService.Client.Datas
 
             internal bool NearToxic(Vector3 feet)
             {
-                if (!Toxic) return false;
+                if (!Toxic)
+                {
+                    return false;
+                }
+
                 var delta = feet + Vector3.up * _bodyOffset - Center;
-                if (Mathf.Abs(delta.y) > _extent.y + 0.65f) return false;
+                if (Mathf.Abs(delta.y) > _extent.y + 0.65f)
+                {
+                    return false;
+                }
+
                 var dx = Mathf.Max(0f, Mathf.Abs(delta.x) - _extent.x);
                 var dz = Mathf.Max(0f, Mathf.Abs(delta.z) - _extent.z);
                 return dx * dx + dz * dz <= 16f;
@@ -178,26 +232,51 @@ namespace MiyakoCarryService.Client.Datas
                 var center = Center - Vector3.up * _bodyOffset;
                 void Slice(Vector3 edge, Vector3 u, Vector3 v)
                 {
-                    if (Mathf.Abs(edge.y) < 0.00001f) return;
-                    for (var i = -1; i <= 1; i += 2)
-                    for (var j = -1; j <= 1; j += 2)
+                    if (Mathf.Abs(edge.y) < 0.00001f)
                     {
-                        var p = center + i * u + j * v;
-                        var t = (height - p.y) / edge.y;
-                        if (Mathf.Abs(t) > 1f) continue;
-                        p += edge * t;
-                        if (!points.Contains(p)) points.Add(p);
+                        return;
+                    }
+
+                    for (var i = -1; i <= 1; i += 2)
+                    {
+                        for (var j = -1; j <= 1; j += 2)
+                        {
+                            var p = center + i * u + j * v;
+                            var t = (height - p.y) / edge.y;
+                            if (Mathf.Abs(t) > 1f)
+                            {
+                                continue;
+                            }
+
+                            p += edge * t;
+                            if (!points.Contains(p))
+                            {
+                                points.Add(p);
+                            }
+                        }
                     }
                 }
                 Slice(_x, _y, _z);
                 Slice(_y, _x, _z);
                 Slice(_z, _x, _y);
-                if (points.Count < 3) return points;
+                if (points.Count < 3)
+                {
+                    return points;
+                }
+
                 var pivot = Vector3.zero;
-                foreach (var p in points) pivot += p;
+                foreach (var p in points)
+                {
+                    pivot += p;
+                }
+
                 pivot /= points.Count;
                 points.Sort((a, b) => Mathf.Atan2(a.z - pivot.z, a.x - pivot.x).CompareTo(Mathf.Atan2(b.z - pivot.z, b.x - pivot.x)));
-                for (var i = 0; i < points.Count; i++) points[i] += (points[i] - pivot).normalized * 0.12f;
+                for (var i = 0; i < points.Count; i++)
+                {
+                    points[i] += (points[i] - pivot).normalized * 0.12f;
+                }
+
                 return points;
             }
         }

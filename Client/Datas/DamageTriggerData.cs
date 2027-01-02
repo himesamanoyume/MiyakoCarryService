@@ -20,7 +20,10 @@ namespace MiyakoCarryService.Client.Datas
 
         internal void RefreshShapes()
         {
-            if (DamageTrigger != null) _colliders = DamageTrigger.GetComponentsInChildren<Collider>(true).ToList();
+            if (DamageTrigger != null)
+            {
+                _colliders = DamageTrigger.GetComponentsInChildren<Collider>(true).ToList();
+            }
         }
 
         public override string GetActionName()

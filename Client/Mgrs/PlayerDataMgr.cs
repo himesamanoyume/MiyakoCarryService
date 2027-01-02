@@ -127,10 +127,18 @@ namespace MiyakoCarryService.Client.Mgrs
                             mcsBotPlayerData.IsLooting = false;
                             continue;
                         }
-                        if (mcsBotPlayerData.IsTaskRunning) continue;
+                        if (mcsBotPlayerData.IsTaskRunning)
+                        {
+                            continue;
+                        }
+
                         if (mcsBotPlayerData.LootingTarget != null)
                         {
-                            if (mcsBotPlayerData.TryGetLootPosition(out _)) continue;
+                            if (mcsBotPlayerData.TryGetLootPosition(out _))
+                            {
+                                continue;
+                            }
+
                             mcsBotPlayerData.FinishLoot(true);
                         }
 
@@ -422,7 +430,11 @@ namespace MiyakoCarryService.Client.Mgrs
 
         public override void OnRaidEnded()
         {
-            foreach (var state in GetMcsBotPlayerDatas()) state.IsLooting = false;
+            foreach (var state in GetMcsBotPlayerDatas())
+            {
+                state.IsLooting = false;
+            }
+
             base.OnRaidEnded();
             _visibleDatas.Clear();
         }

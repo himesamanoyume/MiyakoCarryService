@@ -15,9 +15,9 @@ namespace MiyakoCarryService.Client.Models
         internal Collider Sill;
         internal EFT.Interactive.Door Door;
         internal BoxCollider Trigger;
-        internal BoxCollider Basement;
+        internal BoxCollider ReturnReference;
         internal Datas.TransitData Transit;
-        internal Datas.ExfilData Signal;
+        internal Datas.ExfilData GroundExit;
         internal EFT.Interactive.ExfiltrationPoint Train;
         internal EFT.Interactive.ExfiltrationPoint Cabin;
         internal bool LeavingCabin;

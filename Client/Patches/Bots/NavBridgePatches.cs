@@ -40,7 +40,11 @@ namespace MiyakoCarryService.Client.Patches.Bots
         [PatchPrefix]
         public static bool Prefix(Player __instance, Vector3 position)
         {
-            if (!__instance.IsAI) Utils.PlayerVaultHintRecorder.Forget(__instance.MovementContext);
+            if (!__instance.IsAI)
+            {
+                Utils.PlayerVaultHintRecorder.Forget(__instance.MovementContext);
+            }
+
             var botOwner = __instance.AIData?.BotOwner;
             if (botOwner == null)
             {
@@ -76,7 +80,10 @@ namespace MiyakoCarryService.Client.Patches.Bots
             }
 
 #if DEBUG
-            if (distance > 0.35f) McsSubsystemBootstrap.OnNavTeleport?.Invoke(botOwner);
+            if (distance > 0.35f)
+            {
+                McsSubsystemBootstrap.OnNavTeleport?.Invoke(botOwner);
+            }
 #endif
             return true;
         }
@@ -178,7 +185,10 @@ namespace MiyakoCarryService.Client.Patches.Bots
         [PatchPostfix]
         public static void Postfix(EFT.Interactive.DamageTrigger __instance)
         {
-            if (TrapAvoidanceMgr.Current != null) Utils.MgrAccessor.Get<DamageTriggerDataMgr>()?.Register(__instance);
+            if (TrapAvoidanceMgr.Current != null)
+            {
+                Utils.MgrAccessor.Get<DamageTriggerDataMgr>()?.Register(__instance);
+            }
         }
     }
 
@@ -203,7 +213,11 @@ namespace MiyakoCarryService.Client.Patches.Bots
         {
             var owner = __instance._owner;
             var traps = TrapAvoidanceMgr.Current;
-            if (traps == null || owner == null || !owner.IsMcsBotPlayer || owner.IsDead || owner.GetPlayer == null) return;
+            if (traps == null || owner == null || !owner.IsMcsBotPlayer || owner.IsDead || owner.GetPlayer == null)
+            {
+                return;
+            }
+
             traps.CheckPath(owner, __instance.ActualPathController);
         }
 

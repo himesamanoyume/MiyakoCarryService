@@ -36,7 +36,11 @@ namespace MiyakoCarryService.Client.Utils
 
         public static void ApplyAll(McsBotPlayerConfig config)
         {
-            if (config?.Extensions == null) return;
+            if (config?.Extensions == null)
+            {
+                return;
+            }
+
             foreach (var kvp in config.Extensions)
             {
                 if (_fields.TryGetValue(kvp.Key, out var field))
@@ -51,42 +55,42 @@ namespace MiyakoCarryService.Client.Utils
             return value switch
             {
                 bool b => new McsValue
-                    {
-                        Type = EMcsValueType.Bool,
-                        BoolValue = b
-                    },
+                {
+                    Type = EMcsValueType.Bool,
+                    BoolValue = b
+                },
                 int i => new McsValue
-                    {
-                        Type = EMcsValueType.Int,
-                        IntValue = i
-                    },
+                {
+                    Type = EMcsValueType.Int,
+                    IntValue = i
+                },
                 long l => new McsValue
-                    {
-                        Type = EMcsValueType.Long,
-                        IntValue = l
-                    },
+                {
+                    Type = EMcsValueType.Long,
+                    IntValue = l
+                },
                 float f => new McsValue
-                    {
-                        Type = EMcsValueType.Float,
-                        FloatValue = f
-                    },
+                {
+                    Type = EMcsValueType.Float,
+                    FloatValue = f
+                },
                 double d => new McsValue
-                    {
-                        Type = EMcsValueType.Double,
-                        DoubleValue = d
-                    },
+                {
+                    Type = EMcsValueType.Double,
+                    DoubleValue = d
+                },
                 string s => new McsValue
-                    {
-                        Type = EMcsValueType.String,
-                        StringValue = s ?? ""
-                    },
+                {
+                    Type = EMcsValueType.String,
+                    StringValue = s ?? ""
+                },
                 Enum e => new McsValue
-                    {
-                        Type = EMcsValueType.Enum,
-                        IntValue = Convert.ToInt64(e)
-                    },
+                {
+                    Type = EMcsValueType.Enum,
+                    IntValue = Convert.ToInt64(e)
+                },
                 _ => throw new NotSupportedException()
-                
+
             };
         }
 

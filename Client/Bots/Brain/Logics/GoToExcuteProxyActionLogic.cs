@@ -29,8 +29,16 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
         public override void Update(CustomLayer.ActionData data)
         {
-            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
-            if (BotOwner.GetMcsBotPlayerData()?.YieldToDoor() == true) return;
+            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner))
+            {
+                return;
+            }
+
+            if (BotOwner.GetMcsBotPlayerData()?.YieldToDoor() == true)
+            {
+                return;
+            }
+
             var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
             if (mcsBotPlayerData == null)
             {
@@ -45,9 +53,17 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 return;
             }
             if (mcsBotPlayerData.LabDevice is { } lab && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction)
-                && UpdateLab(mcsBotPlayerData, lab)) return;
+                && UpdateLab(mcsBotPlayerData, lab))
+            {
+                return;
+            }
+
             if (mcsBotPlayerData.D2Switch is { } d2 && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction)
-                && UpdateD2(mcsBotPlayerData, d2)) return;
+                && UpdateD2(mcsBotPlayerData, d2))
+            {
+                return;
+            }
+
             if (mcsBotPlayerData.BrakeUntil > UnityEngine.Time.time)
             {
                 BotOwner.Mover.Sprint(false);
@@ -66,13 +82,15 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
             if (!BotOwner.Memory.HaveEnemy && botWithin50 && leaderMovementContext.IsInPronePose)
             {
-                _baseLogic.ChecksWhileMoving(out _);;
+                _baseLogic.ChecksWhileMoving(out _);
+                ;
                 BotOwner.BotLight?.TurnOff(false, true);
                 BotOwner.GoToSomePointData.UpdateToGo(false, 0.4f, leaderMovementContext.PoseLevel);
             }
             else if (!BotOwner.Memory.HaveEnemy && botWithin50 && (leaderMovementContext.PoseLevel < 1f || leaderMovementContext.PoseLevel == 1f && leaderRelativeSpeed < 1f))
             {
-                _baseLogic.ChecksWhileMoving(out _);;
+                _baseLogic.ChecksWhileMoving(out _);
+                ;
                 BotOwner.BotLight?.TurnOff(false, true);
                 BotOwner.GoToSomePointData.UpdateToGo(false, Mathf.Max(0.4f, leaderMovementContext.CharacterMovementSpeed), leaderMovementContext.PoseLevel);
             }
@@ -115,7 +133,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 if (mcsBotPlayerData.Player.Location == "RezervBase" && mcsBotPlayerData.ProxyTargetId == Navigation.NavBridge.PowerSwitchId
                     && mcsBotPlayerData.HasIntent(Intents.ShouldInteractionProxyAction))
                 {
-                    if (!Navigation.NavBridge.InPowerRoom(BotOwner.Position) || !Navigation.NavBridge.Arrived(BotOwner.Position, targetPos.Value, 0.65f)) return;
+                    if (!Navigation.NavBridge.InPowerRoom(BotOwner.Position) || !Navigation.NavBridge.Arrived(BotOwner.Position, targetPos.Value, 0.65f))
+                    {
+                        return;
+                    }
+
                     if (Singleton<GameWorld>.Instance.FindInteractableObjectData(mcsBotPlayerData.ProxyTargetId) is not SwitchData power
                         || !power.PowerStance(mcsBotPlayerData.Player.Location, out var stance) || power.Switch.DoorState != EDoorState.Shut
                         || !Navigation.NavBridge.Arrived(BotOwner.Position, stance, 0.65f) || !mcsBotPlayerData.Player.MovementContext.IsGrounded
@@ -173,17 +195,33 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 BotOwner.StopMove();
                 if (button)
                 {
-                    if (point.Status == EExfiltrationStatus.Countdown) FinishDoor(state, true);
+                    if (point.Status == EExfiltrationStatus.Countdown)
+                    {
+                        FinishDoor(state, true);
+                    }
+
                     return true;
                 }
-                if (device.DoorState != EDoorState.Open || player.MovementContext.CanInteract != null) return true;
+                if (device.DoorState != EDoorState.Open || player.MovementContext.CanInteract != null)
+                {
+                    return true;
+                }
+
                 if (call != null && device != call)
                 {
-                    if (call.DoorState != EDoorState.Shut || !call.Operatable) return true;
+                    if (call.DoorState != EDoorState.Shut || !call.Operatable)
+                    {
+                        return true;
+                    }
+
                     if (state.LabCall != null)
                     {
                         var next = call.GetData();
-                        if (next == null || !next.LabReady(state.LeadPlayer, false, out _) || !next.LabStance(BotOwner, out var floor)) return true;
+                        if (next == null || !next.LabReady(state.LeadPlayer, false, out _) || !next.LabStance(BotOwner, out var floor))
+                        {
+                            return true;
+                        }
+
                         state.LabDevice = next;
                         state.DoorAttempts = 0;
                         state.ProxyTargetId = call.Id;
@@ -196,17 +234,29 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     }
                 }
                 else if (call != null ? !SwitchData.Called(point) : point.Status != EExfiltrationStatus.RegularMode
-                    || device.Id == SwitchData.Drain && point.Switch.DoorState != EDoorState.Open) return true;
+                    || device.Id == SwitchData.Drain && point.Switch.DoorState != EDoorState.Open)
+                {
+                    return true;
+                }
+
                 FinishDoor(state, true);
                 return true;
             }
             var at = BotOwner.Position;
             if (!Navigation.NavBridge.Arrived(at, target, 0.6f))
             {
-                if (BotOwner.Mover._lastTimePosChanged + 8f >= now) return false;
+                if (BotOwner.Mover._lastTimePosChanged + 8f >= now)
+                {
+                    return false;
+                }
+
                 state.MoveResetRequested = true;
                 BotOwner.Mover._lastTimePosChanged = now;
-                if (++state.DoorAttempts >= 3) FinishDoor(state, false);
+                if (++state.DoorAttempts >= 3)
+                {
+                    FinishDoor(state, false);
+                }
+
                 return true;
             }
             BotOwner.StopMove();
@@ -231,14 +281,29 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             if (!player.MovementContext.IsGrounded || player.MovementContext.CanInteract != null
                 || Vector3.Angle(Vector3.ProjectOnPlane(handle - at, Vector3.up), player.MovementContext.PlayerRealForward) > 35f)
             {
-                if (state.LabFaceUntil == 0f) state.LabFaceUntil = now + 5f;
-                if (now >= state.LabFaceUntil) FinishDoor(state, false);
+                if (state.LabFaceUntil == 0f)
+                {
+                    state.LabFaceUntil = now + 5f;
+                }
+
+                if (now >= state.LabFaceUntil)
+                {
+                    FinishDoor(state, false);
+                }
+
                 return true;
             }
             state.LabPoint = point;
             state.LabDeadline = now + 60f;
-            try { player.ExecuteInteraction(device, new InteractionResult(EInteractionType.Open)); }
-            catch (Exception e) { McsLogger.LogError(e); FinishDoor(state, false); }
+            try
+            {
+                player.ExecuteInteraction(device, new InteractionResult(EInteractionType.Open));
+            }
+            catch (Exception exception)
+            {
+                McsLogger.LogError(exception);
+                FinishDoor(state, false);
+            }
             return true;
         }
 
@@ -258,7 +323,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             if (state.D2Deadline > 0f)
             {
                 BotOwner.StopMove();
-                if (now < state.D2Review || player.MovementContext.CanInteract != null || device.DoorState != EDoorState.Open) return true;
+                if (now < state.D2Review || player.MovementContext.CanInteract != null || device.DoorState != EDoorState.Open)
+                {
+                    return true;
+                }
+
                 state.D2Review = now + 0.5f;
                 if (state.D2Next != null)
                 {
@@ -269,7 +338,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     }
                     var button = next.GetData();
                     if (button == null || !button.D2Ready(map, false, out _) || !button.D2Stance(out var stance)
-                        || TrapAvoidanceMgr.Blocked(stance, stance, BotOwner)) return true;
+                        || TrapAvoidanceMgr.Blocked(stance, stance, BotOwner))
+                    {
+                        return true;
+                    }
+
                     state.DoorAttempts = 0;
                     BotOwner.Mover._lastTimePosChanged = now;
                     state.D2Switch = button;
@@ -294,18 +367,29 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                         || !SwitchData.LinkedD2(map, device.PreviousSwitch, out var current) || current != device
                         || device.ExfiltrationPoint.Status != EExfiltrationStatus.RegularMode
                         || device.ExfiltrationPoint.GetData() is not { } exit || !exit.TryFloor(BotOwner, null, out var floor)
-                        || !exit.MatchesGoal(SwitchData.D2Exit, new(-121.479f,-17.001f,172.249f), floor)
-                        || !TriggerData.ClearLeg(BotOwner, at, floor, SwitchData.D2Exit, 25f)) return true;
+                        || !exit.MatchesGoal(SwitchData.D2Exit, new(-121.479f, -17.001f, 172.249f), floor)
+                        || !TriggerData.ClearLeg(BotOwner, at, floor, SwitchData.D2Exit, 25f))
+                    {
+                        return true;
+                    }
                 }
                 FinishDoor(state, true);
                 return true;
             }
             if (!Navigation.NavBridge.Arrived(at, state.TargetPos.Value, 0.6f))
             {
-                if (BotOwner.Mover._lastTimePosChanged + 8f >= now) return false;
+                if (BotOwner.Mover._lastTimePosChanged + 8f >= now)
+                {
+                    return false;
+                }
+
                 state.MoveResetRequested = true;
                 BotOwner.Mover._lastTimePosChanged = now;
-                if (++state.DoorAttempts >= 3) FinishDoor(state, false);
+                if (++state.DoorAttempts >= 3)
+                {
+                    FinishDoor(state, false);
+                }
+
                 return true;
             }
             BotOwner.StopMove();
@@ -324,14 +408,25 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             }
             if (player.MovementContext.CanInteract != null || Vector3.Angle(Vector3.ProjectOnPlane(handle - at, Vector3.up), player.MovementContext.PlayerRealForward) > 35f)
             {
-                if (state.D2Review == 0f) state.D2Review = now + 5f;
-                if (now >= state.D2Review) FinishDoor(state, false);
+                if (state.D2Review == 0f)
+                {
+                    state.D2Review = now + 5f;
+                }
+
+                if (now >= state.D2Review)
+                {
+                    FinishDoor(state, false);
+                }
+
                 return true;
             }
             state.D2Submitted = device.Id == SwitchData.D2Button ? device.ExfiltrationPoint : null;
             state.D2Deadline = now + (device.Id == SwitchData.D2Button ? 75f : linked != null ? 45f : 10f);
             state.D2Review = now + 0.25f;
-            try { player.ExecuteInteraction(device, new InteractionResult(EInteractionType.Open)); }
+            try
+            {
+                player.ExecuteInteraction(device, new InteractionResult(EInteractionType.Open));
+            }
             catch (Exception e)
             {
                 McsLogger.LogError(e);
@@ -351,7 +446,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             }
             if (state.DoorDeadline > 0f)
             {
-                if (now < state.DoorDeadline) return;
+                if (now < state.DoorDeadline)
+                {
+                    return;
+                }
+
                 data.Release(BotOwner);
                 if (state.ClearingGate || ++state.DoorAttempts >= 3 || !data.TryApproach(BotOwner, out var next, state.TargetPos))
                 {
@@ -370,13 +469,21 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             {
                 BotOwner.GoToSomePointData.UpdateToGo(false, 0.9f);
                 BotOwner.Steering.LookToMovingDirection();
-                if (BotOwner.Mover._lastTimePosChanged + 8f < now) state.DoorDeadline = now;
+                if (BotOwner.Mover._lastTimePosChanged + 8f < now)
+                {
+                    state.DoorDeadline = now;
+                }
+
                 return;
             }
             BotOwner.StopMove();
             if (state.ClearingGate && (!state.Player.MovementContext.IsGrounded || state.Player.CurrentManagedState?.TryCast<IdlePlayerState>() == null))
             {
-                if (BotOwner.Mover._lastTimePosChanged + 5f < now) FinishDoor(state, false);
+                if (BotOwner.Mover._lastTimePosChanged + 5f < now)
+                {
+                    FinishDoor(state, false);
+                }
+
                 return;
             }
             if (state.ClearingGate && (at.z < 66.45f || state.Player.ExfiltrationPoint != null
@@ -392,7 +499,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                 || !data.CanReachHandle(at, state.ClearingGate) || Vector3.Angle(Vector3.ProjectOnPlane(handle - at, Vector3.up), state.Player.MovementContext.PlayerRealForward) > 35f
                 || !data.Reserve(BotOwner))
             {
-                if (BotOwner.Mover._lastTimePosChanged + 5f < now) state.DoorDeadline = now;
+                if (BotOwner.Mover._lastTimePosChanged + 5f < now)
+                {
+                    state.DoorDeadline = now;
+                }
+
                 return;
             }
             // 仅显式代理命令沿用 MCS 的免钥匙开门；后续按真实门状态确认，旧回调不改新命令。
@@ -458,7 +569,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                         var version = mcsBotPlayerData.IntentVersion;
                         mcsBotPlayerData.Player.ExecuteInteraction(switchData.Switch, interactionResult);
                         await Task.Delay(1000);
-                        if (mcsBotPlayerData.IntentVersion == version) InteractionCallback(mcsBotPlayerData);
+                        if (mcsBotPlayerData.IntentVersion == version)
+                        {
+                            InteractionCallback(mcsBotPlayerData);
+                        }
                     }
                 }
                 else if (mcsBotPlayerData.HasIntent(Intents.ShouldStationaryWeaponProxyAction))
@@ -481,7 +595,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
                     {
                         stationary.SetTargetStationary(stationaryWeaponLink);
                     }
-                    
+
                     mcsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldUseStationaryWeapon, Intents.ShouldHoldPosition);
                     mcsBotPlayerData.TargetPos = null;
                 }

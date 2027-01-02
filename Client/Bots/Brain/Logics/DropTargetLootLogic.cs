@@ -20,7 +20,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
 
         public override void Update(CustomLayer.ActionData data)
         {
-            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner)) return;
+            if (Navigation.NavGapExecutor.ControlsMovement(BotOwner))
+            {
+                return;
+            }
+
             _baseLogic.UpdateNodeByMain(null);
             var mcsBotPlayerData = BotOwner.GetMcsBotPlayerData();
             if (mcsBotPlayerData == null)
@@ -60,7 +64,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             {
                 wantDropItem = mcsBotPlayerData.Player.InventoryController.FindItem<Item>(wantDropItemId);
             }
-            catch 
+            catch
             {
                 BotOwner.ExternalItemsController._pickUpedItems.Remove(wantDropItemId);
                 return;
@@ -76,7 +80,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Logics
             {
                 return;
             }
-            
+
             BotOwner.ExternalItemsController._pickUpedItems.Remove(wantDropLootData.Item.Id);
             mcsBotPlayerData.Player.InventoryController.ThrowItem(wantDropLootData.Item);
             await Task.Delay(500);

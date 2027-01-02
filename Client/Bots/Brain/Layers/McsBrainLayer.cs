@@ -59,7 +59,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 var grenade = BotOwner.BewareGrenade.McsShallRunAway();
                 if (grenade && BotOwner.BewareGrenade.GrenadeDangerPoint?.Grenade is { } danger && danger.TryCast<StunGrenade>() == null
                     && (BotOwner.FlashGrenade.IsFlashed || BotOwner.BotTurnAwayLight.IsActive))
+                {
                     return new Action(typeof(RunAwayGrenadeLogic), "Mcs:RunAwayGrenade");
+                }
 
                 if (BotOwner.FlashGrenade.IsFlashed)
                 {
@@ -113,7 +115,11 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                 RefreshCombatGoal(time, IsApproachingThreat());
                 goalEnemy = BotOwner.Memory.GoalEnemy;
                 var canShootNow = CanShootNow();
-                if (canShootNow) _lastCanShootTime = time;
+                if (canShootNow)
+                {
+                    _lastCanShootTime = time;
+                }
+
                 var fightActive = (goalEnemy != null && time - _lastCanShootTime <= (hasTravelTask ? 2f : 15f)) || IsApproachingThreat();
 
                 ReportFightState(fightActive, time);
@@ -129,7 +135,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         _nextUpdatePosTime = 0f;
                     }
                     if (McsBotPlayerData.UrgentWound)
+                    {
                         needHeal = McsBotPlayerData.ReadyToTreatWound;
+                    }
                 }
                 mcsLeadPlayerPos = BotOwner.GetMcsLeadPlayerPos(McsBotPlayerData);
                 sqrDistance = BotOwner.Position.McsSqrDistance(mcsLeadPlayerPos);
@@ -359,7 +367,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         // Turn toward the impact source without chasing an unseen player's live position.
                         return new Action(typeof(HoldPositionLogic), "Mcs:ReactToHit");
                     }
-                    if (goalEnemy.IsVisible || goalEnemy.HaveSeenPersonal) ReportFirstContact(goalEnemy, time);
+                    if (goalEnemy.IsVisible || goalEnemy.HaveSeenPersonal)
+                    {
+                        ReportFirstContact(goalEnemy, time);
+                    }
 
                     var haveBullets = BotOwner.WeaponManager.HaveBullets;
                     var enemyPosition = goalEnemy.IsVisible ? goalEnemy.CurrPosition : goalEnemy.PersonalLastPos;
@@ -444,7 +455,9 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         }
 
                         if (canMove && TryTurnCover(goalEnemy, mcsLeadPlayerPos, time))
+                        {
                             return new Action(typeof(GoToPointLogic), "Mcs:TurnCover");
+                        }
 
                         if (haveBullets && safeFire && canMove && botToEnemySqrDist <= 15f * 15f)
                         {
@@ -842,7 +855,10 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                         ApplyMovePoint();
                         return new Action(typeof(GoToPointLogic), "Mcs:WoundedCover");
                     }
-                    if (sqrDistance <= 16f && !tooClose) return new Action(typeof(HoldPositionLogic), "Mcs:WoundedHold");
+                    if (sqrDistance <= 16f && !tooClose)
+                    {
+                        return new Action(typeof(HoldPositionLogic), "Mcs:WoundedHold");
+                    }
                 }
                 TryRefreshLeadTarget(mcsLeadPlayerPos, time);
 

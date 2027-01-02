@@ -17,7 +17,7 @@ namespace MiyakoCarryService.Client.Misc
         {
             ClassInjector.RegisterTypeInIl2Cpp<McsAILeadPlayer>();
         }
-        
+
         public McsBotPlayerConfig McsBotPlayerConfig
         {
             get
@@ -56,7 +56,7 @@ namespace MiyakoCarryService.Client.Misc
         {
             ClassInjector.DerivedConstructorBody(this);
         }
-        
+
         public McsAILeadPlayer(Player player) : base(ClassInjector.DerivedConstructorPointer<McsAILeadPlayer>())
         {
             ClassInjector.DerivedConstructorBody(this);
@@ -207,7 +207,11 @@ namespace MiyakoCarryService.Client.Misc
 
                 foreach (var deadEnemy in deadEnemies)
                 {
-                    if (deadEnemy == null) continue;
+                    if (deadEnemy == null)
+                    {
+                        continue;
+                    }
+
                     _flankEnemies.Remove(deadEnemy.ProfileId);
                     _rushEnemies.Remove(deadEnemy.ProfileId);
                     if (botOwner.Memory.GoalEnemy?.Person?.Pointer == deadEnemy.Pointer)
@@ -295,20 +299,35 @@ namespace MiyakoCarryService.Client.Misc
 
             internal bool Accept(string id, float now, float distance, bool step)
             {
-                if (string.IsNullOrEmpty(id) || !(distance >= 0f) || float.IsInfinity(distance)) return false;
+                if (string.IsNullOrEmpty(id) || !(distance >= 0f) || float.IsInfinity(distance))
+                {
+                    return false;
+                }
+
                 var priority = step ? distance <= 4f ? 3 : 1 : distance <= 4f ? 5 : distance <= 15f ? 4 : 2;
-                if (now < _hold && priority <= _priority) return false;
+                if (now < _hold && priority <= _priority)
+                {
+                    return false;
+                }
+
                 var slot = 0;
                 for (var i = 0; i < _slots.Length; i++)
                 {
                     var old = _slots[i];
                     if (old.Id == id)
                     {
-                        if (now < old.Until && priority <= old.Priority) return false;
+                        if (now < old.Until && priority <= old.Priority)
+                        {
+                            return false;
+                        }
+
                         slot = i;
                         break;
                     }
-                    if (old.Until < _slots[slot].Until) slot = i;
+                    if (old.Until < _slots[slot].Until)
+                    {
+                        slot = i;
+                    }
                 }
                 _slots[slot] = (id, now + 3f, priority);
                 _hold = now + 0.8f;
@@ -324,7 +343,10 @@ namespace MiyakoCarryService.Client.Misc
         [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]
         internal void CalcGoalEnemy(Player seenEnemy, bool heardOnly)
         {
-            if (!heardOnly) CleanupDeadEnemies();
+            if (!heardOnly)
+            {
+                CleanupDeadEnemies();
+            }
 
             if (seenEnemy?.HealthController?.IsAlive != true || McsLeadPlayer?.BotsGroup == null)
             {
@@ -355,7 +377,11 @@ namespace MiyakoCarryService.Client.Misc
 
                 if (!botOwner.EnemiesController.EnemyInfos.TryGetValue(seenEnemy, out var enemyInfo))
                 {
-                    if (heardOnly) continue;
+                    if (heardOnly)
+                    {
+                        continue;
+                    }
+
                     if (!McsLeadPlayer.BotsGroup.Enemies.ContainsKey(seenEnemy) && Tools.TryMakeRoomForEnemy(McsLeadPlayer.BotsGroup))
                     {
                         McsLeadPlayer.BotsGroup.AddEnemy(seenEnemy);
@@ -412,7 +438,11 @@ namespace MiyakoCarryService.Client.Misc
             }
 
             enemyInfo = botOwner.EnemiesController.AddNew(botOwner.BotsGroup, seenEnemy, groupInfo);
-            if (enemyInfo == null) return false;
+            if (enemyInfo == null)
+            {
+                return false;
+            }
+
             botOwner.EnemiesController.SetInfo(seenEnemy, enemyInfo);
 
             // 原生 BotMemory.AddEnemy 会订阅 DiedEvent 自动回收，这里自己注册的同理补上，

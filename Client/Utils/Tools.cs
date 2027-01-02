@@ -215,7 +215,11 @@ namespace MiyakoCarryService.Client.Utils
                 if (!NavMesh.SamplePosition(point, out var hit, 1f, NavMesh.AllAreas)
                     || Mathf.Abs(hit.position.y - targetPos.y) > 0.6f || !NavGapDetector.CanStand(hit.position)
                     || Physics.Linecast(targetPos + Vector3.up, hit.position + Vector3.up, LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore)
-                    || TrapAvoidanceMgr.Blocked(hit.position, hit.position, botOwner)) continue;
+                    || TrapAvoidanceMgr.Blocked(hit.position, hit.position, botOwner))
+                {
+                    continue;
+                }
+
                 return hit.position;
             }
             return targetPos;

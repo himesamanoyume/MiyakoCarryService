@@ -40,14 +40,26 @@ namespace MiyakoCarryService.Client.Mgrs
         private static void ReviewExits(Player player, ExfiltrationPoint[] offered, ExfiltrationPoint[] registered)
         {
             if (registered == null || !TarkovApplication.Exist(out var app) || app.CurrentRaidSettings?.SelectedLocation is not { } map
-                || map.Id != player.Location || map.exits == null) return;
+                || map.Id != player.Location || map.exits == null)
+            {
+                return;
+            }
+
             var entry = player.Profile.Info.EntryPoint?.ToLowerInvariant();
             ExfiltrationPoint[] scene = null;
             foreach (var row in map.exits)
             {
-                if (row == null || string.IsNullOrEmpty(row.Name)) continue;
+                if (row == null || string.IsNullOrEmpty(row.Name))
+                {
+                    continue;
+                }
+
                 var selected = offered?.FirstOrDefault(x => x != null && x.Settings?.Name == row.Name);
-                if (selected != null && selected.Status != EExfiltrationStatus.NotPresent) continue;
+                if (selected != null && selected.Status != EExfiltrationStatus.NotPresent)
+                {
+                    continue;
+                }
+
                 var live = registered.Where(x => x != null && x.Settings?.Name == row.Name).ToArray();
                 var point = live.Length == 1 ? live[0] : null;
                 var matches = !string.IsNullOrEmpty(entry) && point?.EligibleEntryPoints?.Contains(entry) == true;
@@ -80,7 +92,10 @@ namespace MiyakoCarryService.Client.Mgrs
                 {
                     ExfiltrationPoint[] offered = exfiltrationController.EligiblePoints(player.Profile);
 #if DEBUG
-                    try { ReviewExits(player, offered, exfiltrationController.ExfiltrationPoints); }
+                    try
+                    {
+                        ReviewExits(player, offered, exfiltrationController.ExfiltrationPoints);
+                    }
                     catch (System.Exception e) { McsLogger.LogDebug($"[Nav] exit review: {e.Message}"); }
 #endif
                     foreach (var exfiltrationPoint in offered ?? System.Array.Empty<ExfiltrationPoint>())
@@ -99,7 +114,10 @@ namespace MiyakoCarryService.Client.Mgrs
                     for (int i = 0; registered != null && i < registered.Length && i < 31; i++)
                     {
                         var scavExfiltrationPoint = registered[i];
-                        if (scavExfiltrationPoint == null) continue;
+                        if (scavExfiltrationPoint == null)
+                        {
+                            continue;
+                        }
 #if DEBUG
                         if ((mask & (1 << i)) == 0)
                         {

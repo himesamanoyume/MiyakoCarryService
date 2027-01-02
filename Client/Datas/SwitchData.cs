@@ -14,7 +14,7 @@ namespace MiyakoCarryService.Client.Datas
         private Switch _switchRef;
         public Switch Switch => _switchRef;
 
-        public SwitchData(Switch @switch): base()
+        public SwitchData(Switch @switch) : base()
         {
             _switchRef = @switch;
         }
@@ -57,7 +57,11 @@ namespace MiyakoCarryService.Client.Datas
 
         private static Switch Next(Switch device, EInteractionType operation)
         {
-            if (device == null || device.NextSwitches is not { Length: 1 } links || links[0]?.Operation != operation) return null;
+            if (device == null || device.NextSwitches is not { Length: 1 } links || links[0]?.Operation != operation)
+            {
+                return null;
+            }
+
             var next = links[0].Switch;
             return next != null && next.PreviousSwitch == device ? next : null;
         }
@@ -72,7 +76,11 @@ namespace MiyakoCarryService.Client.Datas
                 || outside.PreviousSwitch is not { ContextMenuTip: "EXFIL_button_elevator" } power
                 || !LiftChain(exit.Settings.Name, power.Id, outside.Id, relay.Id, floor.Id)
                 || Next(power, EInteractionType.Unlock) != outside || Next(outside, EInteractionType.Open) != relay
-                || Next(relay, EInteractionType.Unlock) != floor) return false;
+                || Next(relay, EInteractionType.Unlock) != floor)
+            {
+                return false;
+            }
+
             call = outside;
             return true;
         }
@@ -87,7 +95,11 @@ namespace MiyakoCarryService.Client.Datas
             exit = null;
             call = null;
             var device = Switch;
-            if (device == null || !device.isActiveAndEnabled || LabExit(map, device.Id) is not { } name) return false;
+            if (device == null || !device.isActiveAndEnabled || LabExit(map, device.Id) is not { } name)
+            {
+                return false;
+            }
+
             if (device.ContextMenuTip is "EXFIL_button_call" or "EXFIL_button_elevator")
             {
                 var outside = device.ContextMenuTip == "EXFIL_button_call" ? device : Next(device, EInteractionType.Unlock);
@@ -98,9 +110,16 @@ namespace MiyakoCarryService.Client.Datas
             if (device.Id == Drain)
             {
                 trigger = Next(device, EInteractionType.Open);
-                if (device.ContextMenuTip != "EXFIL_button_pump" || trigger == null || trigger.Id != "00414") return false;
+                if (device.ContextMenuTip != "EXFIL_button_pump" || trigger == null || trigger.Id != "00414")
+                {
+                    return false;
+                }
             }
-            else if (device.ContextMenuTip != "EXFIL_button_gates") return false;
+            else if (device.ContextMenuTip != "EXFIL_button_gates")
+            {
+                return false;
+            }
+
             exit = trigger.ExfiltrationPoint;
             return exit != null && exit.isActiveAndEnabled && exit.Settings?.Name == name && exit.Switch == trigger
                 && trigger.TargetStatus == EExfiltrationStatus.RegularMode;
@@ -111,9 +130,21 @@ namespace MiyakoCarryService.Client.Datas
             call = null;
             if (lead == null || !LabLink(lead.Location, out var exit, out call) || !Switch.HasAuthority || !Switch.Operatable
                 || Switch.DoorState != EDoorState.Shut || exit.Status != EExfiltrationStatus.UncompleteRequirements
-                || !exit.InfiltrationMatch(lead)) return false;
-            if (call == null) return !linked && (Switch.Id != Drain || exit.Switch.DoorState == EDoorState.Shut);
-            if (exit.Switch.DoorState != EDoorState.Locked || exit.Switch.PreviousSwitch.DoorState != EDoorState.Shut) return false;
+                || !exit.InfiltrationMatch(lead))
+            {
+                return false;
+            }
+
+            if (call == null)
+            {
+                return !linked && (Switch.Id != Drain || exit.Switch.DoorState == EDoorState.Shut);
+            }
+
+            if (exit.Switch.DoorState != EDoorState.Locked || exit.Switch.PreviousSwitch.DoorState != EDoorState.Shut)
+            {
+                return false;
+            }
+
             return Switch == call ? !linked && call.PreviousSwitch.DoorState == EDoorState.Open : call.DoorState == EDoorState.Locked;
         }
 
@@ -121,7 +152,11 @@ namespace MiyakoCarryService.Client.Datas
         {
             stance = default;
             var device = Switch;
-            if (device == null) return false;
+            if (device == null)
+            {
+                return false;
+            }
+
             var handle = device.GetViewDirection(owner.Position);
             var anchor = device.GetInteractionPosition(owner.Position);
             for (var i = 0; i < 10; i++)
@@ -132,7 +167,11 @@ namespace MiyakoCarryService.Client.Datas
                     LayersMaskController.PlayerStaticCollisionsMask, QueryTriggerInteraction.Ignore) || hit.normal.y < 0.75f
                     || !NavMesh.SamplePosition(hit.point, out var mesh, 0.3f, -1) || !NavGapDetector.CanStand(mesh.position)
                     || !NavGapDetector.Supported(mesh.position, out var foot) || !NavBridge.Arrived(foot, mesh.position, 0.25f)
-                    || TrapAvoidanceMgr.Blocked(mesh.position, mesh.position, owner) || !AtLabHandle(mesh.position)) continue;
+                    || TrapAvoidanceMgr.Blocked(mesh.position, mesh.position, owner) || !AtLabHandle(mesh.position))
+                {
+                    continue;
+                }
+
                 stance = mesh.position;
                 return true;
             }
@@ -159,9 +198,17 @@ namespace MiyakoCarryService.Client.Datas
         {
             button = null;
             if (lever == null || !lever.isActiveAndEnabled || lever.ContextMenuTip != "TIP_POWER_D2"
-                || lever.NextSwitches is not { Length: 1 } links || links[0]?.Operation != EInteractionType.Unlock) return false;
+                || lever.NextSwitches is not { Length: 1 } links || links[0]?.Operation != EInteractionType.Unlock)
+            {
+                return false;
+            }
+
             button = links[0].Switch;
-            if (button == null || !button.isActiveAndEnabled || button.PreviousSwitch != lever || button.ContextMenuTip != "TIP_PRESS_D2") return false;
+            if (button == null || !button.isActiveAndEnabled || button.PreviousSwitch != lever || button.ContextMenuTip != "TIP_PRESS_D2")
+            {
+                return false;
+            }
+
             var exit = button.ExfiltrationPoint;
             return exit != null && D2Pair(map, lever.Id, button.Id, exit.Settings?.Name) && exit.Switch == button
                 && exit.Settings.ExfiltrationType == EExfiltrationType.Individual && button.TargetStatus == EExfiltrationStatus.RegularMode;
@@ -172,10 +219,18 @@ namespace MiyakoCarryService.Client.Datas
             next = null;
             var device = Switch;
             if (map != "RezervBase" || device == null || !device.isActiveAndEnabled || !device.HasAuthority || !device.Operatable
-                || device.DoorState != EDoorState.Shut) return false;
+                || device.DoorState != EDoorState.Shut)
+            {
+                return false;
+            }
+
             if (device.Id == D2Lever)
             {
-                if (!linked) return device.ContextMenuTip == "TIP_POWER_D2";
+                if (!linked)
+                {
+                    return device.ContextMenuTip == "TIP_POWER_D2";
+                }
+
                 return LinkedD2(map, device, out next) && next.DoorState == EDoorState.Locked
                     && next.ExfiltrationPoint.Status == EExfiltrationStatus.UncompleteRequirements;
             }
@@ -187,16 +242,28 @@ namespace MiyakoCarryService.Client.Datas
         {
             var point = player.ExfiltrationPoint;
             var device = Switch;
-            if (device == null) return false;
-            if (point == null) return device.Id != D2Button || device.ExfiltrationPoint != null
+            if (device == null)
+            {
+                return false;
+            }
+
+            if (point == null)
+            {
+                return device.Id != D2Button || device.ExfiltrationPoint != null
                 && device.ExfiltrationPoint.GetComponent<BoxCollider>() is { enabled: true } box && box.gameObject.activeInHierarchy
                 && !TriggerData.LiveContact(player, box) && !TriggerData.BodyContact(player, box, player.Position);
+            }
+
             if (device.Id != D2Button || device.ExfiltrationPoint != point || !point.isActiveAndEnabled
                 || player.Side is not (EPlayerSide.Usec or EPlayerSide.Bear) || point.Status != EExfiltrationStatus.UncompleteRequirements
                 || point.GetComponent<BoxCollider>() is not { enabled: true } main || !main.gameObject.activeInHierarchy
                 || point.ExtendedCollider is not { } outer || outer == main || !point.Entered.Contains(player)
                 || !point.InfiltrationMatch(player) || point.HasMetRequirements(player.ProfileId)
-                || point.Requirements is not { Length: 1 } || point.Requirements[0]?.TryCast<WorldEventRequirement>() == null) return false;
+                || point.Requirements is not { Length: 1 } || point.Requirements[0]?.TryCast<WorldEventRequirement>() == null)
+            {
+                return false;
+            }
+
             return TriggerData.LiveContact(player, outer) && !TriggerData.LiveContact(player, main)
                 && !TriggerData.BodyContact(player, main, player.Position);
         }
@@ -212,7 +279,11 @@ namespace MiyakoCarryService.Client.Datas
         {
             route = null;
             if (!D2Ready(owner.GetPlayer.Location, false, out _) || Switch.Id != D2Button
-                || !NavBridge.Arrived(original, NavBridge.D2ButtonFloor, 0.5f) || Mgrs.TrapAvoidanceMgr.Current is not { } traps) return false;
+                || !NavBridge.Arrived(original, NavBridge.D2ButtonFloor, 0.5f) || Mgrs.TrapAvoidanceMgr.Current is not { } traps)
+            {
+                return false;
+            }
+
             var handle = Switch.GetInteractionPosition(Switch.transform.position);
             var tested = new System.Collections.Generic.List<Vector3>(3);
             for (var i = 0; i < 8 && tested.Count < 3; i++)
@@ -220,11 +291,19 @@ namespace MiyakoCarryService.Client.Datas
                 var probe = new Vector3(handle.x, original.y, handle.z) + Quaternion.Euler(0f, 45f * i, 0f) * Vector3.forward * 0.55f;
                 if (!NavMesh.SamplePosition(probe, out var mesh, 0.32f, -1) || !PanelFloor(mesh.position, handle, original)
                     || tested.Exists(p => (p - mesh.position).sqrMagnitude < 0.04f) || !NavGapDetector.CanStand(mesh.position)
-                    || !NavGapDetector.Supported(mesh.position, out _) || Switch.ExfiltrationPoint.GetData().Inside(mesh.position)) continue;
+                    || !NavGapDetector.Supported(mesh.position, out _) || Switch.ExfiltrationPoint.GetData().Inside(mesh.position))
+                {
+                    continue;
+                }
+
                 tested.Add(mesh.position);
                 if (!NavBridge.TryLeg(owner.Position, mesh.position, out var leg) || !NavBridge.Arrived(leg[^1], mesh.position, 0.1f)
                     || !PanelFloor(leg[^1], handle, original) || !NavGapDetector.CanStand(leg[^1]) || !NavGapDetector.Supported(leg[^1], out _)
-                    || traps.FirstBarrier(owner, owner.Position, leg, out _) || !traps.ClearDetour(owner, leg, string.Empty)) continue;
+                    || traps.FirstBarrier(owner, owner.Position, leg, out _) || !traps.ClearDetour(owner, leg, string.Empty))
+                {
+                    continue;
+                }
+
                 route = leg;
                 return true;
             }
@@ -235,11 +314,19 @@ namespace MiyakoCarryService.Client.Datas
         {
             stance = default;
             var device = Switch;
-            if (device == null || device.Id is not (D2Lever or D2Button)) return false;
+            if (device == null || device.Id is not (D2Lever or D2Button))
+            {
+                return false;
+            }
+
             var point = device.Id == D2Lever ? NavBridge.D2LeverFloor : NavBridge.D2ButtonFloor;
             if (!NavMesh.SamplePosition(point, out var mesh, 0.4f, -1) || !NavBridge.Arrived(point, mesh.position, 0.4f)
                 || !NavGapDetector.Supported(mesh.position, out var floor) || !NavBridge.Arrived(mesh.position, floor, 0.3f)
-                || !NavGapDetector.CanStand(mesh.position) || !NavBridge.Arrived(mesh.position, device.GetInteractionPosition(mesh.position), 0.9f)) return false;
+                || !NavGapDetector.CanStand(mesh.position) || !NavBridge.Arrived(mesh.position, device.GetInteractionPosition(mesh.position), 0.9f))
+            {
+                return false;
+            }
+
             stance = mesh.position;
             return true;
         }
@@ -253,7 +340,11 @@ namespace MiyakoCarryService.Client.Datas
                 || button.ExfiltrationPoint?.Settings.Name != "EXFIL_Bunker" || !button.isActiveAndEnabled || !button.Operatable
                 || (button.GetInteractionPosition(point) - point).sqrMagnitude > 2.56f
                 || !NavMesh.SamplePosition(point, out var mesh, 0.4f, -1) || !Bots.Navigation.NavBridge.InPowerRoom(mesh.position)
-                || !NavGapDetector.Supported(mesh.position, out _) || !NavGapDetector.CanStand(mesh.position)) return false;
+                || !NavGapDetector.Supported(mesh.position, out _) || !NavGapDetector.CanStand(mesh.position))
+            {
+                return false;
+            }
+
             stance = mesh.position;
             return true;
         }
@@ -268,13 +359,25 @@ namespace MiyakoCarryService.Client.Datas
             if (!CabinButton || !FloorButton(button.Id) || !button.HasAuthority || !button.Operatable || !Called(button.ExfiltrationPoint) || button.ExfiltrationPoint is not { Status: EExfiltrationStatus.AwaitsManualActivation } exit
                 || button.PreviousSwitch is not { DoorState: EDoorState.Open } relay || relay.ExfiltrationPoint != exit
                 || button.Door != null && button.Door.DoorState != EDoorState.Open || exit.ExtendedCollider != null && exit.ExtendedCollider.enabled
-                || exit.GetComponent<BoxCollider>() is not { enabled: true } box) return false;
+                || exit.GetComponent<BoxCollider>() is not { enabled: true } box)
+            {
+                return false;
+            }
+
             var panel = button.transform.position;
-            if (requireInside) return (box.ClosestPoint(at + Vector3.up * 0.75f) - at - Vector3.up * 0.75f).sqrMagnitude < 0.0001f
+            if (requireInside)
+            {
+                return (box.ClosestPoint(at + Vector3.up * 0.75f) - at - Vector3.up * 0.75f).sqrMagnitude < 0.0001f
                 && Vector3.ProjectOnPlane(panel - at, Vector3.up).sqrMagnitude <= 1.96f && ExfilData.FloorInBox(box, at, out floor);
+            }
+
             if (ExfilData.CabinSill(exit.Settings.Name, box.bounds.center, out var outside, out var inside)
                 && !exit.GetData().Inside(at) && ExfilData.FloorInBox(box, inside, out floor)
-                && NavBridge.Arrived(inside, floor, 0.3f) && NavGapDetector.Corridor(outside, floor, 1.25f)) return true;
+                && NavBridge.Arrived(inside, floor, 0.3f) && NavGapDetector.Corridor(outside, floor, 1.25f))
+            {
+                return true;
+            }
+
             var dir = Vector3.ProjectOnPlane(box.bounds.center - panel, Vector3.up).normalized;
             foreach (var distance in new[] { 0.75f, 0.95f, 0.6f, 1.15f })
             {
@@ -282,7 +385,10 @@ namespace MiyakoCarryService.Client.Datas
                 probe.y = at.y;
                 if (ExfilData.FloorInBox(box, probe, out floor) && Mathf.Abs(floor.y - at.y) <= 0.35f
                     && (Bots.Navigation.NavBridge.Arrived(at, floor, 0.4f) || Bots.Navigation.NavBridge.TryLeg(at, floor, out var leg)
-                        && NavGapDetector.PathLength(leg) <= 6f)) return true;
+                        && NavGapDetector.PathLength(leg) <= 6f))
+                {
+                    return true;
+                }
             }
             return false;
         }
@@ -305,7 +411,7 @@ namespace MiyakoCarryService.Client.Datas
                     center.z + MyExtensions.Random(-1, 1)
                 );
 
-                if (NavMesh.SamplePosition(samplePos , out var hit, 1f, -1))
+                if (NavMesh.SamplePosition(samplePos, out var hit, 1f, -1))
                 {
                     return hit.position;
                 }

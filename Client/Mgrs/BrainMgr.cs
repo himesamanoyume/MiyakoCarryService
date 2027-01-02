@@ -23,7 +23,7 @@ namespace MiyakoCarryService.Client.Mgrs
         }
 
         private McsMgr McsMgr => field ??= MgrAccessor.Get<McsMgr>();
-        
+
         protected override void OnMgrStart()
         {
             base.OnMgrStart();
@@ -165,7 +165,10 @@ namespace MiyakoCarryService.Client.Mgrs
             if (hasCustomLayer)
             {
                 LayerUtils.McsRemoveNonKeepLayers(botOwner, Classification.KeepLayerNames);
-                if (McsMgr.IsMcsBotPlayer(botOwner.ProfileId)) SAINUtils.ReleaseLayer(botOwner);
+                if (McsMgr.IsMcsBotPlayer(botOwner.ProfileId))
+                {
+                    SAINUtils.ReleaseLayer(botOwner);
+                }
             }
         }
     }

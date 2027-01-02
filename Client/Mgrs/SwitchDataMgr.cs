@@ -47,7 +47,11 @@ namespace MiyakoCarryService.Client.Mgrs
             foreach (var @switch in switches)
             {
                 var lab = Singleton<GameWorld>.Instance.MainPlayer?.Location == "laboratory";
-                if (lab && SwitchData.LabRelay("laboratory", @switch.Id)) continue;
+                if (lab && SwitchData.LabRelay("laboratory", @switch.Id))
+                {
+                    continue;
+                }
+
                 var liftButton = lab && @switch.ContextMenuTip is "EXFIL_button_call" or "EXFIL_button_floor"
                     && @switch.Id is "00402" or "00405" or "00410" or "00403" or "00408" or "00412";
                 if (!@switch.HasAuthority || !@switch.Operatable && !liftButton && !(@switch.Id == SwitchData.D2Button

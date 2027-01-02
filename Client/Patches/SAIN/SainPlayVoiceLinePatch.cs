@@ -22,7 +22,11 @@ namespace MiyakoCarryService.Client.Patches.SAIN
 
         internal static void Install(PatchManager manager, Assembly assembly)
         {
-            if (_installed != null) return;
+            if (_installed != null)
+            {
+                return;
+            }
+
             SAINUtils.Bind(assembly);
             try
             {
@@ -31,7 +35,10 @@ namespace MiyakoCarryService.Client.Patches.SAIN
                     null, [typeof(EPhraseTrigger), typeof(ETagStatus), typeof(bool)], null);
                 _player = component.GetProperty("Player", BindingFlags.Public | BindingFlags.Instance);
                 if (method?.ReturnType != typeof(bool) || _player?.PropertyType != typeof(Player) || !_player.CanRead)
+                {
                     throw new MissingMemberException(component.FullName, "PlayVoiceLine / Player");
+                }
+
                 var patch = new SainPlayVoiceLinePatch(method);
                 manager.EnablePatch(patch);
                 _installed = patch;
@@ -50,13 +57,21 @@ namespace MiyakoCarryService.Client.Patches.SAIN
             try
             {
                 var player = (Player)_player?.GetValue(__instance);
-                if (player == null || !MgrAccessor.Get<SubtitlesMgr>().ShouldSilenceBot(player)) return true;
+                if (player == null || !MgrAccessor.Get<SubtitlesMgr>().ShouldSilenceBot(player))
+                {
+                    return true;
+                }
+
                 __result = false;
                 return false;
             }
             catch (Exception e)
             {
-                if (!_warned) McsLogger.LogWarning($"[SAIN] 无法判断发言者，保留原语音：{e.GetBaseException().Message}");
+                if (!_warned)
+                {
+                    McsLogger.LogWarning($"[SAIN] 无法判断发言者，保留原语音：{e.GetBaseException().Message}");
+                }
+
                 _warned = true;
                 return true;
             }
@@ -67,7 +82,10 @@ namespace MiyakoCarryService.Client.Patches.SAIN
             // EnablePatch 单独启用的实例不会进入 DisablePatches 的自动清单。
             try
             {
-                if (_installed != null) manager.DisablePatch(_installed);
+                if (_installed != null)
+                {
+                    manager.DisablePatch(_installed);
+                }
             }
             catch (Exception e) { McsLogger.LogWarning($"[SAIN] 解除语音补丁失败：{e.GetBaseException().Message}"); }
             _installed = null;

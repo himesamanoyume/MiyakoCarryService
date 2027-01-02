@@ -117,7 +117,9 @@ namespace MiyakoCarryService.Client
             EnableAllPatches();
             GameLoop.Instance.Init();
             if (IL2CPPChainloader.Instance.Plugins.TryGetValue(SAINGUID, out var sain) && sain.Instance != null)
+            {
                 SainPlayVoiceLinePatch.Install(_patchManager, sain.Instance.GetType().Assembly);
+            }
 #if DEBUG
             Extensibility.McsSubsystemBootstrap.OnClientStarted?.Invoke();
 #endif
@@ -125,7 +127,11 @@ namespace MiyakoCarryService.Client
 
         public override bool Unload()
         {
-            if (_logCallback != null) Application.remove_logMessageReceived(_logCallback);
+            if (_logCallback != null)
+            {
+                Application.remove_logMessageReceived(_logCallback);
+            }
+
             _logCallback = null;
             Il2CppExceptionSafety.Uninstall();
             CommandUtils.ClearMenuStack();

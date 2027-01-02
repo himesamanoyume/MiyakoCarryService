@@ -267,8 +267,8 @@ namespace MiyakoCarryService.Client.Mgrs
                     ECommandType.ChangeFormation.ToString(),
                     mcsBotPlayers,
                     isLocal: true,
-                    resolver: () => new McsCommandContext 
-                    { 
+                    resolver: () => new McsCommandContext
+                    {
                         TargetId = formationData.Id,
                         ShouldCheckExclude = isTeam
                     },
@@ -324,7 +324,7 @@ namespace MiyakoCarryService.Client.Mgrs
                 isTeam ? Locales.TEAMAIRDROPESCORTCOMMAND_NAME : Locales.AIRDROPESCORTCOMMAND_NAME,
                 isTeam ? Locales.TEAMAIRDROPESCORTCOMMAND_TARGETNAME : Locales.AIRDROPESCORTCOMMAND_TARGETNAME,
                 m => BuildAirdropEscortMenu(m, mcsBotPlayers, LootDataMgr.GetAirdrops(), isTeam));
-            
+
             CommandUtils.Apply(EMenuId.Escort.ToString(), menu, mcsBotPlayers);
         }
 
@@ -337,8 +337,8 @@ namespace MiyakoCarryService.Client.Mgrs
                     lootData.Item.Name.McsLocalized(),
                     string.Format(Locales.GETACTIONTARGETNAME_TARGETNAME.McsLocalized(), Mathf.RoundToInt(Vector3.Distance(myPlayerPos, lootData.RootTransform.position))),
                     ECommandType.EscortWorld.ToString(), mcsBotPlayers,
-                    resolver: () => new McsCommandContext 
-                    { 
+                    resolver: () => new McsCommandContext
+                    {
                         Position = lootData.RootTransform.position,
                         ShouldCheckExclude = isTeam
                     }, shouldCheckExclude: isTeam);
@@ -355,8 +355,8 @@ namespace MiyakoCarryService.Client.Mgrs
                     worldData.GetActionTargetName(myPlayerPos),
                     ECommandType.EscortWorld.ToString(), mcsBotPlayers,
                     disabled: worldData.IsDisabled,
-                    resolver: () => new McsCommandContext 
-                    { 
+                    resolver: () => new McsCommandContext
+                    {
                         Position = worldData.GetPos(),
                         TargetId = worldData switch
                         {
@@ -365,7 +365,7 @@ namespace MiyakoCarryService.Client.Mgrs
                             QuestData quest => quest.Id(),
                             _ => null
                         },
-                        ShouldCheckExclude = isTeam 
+                        ShouldCheckExclude = isTeam
                     }, shouldCheckExclude: isTeam);
             }
 
@@ -454,8 +454,8 @@ namespace MiyakoCarryService.Client.Mgrs
             foreach (var bodyPartType in Classification.AimingBodyPartTypes)
             {
                 var name = Tools.GetBodyPartTypeLocales(bodyPartType).McsLocalized();
-                menu.RegisterCommand(name, name, ECommandType.AimingBodyPart.ToString(), mcsBotPlayers, resolver: () => new McsCommandContext 
-                { 
+                menu.RegisterCommand(name, name, ECommandType.AimingBodyPart.ToString(), mcsBotPlayers, resolver: () => new McsCommandContext
+                {
                     AimingBodyPartType = bodyPartType,
                     ShouldCheckExclude = isTeam
                 }, shouldCheckExclude: isTeam);
@@ -514,7 +514,11 @@ namespace MiyakoCarryService.Client.Mgrs
             var myPlayerPos = Singleton<GameWorld>.Instance.MainPlayer.Position;
             foreach (var switchData in Gameloop.GetDatas<SwitchData, SwitchDataMgr>())
             {
-                if (isTeam && Singleton<GameWorld>.Instance.MainPlayer.Location == "laboratory" && SwitchData.FloorButton(switchData.Switch?.Id)) continue;
+                if (isTeam && Singleton<GameWorld>.Instance.MainPlayer.Location == "laboratory" && SwitchData.FloorButton(switchData.Switch?.Id))
+                {
+                    continue;
+                }
+
                 if (!isTeam && switchData.Switch?.ContextMenuTip == "EXFIL_button_elevator"
                     && switchData.LabLink(Singleton<GameWorld>.Instance.MainPlayer.Location, out _, out var call) && call != null)
                 {
@@ -786,7 +790,10 @@ namespace MiyakoCarryService.Client.Mgrs
                         TriggerData zone = exit;
                         zone ??= Gameloop.GetDatas<TransitData, TransitDataMgr>().FirstOrDefault(x => x.TransitPoint?.parameters.name == ctx.TargetId);
                         zone ??= MgrAccessor.Get<QuestDataMgr>().FindQuestData(ctx.TargetId);
-                        if (zone == null || zone.IsDisabled()) ctx.Position = null;
+                        if (zone == null || zone.IsDisabled())
+                        {
+                            ctx.Position = null;
+                        }
                         else if (mcsBotPlayer.Location == "bigmap" && ctx.TargetId == "tr_customs_shoreline")
                         {
                             ctx.Position = zone is TransitData bus && bus.TryBusFloor(botOwner, out var landing) ? landing : null;
@@ -802,16 +809,21 @@ namespace MiyakoCarryService.Client.Mgrs
                                 ctx.Position = cabin;
                                 mcsBotPlayerData.EscortZone = zone;
                             }
-                            else ctx.Position = null;
+                            else
+                            {
+                                ctx.Position = null;
+                            }
                         }
                         else if (zone is TransitData { SurveyName: not null } special && special.SurveyBox(mcsBotPlayer.Location) == null)
+                        {
                             ctx.Position = null;
-                        else if (zone is TransitData { SurveyName: "SHO_TRANSIT_25" } port && !port.PortAccess(mcsBotPlayerData.LeadPlayer))
+                        }
+                        else if (zone is TransitData { IsPort: true } port && !port.PortAccess(mcsBotPlayerData.LeadPlayer))
                         {
                             ctx.Position = port.PortWait(botOwner, out var wait) ? wait : null;
                             mcsBotPlayerData.EscortZone = port;
                         }
-                        else if (zone is ExfilData signal && TrapAvoidanceMgr.FlareExit(mcsBotPlayer.Location,ctx.TargetId) && signal.TryGroundFloor(botOwner, out var end))
+                        else if (zone is ExfilData signal && TrapAvoidanceMgr.FlareExit(mcsBotPlayer.Location, ctx.TargetId) && signal.TryGroundFloor(botOwner, out var end))
                         {
                             ctx.Position = end;
                             mcsBotPlayerData.EscortZone = signal;
@@ -838,7 +850,10 @@ namespace MiyakoCarryService.Client.Mgrs
                             ctx.Position = passage.SurveyBox(mcsBotPlayer.Location)?.bounds.center;
                             mcsBotPlayerData.EscortZone = zone;
                         }
-                        else ctx.Position = null;
+                        else
+                        {
+                            ctx.Position = null;
+                        }
                     }
                 }
                 if (ctx.TargetId == "EXFIL_Train")
@@ -850,7 +865,11 @@ namespace MiyakoCarryService.Client.Mgrs
                             && ExfilData.Platform(mcsBotPlayer.Location, box.bounds.center, out var platform))
                         {
                             if (!NavGapDetector.Supported(platform, out var ground) || !NavGapDetector.CanStand(ground)
-                                || TrapAvoidanceMgr.Blocked(ground, ground, botOwner)) break;
+                                || TrapAvoidanceMgr.Blocked(ground, ground, botOwner))
+                            {
+                                break;
+                            }
+
                             ctx.Position = ground;
                             mcsBotPlayerData.TrainExit = exit;
                             break;
@@ -1250,7 +1269,10 @@ namespace MiyakoCarryService.Client.Mgrs
                         mcsBotPlayerData.D2Next = next;
                         mcsBotPlayerData.TargetPos = stance;
                     }
-                    else if (power) mcsBotPlayerData.TargetPos = stance;
+                    else if (power)
+                    {
+                        mcsBotPlayerData.TargetPos = stance;
+                    }
                     else if (mcsBotPlayer.Location == "laboratory" && interactableObjectData is SwitchData { CabinButton: true } cabin)
                     {
                         if (!cabin.CabinFloor(botOwner.Position, out var floor))
@@ -1264,7 +1286,11 @@ namespace MiyakoCarryService.Client.Mgrs
                         mcsBotPlayerData.LabDevice = cabin;
                         mcsBotPlayerData.TargetPos = floor;
                     }
-                    else mcsBotPlayerData.TargetPos = interactableObjectData.GetPos();
+                    else
+                    {
+                        mcsBotPlayerData.TargetPos = interactableObjectData.GetPos();
+                    }
+
                     botOwner.TalkMsg(new McsMsg
                     {
                         PhraseTrigger = EPhraseTrigger.Going,
@@ -1472,8 +1498,8 @@ namespace MiyakoCarryService.Client.Mgrs
                 {
                     mcsBotPlayerData.ProxyTargetId = interactableObjectData.Id();
                     mcsBotPlayerData.TargetPos = interactableObjectData.GetPos();
-                    botOwner.TalkMsg(new McsMsg 
-                    { 
+                    botOwner.TalkMsg(new McsMsg
+                    {
                         PhraseTrigger = EPhraseTrigger.Going,
                         Keys = botOwner.Memory.HaveEnemy ? [Locales.ONFIGHT] : null
                     });

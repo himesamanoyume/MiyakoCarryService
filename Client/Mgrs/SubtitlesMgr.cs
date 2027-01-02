@@ -322,7 +322,10 @@ namespace MiyakoCarryService.Client.Mgrs
         private void SpeakAndShow(Player lead, Player bot, McsMsg msg)
         {
             if (!ShouldSilencePhrases(lead) && !SAINUtils.TrySay(bot, msg.PhraseTrigger))
+            {
                 bot.AIData?.BotOwner?.BotTalk?.TrySay(msg.PhraseTrigger);
+            }
+
             ShowMsg(lead, bot, msg);
         }
 

@@ -27,9 +27,18 @@ namespace MiyakoCarryService.Client.Mgrs
         [Il2CppInterop.Runtime.Attributes.HideFromIl2Cpp]
         internal void AppendData<T>(List<T> target) where T : BaseData
         {
-            if (_datas == null) return;
+            if (_datas == null)
+            {
+                return;
+            }
+
             foreach (var item in _datas)
-                if (item is T data) target.Add(data);
+            {
+                if (item is T data)
+                {
+                    target.Add(data);
+                }
+            }
         }
 
         public HashSet<K> GetDatas<K>() where K : BaseData

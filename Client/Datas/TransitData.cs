@@ -23,7 +23,7 @@ namespace MiyakoCarryService.Client.Datas
             _colliders = transitPoint.transform.GetComponentsInChildren<Collider>().ToList();
             var name = transitPoint.parameters.name;
             if (name is "FAC_TRANSIT_14" or "STR_TRANSIT_5" or "LAB_TRANSIT_8" or "SHO_TRANSIT_43"
-                or "tr_woods_eol_01" or "tr_woods_eol_02" or "SHO_TRANSIT_25" or "SHO_TRANSIT_51" or "tr_lighthouse_icebreaker")
+                or WoodsLower or WoodsUpper or TerminalPort or "SHO_TRANSIT_51" or "tr_lighthouse_icebreaker")
             {
                 SurveyName = name;
                 _surveyBox = transitPoint.GetComponent<BoxCollider>();
@@ -31,31 +31,46 @@ namespace MiyakoCarryService.Client.Datas
             }
         }
 
+        private const string TerminalPort = "SHO_TRANSIT_25";
+        private const string WoodsLower = "tr_woods_eol_01";
+        private const string WoodsUpper = "tr_woods_eol_02";
+        internal bool IsPort => SurveyName == TerminalPort;
+        internal bool IsWoodsEnd => SurveyName is WoodsLower or WoodsUpper;
+        internal bool IsLowerEntrance => SurveyName == WoodsLower;
+
         internal static bool SurveyPoint(string map, string name, int id, string destination) => (map, name, id, destination) is
             ("factory4_day", "FAC_TRANSIT_14", 14, "laboratory") or ("TarkovStreets", "STR_TRANSIT_5", 5, "laboratory")
             or ("laboratory", "LAB_TRANSIT_8", 8, "TarkovStreets") or ("Shoreline", "SHO_TRANSIT_43", 43, "Labyrinth")
-            or ("Woods", "tr_woods_eol_01", 101, "End_of_line") or ("Woods", "tr_woods_eol_02", 102, "End_of_line")
-            or ("Shoreline", "SHO_TRANSIT_25", 25, "Terminal") or ("Shoreline", "SHO_TRANSIT_51", 51, "Icebreaker")
+            or ("Woods", WoodsLower, 101, "End_of_line") or ("Woods", WoodsUpper, 102, "End_of_line")
+            or ("Shoreline", TerminalPort, 25, "Terminal") or ("Shoreline", "SHO_TRANSIT_51", 51, "Icebreaker")
             or ("Lighthouse", "tr_lighthouse_icebreaker", 51, "Icebreaker");
 
         internal readonly string SurveyName;
         private readonly BoxCollider _surveyBox;
 
         internal static bool PortNight(int hour) => hour is >= 21 and < 24 or >= 0 and < 6;
-        internal bool PortAccess(Player lead) => SurveyName == "SHO_TRANSIT_25" && SurveyBox(lead?.Location) != null
+        internal bool PortAccess(Player lead) => IsPort && SurveyBox(lead?.Location) != null
             && MgrAccessor.Get<TransitDataMgr>()?.PortAccess(lead) == true;
 
         // T430 护栏陆侧路口，指令只允许本局可走、区外的等待点。刷卡和剧情提交留给玩家。
         internal bool PortWait(BotOwner owner, out Vector3 stop)
         {
             stop = default;
-            if (SurveyName != "SHO_TRANSIT_25" || SurveyBox(owner.GetPlayer.Location) == null || TrapAvoidanceMgr.Current is not { } guard) return false;
-            foreach (var p in new Vector3[] { new(-922.15f,-57.68f,392.24f),new(-917.03f,-56.2f,367.28f),new(-913.32f,-52.35f,339.67f) })
+            if (!IsPort || SurveyBox(owner.GetPlayer.Location) == null || TrapAvoidanceMgr.Current is not { } guard)
             {
-                if (!NavMesh.SamplePosition(p,out var hit,1.5f,-1) || Mathf.Abs(hit.position.y-p.y) > 0.55f
-                    || !Outside(hit.position,2f) || !NavGapDetector.CanStand(hit.position) || !NavGapDetector.Supported(hit.position,out _)
-                    || !NavBridge.TryLeg(owner.Position,hit.position,out var leg) || Crosses(leg)
-                    || guard.FirstBarrier(owner,owner.Position,leg,out _) || !guard.ClearDetour(owner,leg,string.Empty)) continue;
+                return false;
+            }
+
+            foreach (var p in new Vector3[] { new(-922.15f, -57.68f, 392.24f), new(-917.03f, -56.2f, 367.28f), new(-913.32f, -52.35f, 339.67f) })
+            {
+                if (!NavMesh.SamplePosition(p, out var hit, 1.5f, -1) || Mathf.Abs(hit.position.y - p.y) > 0.55f
+                    || !Outside(hit.position, 2f) || !NavGapDetector.CanStand(hit.position) || !NavGapDetector.Supported(hit.position, out _)
+                    || !NavBridge.TryLeg(owner.Position, hit.position, out var leg) || Crosses(leg)
+                    || guard.FirstBarrier(owner, owner.Position, leg, out _) || !guard.ClearDetour(owner, leg, string.Empty))
+                {
+                    continue;
+                }
+
                 stop = hit.position;
                 return true;
             }
@@ -66,10 +81,14 @@ namespace MiyakoCarryService.Client.Datas
         {
             var point = TransitPoint;
             if (SurveyName == null || point == null || !point.isActiveAndEnabled || !leaving && !point.IsActive
-                || SurveyName == "SHO_TRANSIT_25" && IsDisabled()
+                || IsPort && IsDisabled()
                 || point.parameters.name != SurveyName || !SurveyPoint(map, SurveyName, point.parameters.id, point.parameters.location)
                 || _surveyBox == null || !_surveyBox.enabled || !_surveyBox.isTrigger || !_surveyBox.gameObject.activeInHierarchy
-                || point.GetComponent<BoxCollider>() != _surveyBox) return null;
+                || point.GetComponent<BoxCollider>() != _surveyBox)
+            {
+                return null;
+            }
+
             return _surveyBox;
         }
 
@@ -79,8 +98,7 @@ namespace MiyakoCarryService.Client.Datas
             && LiveContact(player, box);
 
         internal bool SurveyArrived(McsBotPlayerData state) => state.EscortZone == this && state.EscortStop == null
-            && state.Player != state.LeadPlayer && (SurveyName != "SHO_TRANSIT_25" || PortAccess(state.LeadPlayer))
-            && Touching(state.Player) && Touching(state.LeadPlayer);
+            && state.Player != state.LeadPlayer && Touching(state.Player) && ReadyToFollow(state);
 
         internal bool MatchesRail(int rail) => TransitPoint is { IsActive: true } point && point.parameters.id == rail
             && (rail, point.parameters.location, point.parameters.name) is (18, "bigmap", "REZ_TRANSIT_18")
@@ -96,16 +114,27 @@ namespace MiyakoCarryService.Client.Datas
             if (rail is not (19 or 20) || !MatchesRail(rail) || index < 1 || index >= original.Length
                 || NavBridge.ReserveTransit(owner.GetPlayer.Location, point.parameters.name, target) != rail
                 || point.GetComponent<BoxCollider>() is not { enabled: true, isTrigger: true } box || !box.gameObject.activeInHierarchy
-                || !TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.75f) || TrapAvoidanceMgr.Current is not { } traps) return false;
+                || !TrapAvoidanceMgr.Contains(box, target + Vector3.up * 0.75f) || TrapAvoidanceMgr.Current is not { } traps)
+            {
+                return false;
+            }
 
             var prefix = original[..index];
             prefix[0] = start;
             var lastSafe = prefix[^1];
-            if (prefix.Length > 1 && (traps.FirstBarrier(owner, start, prefix, out _) || !traps.ClearDetour(owner, prefix, string.Empty))) return false;
+            if (prefix.Length > 1 && (traps.FirstBarrier(owner, start, prefix, out _) || !traps.ClearDetour(owner, prefix, string.Empty)))
+            {
+                return false;
+            }
+
             var choices = new List<(Vector3 Floor, bool Blocked, float Distance)>();
             for (var i = 0; i < 18; i++)
             {
-                if (i % 9 == 4) continue;
+                if (i % 9 == 4)
+                {
+                    continue;
+                }
+
                 var probe = Probe(box, i);
                 probe.y = box.bounds.max.y;
                 if (!Physics.Raycast(probe, Vector3.down, out var hit, box.bounds.size.y, LayersMaskController.PlayerStaticCollisionsMask,
@@ -113,7 +142,11 @@ namespace MiyakoCarryService.Client.Datas
                     || !NavMesh.SamplePosition(hit.point, out var mesh, 0.4f, -1) || !NavGapDetector.Supported(mesh.position, out var floor)
                     || !NavBridge.Arrived(mesh.position, floor, 0.25f) || !NavGapDetector.CanStand(floor)
                     || (floor - target).sqrMagnitude <= 1f || !TrapAvoidanceMgr.Contains(box, floor + Vector3.up * 0.75f)
-                    || TrapAvoidanceMgr.Blocked(floor, floor, owner) || choices.Exists(c => (c.Floor - floor).sqrMagnitude < 0.25f)) continue;
+                    || TrapAvoidanceMgr.Blocked(floor, floor, owner) || choices.Exists(c => (c.Floor - floor).sqrMagnitude < 0.25f))
+                {
+                    continue;
+                }
+
                 choices.Add((mesh.position, TrapAvoidanceMgr.Blocked(lastSafe, floor, owner), (lastSafe - floor).sqrMagnitude));
             }
             choices.Sort((a, b) => a.Blocked == b.Blocked ? a.Distance.CompareTo(b.Distance) : a.Blocked.CompareTo(b.Blocked));
@@ -121,13 +154,29 @@ namespace MiyakoCarryService.Client.Datas
             for (var i = 0; i < choices.Count && i < 8; i++)
             {
                 var foot = choices[i].Floor;
-                if (!NavBridge.TryLeg(lastSafe, foot, out var tail) || !NavBridge.Arrived(tail[0], lastSafe, 0.25f)) continue;
+                if (!NavBridge.TryLeg(lastSafe, foot, out var tail) || !NavBridge.Arrived(tail[0], lastSafe, 0.25f))
+                {
+                    continue;
+                }
+
                 Vector3[] leg = [.. prefix, .. tail[1..]];
-                if (NavGapDetector.PathLength(leg) > limit) continue;
+                if (NavGapDetector.PathLength(leg) > limit)
+                {
+                    continue;
+                }
+
                 if (traps.FirstBarrier(owner, start, leg, out var barrier)
-                    && (!barrier.Wire || !NavBridge.LandingWire(rail, barrier.Center) || turns++ >= 2 || !traps.TryTransitTurn(owner, rail, ref leg, limit))) continue;
+                    && (!barrier.Wire || !NavBridge.LandingWire(rail, barrier.Center) || turns++ >= 2 || !traps.TryTransitTurn(owner, rail, ref leg, limit)))
+                {
+                    continue;
+                }
+
                 if (!Inside(leg[^1]) || !TrapAvoidanceMgr.Contains(box, leg[^1] + Vector3.up * 0.75f) || !NavBridge.Arrived(leg[^1], foot, 0.25f)
-                    || !NavGapDetector.CanStand(leg[^1]) || !traps.ClearDetour(owner, leg, string.Empty)) continue;
+                    || !NavGapDetector.CanStand(leg[^1]) || !traps.ClearDetour(owner, leg, string.Empty))
+                {
+                    continue;
+                }
+
                 route = leg;
                 return true;
             }
@@ -152,13 +201,27 @@ namespace MiyakoCarryService.Client.Datas
                 || !PassSite(player.Location, point.parameters.id, point.parameters.location, point.parameters.name, exit.Settings.Name, box.bounds.center)
                 || player.ExfiltrationPoint != null && (player.ExfiltrationPoint != exit || !exit.Entered.Contains(player) || !LiveContact(player, box))
                 || exit.QueuedPlayers.Contains(player.RaidId)
-                || exit.HasMetRequirements(player.ProfileId) || exit.Status == EExfiltrationStatus.Countdown || Inside(player.Position)) return false;
+                || exit.HasMetRequirements(player.ProfileId) || exit.Status == EExfiltrationStatus.Countdown || Inside(player.Position))
+            {
+                return false;
+            }
+
             if (exit.Settings.Name == "Alpinist_light")
             {
                 if (exit.Settings.ExfiltrationType != EExfiltrationType.Individual || exit.Status != EExfiltrationStatus.RegularMode
-                    || player.InventoryController?.Inventory?.Equipment?.GetSlot(EquipmentSlot.ArmorVest)?.ContainedItem == null) return false;
+                    || player.InventoryController?.Inventory?.Equipment?.GetSlot(EquipmentSlot.ArmorVest)?.ContainedItem == null)
+                {
+                    return false;
+                }
+
                 foreach (var requirement in exit.Requirements)
-                    if (requirement?.TryCast<EmptySlotRequirement>() is { } empty && empty.RequiredSlot == EquipmentSlot.ArmorVest && !empty.Met(player, exit)) return true;
+                {
+                    if (requirement?.TryCast<EmptySlotRequirement>() is { } empty && empty.RequiredSlot == EquipmentSlot.ArmorVest && !empty.Met(player, exit))
+                    {
+                        return true;
+                    }
+                }
+
                 return false;
             }
             return player.Side is EPlayerSide.Bear or EPlayerSide.Usec && exit.InfiltrationMatch(player)
@@ -176,7 +239,11 @@ namespace MiyakoCarryService.Client.Datas
                 || exit.Status != EExfiltrationStatus.UncompleteRequirements || exit.Settings.ExfiltrationType != EExfiltrationType.SharedTimer
                 || exit.Requirements is not [var requirement] || requirement?.TryCast<TrainRequirement>() is not { } train || train.Locomotive == null
                 || train.Locomotive.TravelState.Value != EFT.MovingPlatforms.Locomotive.ETravelState.NotStarted
-                || exit.HasMetRequirements(player.ProfileId) || exit.QueuedPlayers.Contains(player.RaidId)) return false;
+                || exit.HasMetRequirements(player.ProfileId) || exit.QueuedPlayers.Contains(player.RaidId))
+            {
+                return false;
+            }
+
             var car = exit.GetComponent<BoxCollider>();
             return car != null && car != shape && car.enabled && car.gameObject.activeInHierarchy && !BodyContact(player, car, player.Position);
         }
@@ -190,7 +257,11 @@ namespace MiyakoCarryService.Client.Datas
         internal BoxCollider BusTrigger(string map)
         {
             var point = TransitPoint;
-            if (map != "bigmap" || point == null || !point.IsActive || point.parameters.name != "tr_customs_shoreline") return null;
+            if (map != "bigmap" || point == null || !point.IsActive || point.parameters.name != "tr_customs_shoreline")
+            {
+                return null;
+            }
+
             var box = point.GetComponent<BoxCollider>();
             return box != null && box.enabled && box.isTrigger && box.gameObject.activeInHierarchy
                 && CustomsBus(map, point.parameters.name, point.parameters.id, point.parameters.location, box.bounds.center) ? box : null;
@@ -222,7 +293,11 @@ namespace MiyakoCarryService.Client.Datas
             if (!Physics.Raycast(probe, Vector3.down, out var hit, bounds.size.y, LayersMaskController.PlayerStaticCollisionsMask,
                 QueryTriggerInteraction.Ignore) || hit.normal.y < 0.75f || hit.collider.GetComponentInParent<Door>() != null
                 || !BusLevel(hit.point.y) || !TrapAvoidanceMgr.Contains(box, hit.point + Vector3.up * 0.75f)
-                || !NavGapDetector.CanStand(hit.point) || TrapAvoidanceMgr.Blocked(hit.point, hit.point, owner)) return false;
+                || !NavGapDetector.CanStand(hit.point) || TrapAvoidanceMgr.Blocked(hit.point, hit.point, owner))
+            {
+                return false;
+            }
+
             floor = hit.point;
             return true;
         }
@@ -282,12 +357,20 @@ namespace MiyakoCarryService.Client.Datas
                 var size = Vector3.Scale(box.size, transform.lossyScale) * 0.5f;
                 var x = Mathf.Abs(size.x);
                 var z = Mathf.Abs(size.z);
-                if (Mathf.Min(x, z) <= 0.25f) return false;
+                if (Mathf.Min(x, z) <= 0.25f)
+                {
+                    return false;
+                }
+
                 var axis = Vector3.ProjectOnPlane(x > z ? transform.right : transform.forward, Vector3.up).normalized;
                 var across = Vector3.Cross(Vector3.up, axis);
                 var slot = (index - 1) / 5;
                 var offset = ShoulderOffset((index - 1) % 5, owner.GetPlayer.MovementContext.CharacterController.radius);
-                if (offset < 0f) return false;
+                if (offset < 0f)
+                {
+                    return false;
+                }
+
                 var (a, b) = BusPerimeter(slot, Mathf.Min(x, z), Mathf.Max(x, z));
                 outward = (slot < 30 ? across : axis) * (slot % 2 == 0 ? 1f : -1f);
                 probe = box.bounds.center + across * a + axis * b + outward * offset;
@@ -297,7 +380,11 @@ namespace MiyakoCarryService.Client.Datas
                 || !BodyContact(owner.GetPlayer, box, floor) || !NavGapDetector.CanStand(floor)
                 || !NavMesh.SamplePosition(floor + outward, out var mesh, 0.75f, -1)
                 || !NavGapDetector.Supported(mesh.position, out edge) || !NavBridge.Arrived(edge, mesh.position, 0.2f)
-                || NavGapExecutor.IsVaultBlacklisted(edge)) return false;
+                || NavGapExecutor.IsVaultBlacklisted(edge))
+            {
+                return false;
+            }
+
             return ShoulderWalk(owner, box, edge, floor);
         }
 
@@ -305,14 +392,40 @@ namespace MiyakoCarryService.Client.Datas
         {
             floor = default;
             var box = BusTrigger(owner.GetPlayer.Location);
-            if (box == null) return false;
+            if (box == null)
+            {
+                return false;
+            }
+
             for (var i = 0; i < ShoulderCount; i++)
-                if (Shoulder(owner, box, i, out _, out floor)) return true;
+            {
+                if (Shoulder(owner, box, i, out _, out floor))
+                {
+                    return true;
+                }
+            }
+
             for (var i = 0; i < 10; i++)
-                if (BusFloor(owner, box, LandingProbe(i), out floor)) return true;
-            if (BusFloor(owner, box, box.bounds.center, out floor)) return true;
+            {
+                if (BusFloor(owner, box, LandingProbe(i), out floor))
+                {
+                    return true;
+                }
+            }
+
+            if (BusFloor(owner, box, box.bounds.center, out floor))
+            {
+                return true;
+            }
+
             for (var i = 10; i < 68; i++)
-                if (BusEntrance(owner, box, i, out _, out floor, out _, out _)) return true;
+            {
+                if (BusEntrance(owner, box, i, out _, out floor, out _, out _))
+                {
+                    return true;
+                }
+            }
+
             return false;
         }
 
@@ -337,21 +450,33 @@ namespace MiyakoCarryService.Client.Datas
                 inner = row + across * 0.4f;
             }
             issue = "floor";
-            if (!BusFloor(owner, box, inner, out floor)) return false;
+            if (!BusFloor(owner, box, inner, out floor))
+            {
+                return false;
+            }
+
             if (!sideDoor && (!Inside(floor + Vector3.right * 0.4f) || !Inside(floor - Vector3.right * 0.4f)
-                || !Inside(floor + Vector3.forward * 0.4f) || !Inside(floor - Vector3.forward * 0.4f))) return false;
+                || !Inside(floor + Vector3.forward * 0.4f) || !Inside(floor - Vector3.forward * 0.4f)))
+            {
+                return false;
+            }
+
             issue = "edge";
             if (!NavMesh.SamplePosition(outer, out var mesh, sideDoor ? 0.65f : 0.4f, -1)
                 || !NavGapDetector.Supported(mesh.position, out edge) || Mathf.Abs(edge.y - outer.y) > 0.6f
-                || Inside(edge) || !NavGapDetector.CanStand(edge) || NavGapExecutor.IsVaultBlacklisted(edge)) return false;
+                || Inside(edge) || !NavGapDetector.CanStand(edge) || NavGapExecutor.IsVaultBlacklisted(edge))
+            {
+                return false;
+            }
+
             return NavGapDetector.BusClear(owner, edge, floor, sideDoor, out face, out issue);
         }
 
         public override string GetActionName() => TransitPoint.parameters.description.McsLocalized();
 
         public override string GetActionTargetName(Vector3 myPlayerPos) => string.Format(Locales.GETACTIONTARGETNAME_TARGETNAME.McsLocalized(), Mathf.RoundToInt(Vector3.Distance(myPlayerPos, TransitPoint.gameObject.transform.position)));
-        
-        public override bool IsDisabled() => TransitPoint == null || !TransitPoint.IsActive || SurveyName == "SHO_TRANSIT_25"
+
+        public override bool IsDisabled() => TransitPoint == null || !TransitPoint.IsActive || IsPort
             && (Comfort.Common.Singleton<GameWorld>.Instance?.GameDateTime is not { } clock || !PortNight(clock.Calculate().Hour));
 
         public override void Dispose()
