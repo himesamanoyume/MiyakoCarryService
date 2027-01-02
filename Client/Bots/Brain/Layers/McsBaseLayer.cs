@@ -1005,24 +1005,38 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
                     return StopTrainEscort("leftPlatform");
                 }
             }
-            if (McsBotPlayerData.EscortZone is TransitData { SurveyName: not null } survey
-                ? hasEscort && survey.SurveyArrived(McsBotPlayerData)
-                : NavBridge.Arrived(BotOwner.Position, targetPos.Value, McsBotPlayerData.BoardingTrain ? 0.5f : 2f)
-                && (McsBotPlayerData.EscortZone is TransitData transit && transit.IsCustomsBus(BotOwner.GetPlayer.Location)
-                    ? transit.BusTrigger(BotOwner.GetPlayer.Location) is { } busBox && transit.ReadyToFollow(McsBotPlayerData)
-                        && BotOwner.GetPlayer.MovementContext.IsGrounded && (transit.OnBusFloor(BotOwner, busBox, BotOwner.Position)
-                            || TransitData.OnShoulder(BotOwner, busBox, targetPos.Value))
-                    : McsBotPlayerData.EscortZone == null || McsBotPlayerData.EscortZone.Inside(BotOwner.Position))
-                && (!ExfilData.LiftName(McsBotPlayerData.EscortExit) || McsBotPlayerData.EscortZone is ExfilData lift
-                    && lift.ReadyToFollow(McsBotPlayerData) && ExfilData.InCabin(BotOwner.GetPlayer, lift.ExfiltrationPoint, lift.ExfiltrationPoint.GetComponent<BoxCollider>()))
-                && (!ExfilData.CooperationExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
-                    || McsBotPlayerData.EscortZone is ExfilData coop && coop.CooperationEntered(McsBotPlayerData.LeadPlayer))
-                && (!TrapAvoidanceMgr.FlareExit(BotOwner.GetPlayer.Location, McsBotPlayerData.EscortExit)
-                    || McsBotPlayerData.EscortZone is ExfilData signal && signal.ExfiltrationPoint?.GetComponent<BoxCollider>() is { } box
-                    && BotOwner.GetPlayer.MovementContext.IsGrounded && TriggerData.LiveContact(BotOwner.GetPlayer, box)
-                    && signal.SignalReady(McsBotPlayerData, box, targetPos.Value)
-                    && TrapAvoidanceMgr.Current?.HasClearance(BotOwner, McsBotPlayerData.EscortExit) == true)
-                && (!McsBotPlayerData.BoardingTrain || McsBotPlayerData.TrainPlan.TrainSettled))
+            var escortZone = McsBotPlayerData.EscortZone;
+            var escortExit = McsBotPlayerData.EscortExit;
+            var reached = false;
+            // 特殊转移看双方实体接触，不套用普通目标的中心距离。
+            if (escortZone is TransitData { SurveyName: not null } survey)
+            {
+                reached = hasEscort && survey.SurveyArrived(McsBotPlayerData);
+            }
+            else if (NavBridge.Arrived(BotOwner.Position, targetPos.Value, McsBotPlayerData.BoardingTrain ? 0.5f : 2f))
+            {
+                var location = BotOwner.GetPlayer.Location;
+                reached = escortZone is TransitData transit && transit.IsCustomsBus(location)
+                    ? transit.BusArrived(McsBotPlayerData, transit.BusTrigger(location), BotOwner.Position, targetPos.Value)
+                    : escortZone == null || escortZone.Inside(BotOwner.Position);
+                if (reached && ExfilData.LiftName(escortExit))
+                {
+                    reached = escortZone is ExfilData lift && lift.CabinArrived(McsBotPlayerData);
+                }
+                if (reached && ExfilData.CooperationExit(location, escortExit))
+                {
+                    reached = escortZone is ExfilData coop && coop.CooperationEntered(McsBotPlayerData.LeadPlayer);
+                }
+                if (reached && TrapAvoidanceMgr.FlareExit(location, escortExit))
+                {
+                    reached = escortZone is ExfilData signal && signal.ExfiltrationPoint?.GetComponent<BoxCollider>() is { } box
+                        && BotOwner.GetPlayer.MovementContext.IsGrounded && TriggerData.LiveContact(BotOwner.GetPlayer, box)
+                        && signal.SignalReady(McsBotPlayerData, box, targetPos.Value)
+                        && TrapAvoidanceMgr.Current?.HasClearance(BotOwner, escortExit) == true;
+                }
+                reached = reached && (!McsBotPlayerData.BoardingTrain || McsBotPlayerData.TrainPlan.TrainSettled);
+            }
+            if (reached)
             {
                 McsBotPlayerData.SetIntent([Intents.ShouldFollowMe, Intents.ShouldKeepFormation], Intents.ShouldHoldPosition);
                 BotOwner.TalkMsg(new McsMsg
@@ -2248,16 +2262,13 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             var groundPos = BotOwner.Position;
-            if (ExfilData.LiftName(McsBotPlayerData.EscortExit) && McsBotPlayerData.EscortZone is ExfilData lift
-                && lift.ReadyToFollow(McsBotPlayerData) && ExfilData.InCabin(BotOwner.GetPlayer, lift.ExfiltrationPoint, lift.ExfiltrationPoint.GetComponent<BoxCollider>()))
+            // 进厢或穿过水道后保留实际接触位置，避免重新投影到入口外。
+            if (McsBotPlayerData.EscortZone switch
             {
-                _currentMoveTarget = groundPos;
-                _lastCalcCorners = [groundPos];
-                nextUpdateTime = 0.25f;
-                return;
-            }
-            // 过水道后执行器会触发重新规划，先保留实际接触位置供 EndEscort 复核。
-            if (McsBotPlayerData.EscortZone is TransitData { SurveyName: not null } survey && survey.SurveyArrived(McsBotPlayerData))
+                ExfilData lift when ExfilData.LiftName(McsBotPlayerData.EscortExit) => lift.CabinArrived(McsBotPlayerData),
+                TransitData { SurveyName: not null } survey => survey.SurveyArrived(McsBotPlayerData),
+                _ => false
+            })
             {
                 _currentMoveTarget = groundPos;
                 _lastCalcCorners = [groundPos];
@@ -2479,8 +2490,7 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             }
 
             var box = bus?.BusTrigger(BotOwner.GetPlayer.Location);
-            if (box != null && bus.ReadyToFollow(mcsBotPlayerData) && BotOwner.GetPlayer.MovementContext.IsGrounded
-                && (bus.OnBusFloor(BotOwner, box, startPos) || TransitData.OnShoulder(BotOwner, box, targetPos)))
+            if (bus != null && bus.BusArrived(mcsBotPlayerData, box, startPos, targetPos))
             {
                 mcsBotPlayerData.TargetPos = startPos;
                 _lastCalcCorners = corners = [startPos];

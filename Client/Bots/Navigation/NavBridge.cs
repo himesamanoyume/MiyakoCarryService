@@ -746,13 +746,17 @@ namespace MiyakoCarryService.Client.Bots.Navigation
             var gate = lever && Arrived(start, new(-60.61f, -6.43f, -4.84f), 1f) && corners.Length > 1 && D2MeshGate(corners[1]);
             var name = site?.EscortZone is TransitData transit ? transit.TransitPoint?.parameters.name : site?.EscortExit ?? site?.ProxyTargetId;
             var goal = approaching ? corners[^1] : target;
-            var rail = escort && site.EscortZone is TransitData railSite && railSite.MatchesRail(ReserveTransit(map, name, goal))
-                ? ReserveTransit(map, name, goal) : 0;
+            var railSite = escort ? site.EscortZone as TransitData : null;
+            var rail = railSite == null ? 0 : ReserveTransit(map, name, goal);
+            if (rail != 0 && !railSite.MatchesRail(rail))
+            {
+                rail = 0;
+            }
             bool Landing(Vector3[] route, float budget, out Vector3[] result)
             {
                 result = null;
                 if (rail is not (19 or 20) || !traps.TransitBarrier(owner, rail, route, out var index, out _, out _)
-                    || !((TransitData)site.EscortZone).TryRailLanding(owner, rail, route, index, budget, out result))
+                    || !railSite.TryRailLanding(owner, rail, route, index, budget, out result))
                 {
                     return false;
                 }
@@ -892,66 +896,42 @@ namespace MiyakoCarryService.Client.Bots.Navigation
                 _routeFailure = null;
                 if (TryVia(start, goal, via, out var candidate))
                 {
+                    var candidateLength = NavGapDetector.PathLength(candidate);
+                    // 按原优先级记录首个拒绝原因；只有合格的候选才检查绊线和铁路接续。
                     var repeated = RouteHazards(candidate, avoid);
-                    if (NavGapDetector.PathLength(candidate) > limit)
+                    _routeFailure = candidate[^1] switch
                     {
-                        _routeFailure = "detourLimit";
-                    }
-                    else if (!Arrived(candidate[^1], goal, 0.4f))
+                        _ when candidateLength > limit => "detourLimit",
+                        var end when !Arrived(end, goal, 0.4f) => "detourEndpoint",
+                        var end when escort && (!site.EscortZone.Inside(end) || site.EscortZone.IsDisabled()) => "outsideTarget",
+                        _ when (repeated & RouteHazard.EastPower) != 0 => "powerTurn",
+                        _ when (repeated & RouteHazard.WestRidge) != 0 => "westRidge",
+                        _ when (repeated & RouteHazard.OuterTurn) != 0 => "outerTurn",
+                        _ when (repeated & RouteHazard.StreetsExit) != 0 => "streetRailing",
+                        _ when platform && !ExfilData.OutsideCar(car, candidate) => "prematureEntry",
+                        _ when (repeated & RouteHazard.TrainSlope) != 0 => "trainSlope",
+                        _ when (repeated & RouteHazard.Yard) != 0 => "yardTurn",
+                        _ when street && StreetTurn(map, name, start, candidate) => "streetTurn",
+                        _ when lever && D2Corner(start, candidate) || (repeated & RouteHazard.MeshGate) != 0 => "d2Turn",
+                        _ => null
+                    };
+                    if (_routeFailure != null)
                     {
-                        _routeFailure = "detourEndpoint";
+                        first ??= _routeFailure;
+                        return false;
                     }
-                    else if (escort && (!site.EscortZone.Inside(candidate[^1]) || site.EscortZone.IsDisabled()))
-                    {
-                        _routeFailure = "outsideTarget";
-                    }
-                    else if ((repeated & RouteHazard.EastPower) != 0)
-                    {
-                        _routeFailure = "powerTurn";
-                    }
-                    else if ((repeated & RouteHazard.WestRidge) != 0)
-                    {
-                        _routeFailure = "westRidge";
-                    }
-                    else if ((repeated & RouteHazard.OuterTurn) != 0)
-                    {
-                        _routeFailure = "outerTurn";
-                    }
-                    else if ((repeated & RouteHazard.StreetsExit) != 0)
-                    {
-                        _routeFailure = "streetRailing";
-                    }
-                    else if (platform && !ExfilData.OutsideCar(car, candidate))
-                    {
-                        _routeFailure = "prematureEntry";
-                    }
-                    else if ((repeated & RouteHazard.TrainSlope) != 0)
-                    {
-                        _routeFailure = "trainSlope";
-                    }
-                    else if ((repeated & RouteHazard.Yard) != 0)
-                    {
-                        _routeFailure = "yardTurn";
-                    }
-                    else if (street && StreetTurn(map, name, start, candidate))
-                    {
-                        _routeFailure = "streetTurn";
-                    }
-                    else if (lever && D2Corner(start, candidate) || (repeated & RouteHazard.MeshGate) != 0)
-                    {
-                        _routeFailure = "d2Turn";
-                    }
-                    else if (traps.FirstBarrier(owner, start, candidate, out var hit))
+                    if (traps.FirstBarrier(owner, start, candidate, out var hit))
                     {
                         if (!checkedTail && hit.Wire && LandingWire(rail, hit.Center))
                         {
                             checkedTail = true;
-                            if (Landing(candidate, Mathf.Min(limit, NavGapDetector.PathLength(candidate) + 30f), out route))
+                            var railBudget = Mathf.Min(limit, candidateLength + 30f);
+                            if (Landing(candidate, railBudget, out route))
                             {
                                 return true;
                             }
 
-                            if (traps.TryTransitTurn(owner, rail, ref candidate, Mathf.Min(limit, NavGapDetector.PathLength(candidate) + 30f))
+                            if (traps.TryTransitTurn(owner, rail, ref candidate, railBudget)
                                 && Arrived(candidate[^1], goal, 0.25f))
                             {
                                 route = candidate;

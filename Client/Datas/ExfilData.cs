@@ -92,6 +92,9 @@ namespace MiyakoCarryService.Client.Datas
             return FollowCabin(state, exit);
         }
 
+        internal bool CabinArrived(McsBotPlayerData state) => ReadyToFollow(state)
+            && InCabin(state.BotOwner.GetPlayer, ExfiltrationPoint, ExfiltrationPoint.GetComponent<BoxCollider>());
+
         internal static bool InCabin(Player player, ExfiltrationPoint exit, BoxCollider box) => player != null && exit != null
             && box != null && box.enabled && box.isTrigger && box.gameObject.activeInHierarchy && player.ExfiltrationPoint == exit
             && exit.Entered?.Contains(player) == true && player.MovementContext.IsGrounded && LiveContact(player, box)
