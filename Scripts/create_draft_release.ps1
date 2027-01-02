@@ -191,7 +191,13 @@ foreach ($artifact in $artifacts) {
     $reportPath = Join-Path $WorkspaceFolder $artifact.ReportFile
     if (Test-Path $reportPath) {
         $vtUrl = Get-Content $reportPath | Select-Object -First 1
-        $vtLines.Add("$($artifact.Name) VT: $vtUrl")
+        $zipHash = (Get-FileHash -LiteralPath (Join-Path $WorkspaceFolder $artifact.ZipFile) -Algorithm SHA256).Hash
+        if ($vtUrl -eq "https://www.virustotal.com/gui/file/$zipHash") {
+            $vtLines.Add("$($artifact.Name) VT: $vtUrl")
+        }
+        else {
+            Write-Host "Warning: VT report does not match $($artifact.ZipFile), omitting scan link."
+        }
     }
     else {
         Write-Host "Warning: VT report file not found for $($artifact.Name), releasing without scan link."
@@ -201,12 +207,6 @@ $vtText = $vtLines -join "`n`n"
 
 $bodyText = ConvertTo-McsGithubReleaseBody -ChineseLines $notes.Chinese -EnglishLines $notes.English -VtText $vtText
 
-$forgeText = ConvertTo-McsForgeText -ChineseLines $notes.Chinese -EnglishLines $notes.English
-$forgeTemplatePath = Join-Path $WorkspaceFolder "template.txt"
-$forgeTextCrlf = $forgeText.Replace("`n", "`r`n")
-[System.IO.File]::WriteAllText($forgeTemplatePath, $forgeTextCrlf, (New-Object System.Text.UTF8Encoding($false)))
-Write-Host "Forge release text written to $forgeTemplatePath"
-
 if ($DryRun) {
     Write-Host "========================================" -ForegroundColor Cyan
     Write-Host "Dry run - release body preview (draft will NOT be created):" -ForegroundColor Yellow
@@ -214,6 +214,12 @@ if ($DryRun) {
     Write-Host $bodyText
     exit 0
 }
+
+$forgeText = ConvertTo-McsForgeText -ChineseLines $notes.Chinese -EnglishLines $notes.English
+$forgeTemplatePath = Join-Path $WorkspaceFolder "template.txt"
+$forgeTextCrlf = $forgeText.Replace("`n", "`r`n")
+[System.IO.File]::WriteAllText($forgeTemplatePath, $forgeTextCrlf, (New-Object System.Text.UTF8Encoding($false)))
+Write-Host "Forge release text written to $forgeTemplatePath"
 
 $token = $env:GITHUB_TOKEN
 if (-not $token) {

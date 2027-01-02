@@ -1,5 +1,17 @@
 # 更新日志
 
+## 1.99.1
+
+- 适配 SPT 5.0 和 IL2CPP。Assistant 作为可选附加包单独安装。
+- 按五版地图更新护航路线，修正海关、立交桥的出口与转移点识别，调整森林地堡返程和海岸线港口等待逻辑。
+- 统一巴士、电梯和特殊转移点的护航到达判断。需要本人放行的操作仍由玩家完成。
+
+---
+
+- Updated for SPT 5.0 and IL2CPP. Assistant is available as a separate optional add-on.
+- Updated escort routes for the 5.0 maps, corrected exit and transit identification on Customs and Interchange, and adjusted the Woods bunker return route and waiting behavior at the Shoreline port.
+- Unified escort arrival checks for buses, elevators and special transits. Players still perform actions that require personal clearance.
+
 ## 1.1.4.0
 
 - 大幅改进护航的相关行为，涵盖战斗、寻路两大方面

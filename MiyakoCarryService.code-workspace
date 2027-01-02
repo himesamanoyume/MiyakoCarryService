@@ -37,11 +37,11 @@
             //     "type": "shell",
             //     "command": "dotnet restore Fika/MiyakoCarryServiceFika.sln --nologo",
             // },
-            // {
-            //     "label": "assistant: restore",
-            //     "type": "shell",
-            //     "command": "dotnet restore Assistant/MiyakoCarryServiceAssistant.sln --nologo",
-            // },
+            {
+                "label": "assistant: restore",
+                "type": "shell",
+                "command": "dotnet restore Assistant/MiyakoCarryServiceAssistant.sln --nologo"
+            },
             {
                 "label": "server: restore",
                 "type": "shell",
@@ -53,7 +53,7 @@
                 "dependsOn": [
                     "plugin: package",
                     // "fika: package",
-                    // "assistant: package"
+                    "assistant: package"
                 ],
                 "group": "build"
             },
@@ -81,18 +81,18 @@
             //         "$ver = Get-Content '${workspaceFolder}\\version.txt' | Select-Object -First 1; Compress-Archive -Path '${workspaceFolder}\\Build\\Fika\\*' -DestinationPath \"${workspaceFolder}\\MiyakoCarryServiceFika-$ver.zip\" -Force"
             //     ],
             // },
-            // {
-            //     "label": "assistant: package",
-            //     "type": "shell",
-            //     "command": "powershell",
-            //     "args": [
-            //         "-NoProfile",
-            //         "-ExecutionPolicy",
-            //         "Bypass",
-            //         "-Command",
-            //         "$ver = Get-Content '${workspaceFolder}\\version.txt' | Select-Object -First 1; Compress-Archive -Path '${workspaceFolder}\\Build\\Assistant\\*' -DestinationPath \"${workspaceFolder}\\MiyakoCarryServiceAssistant-$ver.zip\" -Force"
-            //     ],
-            // },
+            {
+                "label": "assistant: package",
+                "type": "shell",
+                "command": "powershell",
+                "args": [
+                    "-NoProfile",
+                    "-ExecutionPolicy",
+                    "Bypass",
+                    "-Command",
+                    "$ver = Get-Content '${workspaceFolder}\\version.txt' | Select-Object -First 1; Compress-Archive -Path '${workspaceFolder}\\Build\\Assistant\\*' -DestinationPath \"${workspaceFolder}\\MiyakoCarryServiceAssistant-$ver.zip\" -Force"
+                ]
+            },
             {
                 "label": "client: build",
                 "type": "shell",
@@ -137,18 +137,13 @@
             //         "kind": "build"
             //     }
             // },
-            // {
-            //     "label": "assistant: build",
-            //     "type": "shell",
-            //     "command": "dotnet build Assistant/MiyakoCarryServiceAssistant.sln --nologo --no-restore --configuration Release",
-            //     "dependsOrder": "sequence",
-            //     "dependsOn": [
-            //         "assistant: restore"
-            //     ],
-            //     "group": {
-            //         "kind": "build"
-            //     }
-            // },
+            {
+                "label": "assistant: build",
+                "type": "shell",
+                "command": "dotnet build Assistant/MiyakoCarryServiceAssistant.sln --nologo --no-restore --configuration Release -p:BuildProjectReferences=false -p:DeployAssistant=false",
+                "dependsOn": "assistant: restore",
+                "group": "build"
+            },
             // {
             //     "label": "assistant: debug build",
             //     "type": "shell",
@@ -201,7 +196,7 @@
                     "server: build",
                     "client: build",
                     // "fika: build",
-                    // "assistant: build"
+                    "assistant: build"
                 ],
                 "group": "build"
             },

@@ -37,15 +37,14 @@
     <Error Condition="!Exists('..\Client\bin\$(Configuration)\net10.0\Himesamanoyume.MiyakoCarryServiceClient.dll')" Text="未找到 Client 构建产物（Configuration: $(Configuration)），请先构建 Client/MiyakoCarryServiceClient.csproj 的对应配置。" />
   </Target>
   <Target Name="PostBuild" AfterTargets="PostBuildEvent">
-    <Exec Command="if exist &quot;$(DevGamePluginsMcsPath)\$(TargetFileName)&quot; del /f /q &quot;$(DevGamePluginsMcsPath)\$(TargetFileName)&quot;" />
-    <Exec Command="mkdir &quot;$(DevGamePluginsMcsPath)&quot;" Condition="!Exists('$(DevGamePluginsMcsPath)')" />
-    <Exec Command="copy &quot;$(TargetPath)&quot; &quot;$(DevGamePluginsMcsPath)\$(TargetFileName)&quot;" />
-
     <Exec Command="mkdir &quot;$(BuildMcsPath)&quot;" Condition="!Exists('$(BuildMcsPath)')" />
     <Exec Command="copy &quot;$(TargetPath)&quot; &quot;$(BuildMcsPath)\$(TargetFileName)&quot;" />
 
     <!-- 服务端 addon 本地化：助手扩展的本地化部署到 MiyakoCarryServiceServer 的 addon 目录 -->
     <Exec Command="xcopy &quot;$(ProjectDir)Assets\database\locales\addon\*.*&quot; &quot;$(BuildServerAddonPath)\&quot; /E /I /Y" />
+  </Target>
+  <Target Name="DeployAssistantToGame" AfterTargets="PostBuild" Condition="'$(DeployAssistant)' != 'false'">
+    <Copy SourceFiles="$(TargetPath)" DestinationFolder="$(DevGamePluginsMcsPath)" />
     <Exec Command="xcopy &quot;$(ProjectDir)Assets\database\locales\addon\*.*&quot; &quot;$(DevServerAddonPath)\&quot; /E /I /Y" />
   </Target>
 </Project>
