@@ -3308,10 +3308,12 @@ namespace MiyakoCarryService.Client.Bots.Brain.Layers
             return info;
         }
 
-        protected static bool IsValidEnemy(EnemyInfo info)
+        protected bool IsValidEnemy(EnemyInfo info)
         {
             var person = info?.Person;
-            if (person?.HealthController?.IsAlive != true || info.IgnoreUntilAggression || Tools.IsForbiddenEnemy(person))
+            if (person?.HealthController?.IsAlive != true || info.IgnoreUntilAggression || Tools.IsForbiddenEnemy(person)
+                || person.Profile?.Info?.Settings?.Role == WildSpawnType.civilian
+                && McsBotPlayerData?.McsAILeadPlayer?.HostileCivilianIds.Contains(person.ProfileId) != true)
             {
                 return false;
             }

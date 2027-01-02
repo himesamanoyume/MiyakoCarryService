@@ -83,6 +83,8 @@ namespace MiyakoCarryService.Client.Misc
         private const float SQUAD_ATTACK_COOLDOWN = 10f;
         private readonly Dictionary<string, (BotOwner BotOwner, float StartTime)> _flankEnemies = new();
         private readonly Dictionary<string, (BotOwner BotOwner, float StartTime)> _rushEnemies = new();
+        // 平民会继承小队敌对标记，只认可本局与本护航队实际交火的个人。
+        internal readonly HashSet<string> HostileCivilianIds = new();
 
         internal bool CanAttackEnemy(BotOwner botOwner, EnemyInfo goalEnemy, bool flank)
         {
@@ -267,9 +269,14 @@ namespace MiyakoCarryService.Client.Misc
 
         public bool IsPassiveNeutralTarget(Player enemy)
         {
-            if (GetNeutralRole(enemy) == null)
+            if (enemy?.Profile?.Info?.Settings is not { } settings || !Tools.IsNeutralBot(settings.Role))
             {
                 return false;
+            }
+
+            if (settings.Role == WildSpawnType.civilian)
+            {
+                return !HostileCivilianIds.Contains(enemy.ProfileId);
             }
 
             if (McsLeadPlayer?.BotsGroup != null && McsLeadPlayer.BotsGroup.IsEnemy(enemy))
@@ -278,17 +285,6 @@ namespace MiyakoCarryService.Client.Misc
             }
 
             return !IsLeadAttackerThreat(enemy);
-        }
-
-        private WildSpawnType? GetNeutralRole(Player enemy)
-        {
-            var settings = enemy?.Profile?.Info?.Settings;
-            if (settings == null)
-            {
-                return null;
-            }
-
-            return Tools.IsNeutralBot(settings.Role) ? settings.Role : null;
         }
 
         internal sealed class HeardSources

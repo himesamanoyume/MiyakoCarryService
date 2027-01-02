@@ -93,6 +93,10 @@ namespace MiyakoCarryService.Client.Patches.Events
 
             if (attackerPlayer != null && McsMgr.IsMcsLeadPlayer(player.ProfileId) && !McsMgr.IsMcsBotPlayer(attackerPlayer.ProfileId))
             {
+                if (damage > 0 && attackerPlayer.Profile?.Info?.Settings?.Role == WildSpawnType.civilian)
+                {
+                    McsMgr.GetMcsAILeadPlayerByMcsLeadPlayerId(player.ProfileId)?.HostileCivilianIds.Add(attackerPlayer.ProfileId);
+                }
                 MarkLeadAttackerFor(player, attackerPlayer);
             }
             if (attackerPlayer != null && McsMgr.IsMcsBotPlayer(player.ProfileId) && !McsMgr.IsMcsBotPlayer(attackerPlayer.ProfileId))
@@ -100,6 +104,10 @@ namespace MiyakoCarryService.Client.Patches.Events
                 var mcsBotPlayerData = player.AIData.BotOwner.GetMcsBotPlayerData();
                 if (mcsBotPlayerData != null)
                 {
+                    if (damage > 0 && attackerPlayer.Profile?.Info?.Settings?.Role == WildSpawnType.civilian)
+                    {
+                        mcsBotPlayerData.McsAILeadPlayer?.HostileCivilianIds.Add(attackerPlayer.ProfileId);
+                    }
                     mcsBotPlayerData.LastHitTime = Time.time;
                     mcsBotPlayerData.LastHitShooter = Tools.IsForbiddenEnemy(attackerPlayer) ? null : attackerPlayer;
                     mcsBotPlayerData.LastHitDirection = (attackerPlayer.Position - player.Position).normalized;
@@ -124,6 +132,10 @@ namespace MiyakoCarryService.Client.Patches.Events
                 && player.Profile?.Info?.Settings != null
                 && Tools.IsNeutralBot(player.Profile.Info.Settings.Role))
             {
+                if (player.Profile.Info.Settings.Role == WildSpawnType.civilian)
+                {
+                    McsMgr.GetMcsAILeadPlayerByMcsLeadPlayerId(attackerPlayer.ProfileId)?.HostileCivilianIds.Add(player.ProfileId);
+                }
                 var leadGroup = attackerPlayer.BotsGroup;
                 if (leadGroup != null && !leadGroup.IsEnemy(player) && Tools.TryMakeRoomForEnemy(leadGroup))
                 {
