@@ -302,6 +302,10 @@ namespace MiyakoCarryService.Client.Datas
             return true;
         }
 
+        internal bool BusArrived(McsBotPlayerData state, BoxCollider box, Vector3 position, Vector3 target) =>
+            box != null && ReadyToFollow(state) && state.BotOwner.GetPlayer.MovementContext.IsGrounded
+            && (OnBusFloor(state.BotOwner, box, position) || OnShoulder(state.BotOwner, box, target));
+
         internal bool OnBusFloor(BotOwner owner, BoxCollider box, Vector3 at) => Inside(at)
             && BusFloor(owner, box, at, out var floor) && NavBridge.Arrived(at, floor, 0.3f);
 
